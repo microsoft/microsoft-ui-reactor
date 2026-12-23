@@ -241,6 +241,20 @@ public sealed partial class Reconciler
     /// descriptor's unmount hook, which runs outside <see cref="RunUnmountCleanups"/>).</summary>
     internal void ReportIsolatedUnmountFailure(Exception ex) => _unmountCleanupErrorSink?.Invoke(ex);
 
+    // Removed before its cleanups run, so one that unmounts a control its component is in doesn't
+    // find the component still there and run again.
+    private void RemoveComponentNode(UIElement control, ComponentNode node)
+    {
+        _componentNodes.Remove(control);
+        try { RunUnmountCleanups(node); }
+        catch
+        {
+            // Disposal runs the cleanups that didn't get to.
+            _componentNodes[control] = node;
+            throw;
+        }
+    }
+
     private void RunUnmountCleanups(ComponentNode node)
     {
         // A state setter the app holds on to reaches this node, so it must not keep the control.

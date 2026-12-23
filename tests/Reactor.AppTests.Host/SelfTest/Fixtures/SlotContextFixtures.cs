@@ -538,10 +538,10 @@ internal static partial class SlotContextFixtures
 
         public override async Task RunAsync()
         {
-            // Expander content and Semantics have no slot of their own: the engine's child walk tears them
-            // down, as it does a Border's child.
-            foreach (var (kind, slot) in s_slots.Where(static s => !HoldsListRow(s.Kind)
-                && s.Kind is not ("Expander_CollapsedContent" or "Semantics")))
+            foreach (var (kind, slot) in s_slots.Where(static s => !HoldsListRow(s.Kind))
+                .Append(("ThirdPartyWriteOnlySlot", static c => new WriteOnlyCardElement(c)))
+                .Append(("ThirdPartyWriteOnlySlotKeyed", static c => new WriteOnlyCardElement(c) { Key = "card" }))
+                .Append(("Border", static c => Border(c))))
             {
                 Probe sibling = new();
                 HostUnmounter unmounter = new();

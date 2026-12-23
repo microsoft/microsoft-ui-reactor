@@ -117,8 +117,7 @@ public sealed partial class Reconciler
             // The wrapper may be pooled and reused by an unrelated element; drop its id.
             if (node.DiagnosticId != 0)
                 Diagnostics.ComponentRenderControls.Registry.Forget(node.DiagnosticId, control);
-            RunUnmountCleanups(node);
-            _componentNodes.Remove(control);
+            RemoveComponentNode(control, node);
         }
 
         _errorBoundaryNodes.Remove(control);
@@ -137,7 +136,7 @@ public sealed partial class Reconciler
         // Issue #1753: a .WithFlyout(...) flyout's content is unmounted with its host.
         if (unmountState?.ModifierFlyout is not null) ReleaseFlyoutAttachment((FrameworkElement)control);
         ReleaseOverlayContent(control);
-        if (unmountState is not null && !BeginSlotTeardown(control, unmountState)) return;
+        if (unmountState?.VisitSlots is not null) ReleaseSlotChildren(control, unmountState);
         // Finish the saved flyout decorator before the existing target dispatch.
         if (unmountState?.DecoratorElement is { } decoratorElement
             && _v1Handlers.TryGet(decoratorElement.GetType(), out var decoratorEntry)
@@ -643,8 +642,7 @@ public sealed partial class Reconciler
             // The wrapper may be pooled and reused by an unrelated element; drop its id.
             if (node.DiagnosticId != 0)
                 Diagnostics.ComponentRenderControls.Registry.Forget(node.DiagnosticId, control);
-            RunUnmountCleanups(node);
-            _componentNodes.Remove(control);
+            RemoveComponentNode(control, node);
         }
 
         // Mirrors UnmountRecursive: the wrapper may be pooled and reused by an unrelated element.
@@ -664,7 +662,7 @@ public sealed partial class Reconciler
         // Issue #1753: a .WithFlyout(...) flyout's content is unmounted with its host.
         if (unmountState?.ModifierFlyout is not null) ReleaseFlyoutAttachment((FrameworkElement)control);
         ReleaseOverlayContent(control);
-        if (unmountState is not null && !BeginSlotTeardown(control, unmountState)) return;
+        if (unmountState?.VisitSlots is not null) ReleaseSlotChildren(control, unmountState);
         // Finish the saved flyout decorator before the existing target dispatch.
         if (unmountState?.DecoratorElement is { } decoratorElement
             && _v1Handlers.TryGet(decoratorElement.GetType(), out var decoratorEntry)
