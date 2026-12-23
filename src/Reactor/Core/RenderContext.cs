@@ -2660,8 +2660,8 @@ public sealed partial class RenderContext
     // Counts the flushes, so an effect can tell whether it was scheduled while one was running.
     private int _effectFlush;
 
-    // Runs what was pending when it started. An effect that renders the component again (see
-    // FlushEffects) schedules the rest for the next flush, which goes with that render.
+    // Runs what was pending when it started. An effect or cleanup that renders the component again
+    // (see FlushEffects) schedules the rest for the next flush, which goes with that render.
     private void FlushEffectHooks(bool renderEffectsOnly)
     {
         int flush = ++_effectFlush;
@@ -2669,6 +2669,7 @@ public sealed partial class RenderContext
         for (int i = 0; i < _hooks.Count; i++)
         {
             if (_hooks[i] is EffectHookState { PendingCleanup: { } cleanup } hook
+                && !(hook.Pending && hook.ScheduledDuring >= flush)
                 && (!renderEffectsOnly || hook.IsRenderEffect))
             {
                 // Cleared first: one that throws must not run again on the next flush.

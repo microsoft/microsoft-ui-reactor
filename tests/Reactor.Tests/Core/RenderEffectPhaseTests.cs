@@ -111,6 +111,36 @@ public class RenderEffectPhaseTests
     }
 
     [Fact]
+    public void A_Cleanup_That_Renders_Again_Leaves_The_Next_Cleanups_To_That_Render()
+    {
+        void RenderTwoHooks(int first, int second)
+        {
+            _ctx.BeginRender(static () => { });
+            _ctx.UseEffect(() =>
+            {
+                _log.Add($"a{first}");
+                return () =>
+                {
+                    _log.Add($"a{first} cleanup");
+                    if (first == 0) RenderTwoHooks(1, 1);
+                };
+            }, first);
+            _ctx.UseEffect(() => { _log.Add($"b{second}"); return () => _log.Add($"b{second} cleanup"); }, second);
+        }
+        RenderTwoHooks(0, 0);
+        _ctx.FlushEffects();
+        Take();
+
+        RenderTwoHooks(1, 0);
+        _ctx.FlushEffects();
+        Assert.Equal("a0 cleanup | a1", Take());
+        Assert.True(_ctx.HasPendingEffects);
+        _ctx.FlushEffects();
+        Assert.Equal("b0 cleanup | b1", Take());
+        Assert.False(_ctx.HasPendingEffects);
+    }
+
+    [Fact]
     public void A_Throwing_Cleanup_Runs_Once()
     {
         int runs = 0;
