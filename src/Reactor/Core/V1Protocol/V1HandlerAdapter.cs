@@ -19,12 +19,7 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
 {
     private readonly IElementHandler<TElement, TControl> _handler;
 
-    // The controls whose single-content or named slots the engine's child walk visits.
-    private static readonly bool s_walkReachesSlots = typeof(TControl) == typeof(Border)
-        || typeof(TControl) == typeof(ScrollViewer) || typeof(TControl) == typeof(Viewbox)
-        || typeof(TControl) == typeof(SplitView);
-
-    // Whether the strategy's children sit where that walk doesn't look.
+    // Whether the strategy's children can sit where the engine's child walk doesn't look.
     private readonly bool _strategyHidesChildren;
     // The handler, when its property entries own child elements.
     private readonly Descriptor.IDescriptorBackedHandler? _childEntries;
@@ -35,7 +30,7 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
         _handler = handler;
         _strategyHidesChildren = handler.ChildrenForUnmount switch
         {
-            SingleContent<TElement, TControl> or NamedSlots<TElement, TControl> => !s_walkReachesSlots,
+            SingleContent<TElement, TControl> or NamedSlots<TElement, TControl> => !Reconciler.ChildWalkReachesContent(typeof(TControl)),
             Panel<TElement, TControl> => !typeof(Microsoft.UI.Xaml.Controls.Panel).IsAssignableFrom(typeof(TControl)),
             ItemsHost<TElement, TControl> => true,
             IItemsBinderStrategy binder => binder.MountsItems,
@@ -114,26 +109,33 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
     }
 
     // Tells the reconciler about children only this handler can find, once the element declares one.
+    // The generic unmount walk can't find them either, and unmount reaches this handler only through
+    // the control's tag, so the control is tagged as well.
     private void NoteSlotChildren(Reconciler reconciler, TElement element, UIElement control)
     {
         if (_visitSlots is null || control is not FrameworkElement fe) return;
-        if (!(_strategyHidesChildren && DeclaresChild(element)) && _childEntries?.HidesEntryChild(element) != true) return;
-        reconciler.NoteSlotChildren(fe, _visitSlots, replacesChildWalk: _strategyHidesChildren);
-        // The generic unmount walk can't find these children either. Unmount reaches this handler,
-        // which tears them down, only through the control's tag.
+        if (!(_strategyHidesChildren && DeclaresReadableChild(element)) && _childEntries?.HidesEntryChild(element) != true) return;
         if (!Reconciler.TryGetReactorState(fe, out _)) Reconciler.SetElementTag(fe, element);
+        reconciler.NoteSlotChildren(fe, _visitSlots);
     }
 
-    private bool DeclaresChild(TElement element)
+    // A slot with no GetCurrentChild can't be read back, here or by this handler's unmount, so a
+    // control with one is left to the engine's own walks.
+    private bool DeclaresReadableChild(TElement element)
     {
         switch (_handler.ChildrenForUnmount)
         {
             case SingleContent<TElement, TControl> single:
-                return single.GetChild(element) is not null;
+                return single.GetCurrentChild is not null && single.GetChild(element) is not null;
             case NamedSlots<TElement, TControl> ns:
+                bool declares = false;
                 for (int i = 0; i < ns.Slots.Count; i++)
-                    if (ns.Slots[i].GetChild(element) is not null) return true;
-                return false;
+                {
+                    if (ns.Slots[i].GetChild(element) is null) continue;
+                    if (ns.Slots[i].GetCurrentChild is null) return false;
+                    declares = true;
+                }
+                return declares;
             case ItemsHost<TElement, TControl> host:
                 var items = host.GetItems(element);
                 if (items is string[]) return false;
@@ -268,7 +270,10 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
         // also return ContinueDefaultTraversal. Without this, CollectSelf would
         // early-return before the panel-child recursion and leak child Component
         // effect cleanups.
-        if (_handler.ChildrenForUnmount is Panel<TElement, TControl>)
+        // A panel inside a control that walk doesn't enter is torn down below instead.
+        if (_handler.ChildrenForUnmount is Panel<TElement, TControl>
+            && (!_strategyHidesChildren || control is ContentControl or UserControl
+                || Reconciler.ChildWalkReachesContent(typeof(TControl))))
         {
             hookFailure?.Throw();
             return V1UnmountDisposition.ContinueDefaultTraversal;
@@ -656,6 +661,12 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
 
             case ItemsHost<TElement, TControl> ih:
                 ItemsHostReconciliation.Unbind(ih, control, reconciler);
+                return;
+
+            case Panel<TElement, TControl> panel:
+                // Copied, because a cleanup may change the collection.
+                foreach (var child in global::System.Linq.Enumerable.ToArray(panel.GetCollection(control)))
+                    reconciler.UnmountChild(child);
                 return;
 
             case Imperative<TElement, TControl> imp:

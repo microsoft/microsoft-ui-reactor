@@ -1595,13 +1595,13 @@ public sealed partial class Reconciler : IDisposable
                 || capture.PendingRowRefreshOwner is not null))
             return true;
 
-        if (_overlayAnchors.Count > 0 && _overlayAnchors.TryGetValue(control, out var overlays))
-        {
-            if (HasConsumedContextChangedInOverlays((FrameworkElement)control, overlays)
-                || HasConsumedContextChangedInSlots((FrameworkElement)control, overlays))
-                return true;
-            if (overlays.SlotsReplaceChildWalk) return false;
-        }
+        if (_overlayAnchors.Count > 0 && _overlayAnchors.TryGetValue(control, out var overlays)
+            && HasConsumedContextChangedInOverlays((FrameworkElement)control, overlays))
+            return true;
+
+        if (_slotHostTypes.Count > 0 && _slotHostTypes.Contains(control.GetType())
+            && HasConsumedContextChangedInSlots((FrameworkElement)control))
+            return true;
 
         bool found = false;
         ForEachReactorChildControl(control, child =>
@@ -1616,6 +1616,47 @@ public sealed partial class Reconciler : IDisposable
         });
 
         return found;
+    }
+
+    // The control types that have recorded slot children. The walk asks about every control below a
+    // skip, and reading attached state for each made it 40-100% slower, so it reads it for these only.
+    private readonly HashSet<Type> _slotHostTypes = new();
+
+    /// <summary>
+    /// Records how to visit the children <paramref name="control"/> holds in slots that
+    /// <see cref="ForEachReactorChildControl(UIElement, Func{UIElement, bool})"/> doesn't know, such as
+    /// a NavigationView header or a tab's content, so the context walk reaches them (issue #1965).
+    /// Unmount and pooling don't use it: tearing those children down is up to the control's handler.
+    /// </summary>
+    /// <param name="control">The control that holds the children.</param>
+    /// <param name="visit">Visits the children that updating the control's element reconciles.</param>
+    internal void NoteSlotChildren(FrameworkElement control, Action<UIElement, Action<UIElement>> visit)
+    {
+        GetOrCreateReactorState(control).VisitSlots = visit;
+        _slotHostTypes.Add(control.GetType());
+    }
+
+    private bool HasConsumedContextChangedInSlots(FrameworkElement control)
+    {
+        if (!TryGetReactorState(control, out var state) || state.VisitSlots is not { } visitSlots) return false;
+        // The child walk that follows visits this one.
+        var walked = (control as WinUI.ContentControl)?.Content;
+        bool found = false;
+        visitSlots(control, child =>
+        {
+            if (!found && !ReferenceEquals(child, walked)) found = HasConsumedContextChangedInSubtree(child);
+        });
+        return found;
+    }
+
+    /// <summary>Forgets a control's slot children as it leaves the tree.</summary>
+    private void ReleaseSlotChildren(UIElement control, ReactorState state)
+    {
+        state.VisitSlots = null;
+        // A RichTextBlock's inline UI is in its document, where no child walk looks, and its handler
+        // is a descriptor with no children of its own. Only a block Reactor put inline UI in has the
+        // record: one the app owns (XamlHost) keeps its document.
+        if (control is WinUI.RichTextBlock block) UnmountInlineUIChildren(block);
     }
 
     /// <summary>

@@ -427,9 +427,8 @@ public sealed partial class Reconciler
     // ── Overlay content (issue #1927) ───────────────────────────────────
 
     /// <summary>
-    /// What one control holds where the generic child walk can't see it. Holds the mounted overlay
-    /// objects themselves where Reactor has no other record of them: another writer can take the
-    /// native slot.
+    /// What one control holds outside its visual children. Holds the mounted objects themselves
+    /// where Reactor has no other record of them: another writer can take the native slot.
     /// </summary>
     private sealed class OverlayContent
     {
@@ -439,9 +438,6 @@ public sealed partial class Reconciler
         internal OverlaySlots Slots;
         // Set while a split button's flyout is closing to make room for another (see SeatFlyout).
         internal PendingSeat? Seat;
-        // Child slots the generic child walk doesn't know (see NoteSlotChildren).
-        internal Action<UIElement, Action<UIElement>>? VisitSlots;
-        internal bool SlotsReplaceChildWalk;
     }
 
     /// <summary>Overlay content that already has an owner to find and unmount it.</summary>
@@ -459,11 +455,10 @@ public sealed partial class Reconciler
         Dialog = 8,
     }
 
-    // The mounted controls that hold overlay content, or children in slots the generic child walk
-    // doesn't know. The context walk looks here for both. Like _componentNodes, an entry keeps its
-    // control's wrapper alive and goes away when the control is unmounted. A table rather than a
-    // flag on ReactorState, because the walk asks about every control below a skip and this lookup
-    // makes no WinRT call.
+    // The mounted controls that hold overlay content. The child walks can't reach that content, so
+    // the context walk looks here. Like _componentNodes, an entry keeps its control's wrapper alive
+    // and goes away when the control is unmounted. A table rather than a flag on ReactorState,
+    // because the walk asks about every control below a skip and this lookup makes no WinRT call.
     private readonly Dictionary<UIElement, OverlayContent> _overlayAnchors = new();
 
     private OverlayContent OverlaysOf(FrameworkElement anchor)
@@ -477,23 +472,6 @@ public sealed partial class Reconciler
     }
 
     internal void NoteOverlayContent(FrameworkElement anchor, OverlaySlots slot) => OverlaysOf(anchor).Slots |= slot;
-
-    /// <summary>
-    /// Records how to visit the children <paramref name="control"/> holds in slots that
-    /// <see cref="ForEachReactorChildControl(UIElement, Func{UIElement, bool})"/> doesn't know, such as
-    /// a NavigationView header or a tab's content, so the context walk reaches them (issue #1965).
-    /// Unmount and pooling don't use it: a control's handler tears those children down itself.
-    /// </summary>
-    /// <param name="control">The control that holds the children.</param>
-    /// <param name="visit">Visits the children that updating the control's element reconciles.</param>
-    /// <param name="replacesChildWalk">True when <paramref name="visit"/> covers every child of the
-    /// control, so the generic walk would only visit some of them a second time.</param>
-    internal void NoteSlotChildren(FrameworkElement control, Action<UIElement, Action<UIElement>> visit, bool replacesChildWalk = false)
-    {
-        var overlays = OverlaysOf(control);
-        overlays.VisitSlots = visit;
-        overlays.SlotsReplaceChildWalk = replacesChildWalk;
-    }
 
     /// <summary>Unmounts the element a <c>.WithToolTip(element)</c> put on <paramref name="fe"/>, before it is replaced or cleared.</summary>
     private void ReleaseToolTipContent(FrameworkElement fe, bool dropped = true)
@@ -552,21 +530,5 @@ public sealed partial class Reconciler
 
         bool InFlyout(WinPrim.FlyoutBase? flyout) => InContent((flyout as WinUI.Flyout)?.Content);
         bool InContent(UIElement? content) => content is not null && HasConsumedContextChangedInSubtree(content);
-    }
-
-    /// <summary>
-    /// <see cref="HasConsumedContextChangedInSubtree"/> for the children recorded by <see cref="NoteSlotChildren"/>.
-    /// </summary>
-    private bool HasConsumedContextChangedInSlots(FrameworkElement fe, OverlayContent overlays)
-    {
-        if (overlays.VisitSlots is not { } visitSlots) return false;
-        // The generic walk that follows visits this one.
-        var walked = overlays.SlotsReplaceChildWalk ? null : (fe as WinUI.ContentControl)?.Content;
-        bool found = false;
-        visitSlots(fe, child =>
-        {
-            if (!found && !ReferenceEquals(child, walked)) found = HasConsumedContextChangedInSubtree(child);
-        });
-        return found;
     }
 }

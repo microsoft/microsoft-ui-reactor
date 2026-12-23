@@ -41,10 +41,11 @@ internal sealed class TemplatedListHandler : IDecoratorElementHandler<TemplatedL
 
     public V1UnmountDisposition Unmount(UnmountContext ctx, TemplatedListElementBase? element, UIElement control)
     {
-        // A FlipView's pages are mounted up front, so no container recycle tears them down.
+        // A FlipView's pages are mounted up front, so no container recycle tears them down. Copied,
+        // because a cleanup may change Items.
         if (control is WinUI.FlipView flipView)
-            foreach (var item in flipView.Items)
-                if (item is UIElement page) ctx.Reconciler.UnmountChild(page);
+            foreach (var page in flipView.Items.OfType<UIElement>().ToArray())
+                ctx.Reconciler.UnmountChild(page);
         return V1UnmountDisposition.ContinueDefaultTraversal;
     }
 }

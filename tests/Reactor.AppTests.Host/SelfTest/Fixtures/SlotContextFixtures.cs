@@ -1,8 +1,11 @@
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
+using Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.AppTests.Host.SelfTest;
+using Microsoft.UI.Xaml;
 using static Microsoft.UI.Reactor.Factories;
 using WinUI = Microsoft.UI.Xaml.Controls;
 
@@ -55,6 +58,58 @@ internal static class SlotContextFixtures
             Write = static (c, v) => c.Side = v,
         });
 
+    /// <summary>A control whose children go in a panel only its template would show.</summary>
+    internal sealed partial class InnerPanelCard : WinUI.Control
+    {
+        public WinUI.StackPanel Inner { get; } = new();
+    }
+
+    private sealed record InnerPanelCardElement(Element[] Items) : Element;
+
+    private static readonly ControlDescriptor<InnerPanelCardElement, InnerPanelCard> s_innerPanelCard = new()
+    {
+        Children = new Panel<InnerPanelCardElement, InnerPanelCard>(static e => e.Items, static c => c.Inner.Children),
+    };
+
+    /// <summary>A strategy for one slot, and an imperative child in the <c>Content</c> the engine's child walk visits.</summary>
+    internal sealed partial class BridgedCard : WinUI.ContentControl
+    {
+        public UIElement? Side { get; set; }
+    }
+
+    private sealed record BridgedCardElement(Element Side, Element Body) : Element;
+
+    private static readonly ControlDescriptor<BridgedCardElement, BridgedCard> s_bridgedCard = new ControlDescriptor<BridgedCardElement, BridgedCard>
+    {
+        Children = new SingleContent<BridgedCardElement, BridgedCard>(static e => e.Side, static (c, ui) => c.Side = ui)
+        {
+            GetCurrentChild = static c => c.Side,
+        },
+    }.ImperativeBridged(
+        static (ctx, c, e) => c.Content = ctx.MountChild(e.Body),
+        static (ctx, c, o, n) =>
+        {
+            var next = ctx.ReconcileChild(o.Body, n.Body, c.Content as UIElement);
+            if (!ReferenceEquals(c.Content, next)) c.Content = next;
+        },
+        static (ctx, c) =>
+        {
+            if (c.Content is UIElement body) ctx.Reconciler.UnmountChild(body);
+            c.Content = null;
+        });
+
+    /// <summary>A strategy that can't read its child back, which <c>GetCurrentChild</c> being optional allows.</summary>
+    internal sealed partial class WriteOnlyCard : WinUI.ContentControl;
+
+    private sealed record WriteOnlyCardElement(Element Body) : Element;
+
+    private static readonly ControlDescriptor<WriteOnlyCardElement, WriteOnlyCard> s_writeOnlyCard = new()
+    {
+        Children = new SingleContent<WriteOnlyCardElement, WriteOnlyCard>(static e => e.Body, static (c, ui) => c.Content = ui),
+    };
+
+    private const string PreMounted = "FlipView_PreMounted";
+
     private static readonly (string Kind, Func<Element, Element> Host)[] s_slots =
     [
         ("NavigationView_Content", static c => Nav(c)),
@@ -87,12 +142,19 @@ internal static class SlotContextFixtures
         ("FlipView_Item", static c => FlipView(c)),
         ("FlipView_UnselectedItem", static c => FlipView(TextBlock("one"), TextBlock("two"), c)),
         ("FlipView_Typed", static c => FlipView(new[] { "a" }, static s => s, (_, _) => c)),
+        (PreMounted, static c => FlipView(new[] { "a" }, static s => s, (_, _) => c)),
         ("ListView_Item", static c => ListView(TextBlock("first"), c)),
         ("GridView_Item", static c => GridView(TextBlock("first"), c)),
         ("ComboBox_Item", static c => ComboBox([], 0) with { ItemElements = [c] }),
         ("ParallaxView", static c => ParallaxView(c)),
         ("ItemContainer", static c => ItemContainer(c)),
+        ("Semantics", static c => c.Semantics(role: "slider")),
+        ("RefreshContainer", static c => RefreshContainer(c)),
+        ("SwipeControl", static c => SwipeControl(c)),
         ("ThirdPartyElementSlot", static c => new SlotCardElement(c)),
+        ("ThirdPartyInnerPanel", static c => new InnerPanelCardElement([TextBlock("first"), c])),
+        ("ThirdPartySlot", static c => new BridgedCardElement(c, TextBlock("body"))),
+        ("ThirdPartyImperativeContent", static c => new BridgedCardElement(TextBlock("side"), c)),
         ("SlotInSlot", static c => Nav() with { Header = InfoBar("title", "message") with { Content = ScrollView(c) } }),
     ];
 
@@ -101,10 +163,18 @@ internal static class SlotContextFixtures
 
     private static Element TypedList(Element row) => ListView(new[] { "row" }, static s => s, (_, _) => row);
 
-    private static ReactorHost CreateHost(Harness h)
+    private static ReactorHost CreateHost(Harness h, string kind)
     {
         var host = h.CreateHost();
-        host.Reconciler.RegisterHandler(new DescriptorHandler<SlotCardElement, SlotCard>(s_slotCard));
+        var reconciler = host.Reconciler;
+        reconciler.RegisterHandler(new DescriptorHandler<SlotCardElement, SlotCard>(s_slotCard));
+        reconciler.RegisterHandler(new DescriptorHandler<InnerPanelCardElement, InnerPanelCard>(s_innerPanelCard));
+        reconciler.RegisterHandler(new DescriptorHandler<BridgedCardElement, BridgedCard>(s_bridgedCard));
+        reconciler.RegisterHandler(new DescriptorHandler<WriteOnlyCardElement, WriteOnlyCard>(s_writeOnlyCard));
+        // The typed FlipView's descriptor, which the built-in registration doesn't use.
+        if (kind == PreMounted)
+            reconciler.RegisterHandlerForDerivedTypes<TemplatedFlipViewElementBase, WinUI.FlipView>(
+                new DescriptorHandler<TemplatedFlipViewElementBase, WinUI.FlipView>(TemplatedFlipViewDescriptor.Descriptor));
         return host;
     }
 
@@ -115,7 +185,7 @@ internal static class SlotContextFixtures
             string name = $"SlotCtx_{prefix}_{kind}";
             var probe = new Probe();
             Action<int>? setValue = null;
-            var host = CreateHost(h);
+            var host = CreateHost(h, kind);
             host.Mount(ctx =>
             {
                 var (n, setN) = ctx.UseState(0);
@@ -228,11 +298,12 @@ internal static class SlotContextFixtures
     {
         public override async Task RunAsync()
         {
-            foreach (var (kind, slot) in s_slots.Where(static s => !HoldsListRow(s.Kind)))
+            foreach (var (kind, slot) in s_slots.Where(static s => !HoldsListRow(s.Kind))
+                .Append(("ThirdPartyWriteOnlySlot", static c => new WriteOnlyCardElement(c))))
             {
                 var probe = new Probe();
                 Action<bool>? setShown = null;
-                var host = CreateHost(H);
+                var host = CreateHost(H, kind);
                 host.Mount(ctx =>
                 {
                     var (shown, setS) = ctx.UseState(true);
@@ -267,7 +338,7 @@ internal static class SlotContextFixtures
                 var probe = new Probe();
                 Action<int>? setValue = null;
                 Action<bool>? setFilled = null;
-                var host = CreateHost(H);
+                var host = CreateHost(H, kind);
                 host.Mount(ctx =>
                 {
                     var (n, setN) = ctx.UseState(0);
@@ -282,7 +353,94 @@ internal static class SlotContextFixtures
                 setValue!(1);
                 await host.WaitForIdleAsync();
                 H.Check($"SlotCtx_FilledLater_{kind}", probe is { Value: 1, Renders: 2, Mounts: 1, Cleanups: 0 }, probe.ToString());
+                host.Mount(static _ => TextBlock("gone"));
+                await host.WaitForIdleAsync();
+                H.Check($"SlotCtx_FilledLater_{kind}_Released", probe.Cleanups == 1, probe.ToString());
             }
+        }
+    }
+
+    /// <summary>A provider none of the slot content reads leaves the controls above it alone.</summary>
+    internal sealed class UnrelatedProviderKeepsSkip(Harness h) : SelfTestFixtureBase(h)
+    {
+        private static readonly Context<int> Unrelated = new(0);
+
+        public override async Task RunAsync()
+        {
+            Probe probe = new();
+            int updates = 0;
+            Action<int>? setValue = null;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                setValue = setN;
+                var tree = ctx.UseMemo(() => VStack(
+                    (Nav() with { Header = Consume(probe) }).Set(_ => updates++),
+                    (TabView(Tab("tab", Consume(probe))) with { TabStripHeader = TextBlock("strip") }).Set(_ => updates++),
+                    RichTextBlock([Paragraph(InlineUI(Consume(probe)))]).Set(_ => updates++)), Array.Empty<object>());
+                return Border(tree).Provide(Unrelated, n);
+            });
+            await Harness.Render();
+            int atMount = updates;
+            setValue!(1);
+            await host.WaitForIdleAsync();
+            H.Check("SlotCtx_UnrelatedProviderSkips", atMount == 3 && updates == atMount && probe.Renders == 3,
+                $"updates={updates - atMount} {probe}");
+        }
+    }
+
+    /// <summary>A RichTextBlock the app owns keeps its inline UI when the host that shows it goes away.</summary>
+    internal sealed class AppOwnedRichTextKeepsInlineUI(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var inline = new Microsoft.UI.Xaml.Documents.InlineUIContainer { Child = new WinUI.TextBlock { Text = "owned" } };
+            var paragraph = new Microsoft.UI.Xaml.Documents.Paragraph();
+            paragraph.Inlines.Add(inline);
+            var block = new WinUI.RichTextBlock();
+            block.Blocks.Add(paragraph);
+            Action<bool>? setShown = null;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (shown, setS) = ctx.UseState(true);
+                setShown = setS;
+                return VStack(TextBlock("stays"), shown ? XamlHost(() => block) : null);
+            });
+            await Harness.Render();
+            setShown!(false);
+            await host.WaitForIdleAsync();
+            H.Check("SlotCtx_AppOwnedRichTextKeepsInlineUI", inline.Child is not null);
+        }
+    }
+
+    /// <summary>A RequestedTheme change above a skipped ListView re-resolves theme values its kept items declare.</summary>
+    internal sealed class ListItemsFollowTheme(Harness h) : SelfTestFixtureBase(h)
+    {
+        private const string Key = "SlotCtxBrush";
+
+        private global::Windows.UI.Color? RowColor() =>
+            H.FindControl<WinUI.TextBlock>(static t => t.Text == "themed-row") is { } row
+                && row.Resources.TryGetValue(Key, out var value) && value is Microsoft.UI.Xaml.Media.SolidColorBrush brush ? brush.Color : null;
+
+        public override async Task RunAsync()
+        {
+            Action<ElementTheme>? setTheme = null;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (theme, setT) = ctx.UseState(ElementTheme.Light);
+                setTheme = setT;
+                var list = ctx.UseMemo(() => ListView(TextBlock("themed-row")
+                    .Resources(static r => r.Set(Key, Theme.Ref("TextFillColorPrimaryBrush")))), Array.Empty<object>());
+                return Border(list).RequestedTheme(theme);
+            });
+            await Harness.Render();
+            var light = RowColor();
+            setTheme!(ElementTheme.Dark);
+            await host.WaitForIdleAsync();
+            H.Check("SlotCtx_ListItemsFollowTheme", light is not null && RowColor() is { } dark && dark != light, $"{light} -> {RowColor()}");
         }
     }
 }

@@ -196,7 +196,7 @@ internal static class TemplatedListLifecycle
         {
             foreach (var item in ((WinUI.FlipView)c).Items)
                 if (item is UIElement page) visit(page);
-        }, replacesChildWalk: true);
+        });
 
         flipView.SelectionChanged += (s, _) =>
         {

@@ -510,8 +510,10 @@ control with `Reconciler.SetElementTag` to keep the callback in charge.
 The same holds for context: when a provider changes above a component
 that skips its render, Reactor looks for consumers through the standard
 strategies, `.ElementSlot` and that generic walk, so a consumer in an
-imperative slot anywhere else keeps the old value until its control is
-updated for another reason.
+`Imperative` or `.ImperativeBridged` slot anywhere else keeps the old
+value until its control is updated for another reason. A `SingleContent`
+or `NamedSlot` without `GetCurrentChild` can't be read back either, so
+set it unless the slot is one that walk finds.
 
 ## Step 6 — Wrap the constructor in a factory holder, then use it
 

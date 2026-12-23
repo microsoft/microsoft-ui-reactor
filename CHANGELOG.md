@@ -955,7 +955,8 @@ Conventions for contributors:
 
 - **A component in a control slot runs its effect cleanups when the control is unmounted (#1965).**
   In a `NavigationView`, `TitleBar`, `InfoBar`, `Pivot`, `SemanticZoom`, `ParallaxView` or
-  `ItemContainer` with no callbacks and no key, and in a typed `FlipView`, they never ran.
+  `ItemContainer` with no callbacks and no key, in a typed `FlipView`, and in the inline UI of a
+  `RichTextBlock` with a key, they never ran.
 
 - **A context change also reaches consumers below a `Memo(key, …)` whose key is unchanged (#1927).**
 
