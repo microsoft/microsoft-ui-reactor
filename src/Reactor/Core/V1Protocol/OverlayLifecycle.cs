@@ -775,7 +775,6 @@ internal static class OverlayLifecycle
         var wrapper = new WinUI.StackPanel();
         var p = new WinPrim.Popup
         {
-            IsOpen = popup.IsOpen,
             IsLightDismissEnabled = popup.IsLightDismissEnabled,
             HorizontalOffset = popup.HorizontalOffset,
             VerticalOffset = popup.VerticalOffset,
@@ -788,6 +787,7 @@ internal static class OverlayLifecycle
         Reconciler.ApplySetters(popup.Setters, p);
         wrapper.Children.Add(p);
         reconciler.NoteOverlayContent(wrapper, Reconciler.OverlaySlots.Popup);
+        if (popup.IsOpen) OpenPopupWhenReady(wrapper, p);
         return wrapper;
     }
 
@@ -803,7 +803,11 @@ internal static class OverlayLifecycle
         // wrapper's Tag see the new element's closures.
         Reconciler.SetElementTag(wrapper, n);
 
-        if (popup.IsOpen != n.IsOpen) popup.IsOpen = n.IsOpen;
+        if (popup.IsOpen != n.IsOpen)
+        {
+            if (n.IsOpen) OpenPopupWhenReady(wrapper, popup);
+            else popup.IsOpen = false;
+        }
         if (popup.IsLightDismissEnabled != n.IsLightDismissEnabled) popup.IsLightDismissEnabled = n.IsLightDismissEnabled;
         if (popup.HorizontalOffset != n.HorizontalOffset) popup.HorizontalOffset = n.HorizontalOffset;
         if (popup.VerticalOffset != n.VerticalOffset) popup.VerticalOffset = n.VerticalOffset;
@@ -822,6 +826,39 @@ internal static class OverlayLifecycle
 
         Reconciler.ApplySetters(n.Setters, popup);
         return null;
+    }
+
+    private static readonly RoutedEventHandler s_openPopupOnLoaded = OpenPopupOnLoaded;
+
+    /// <summary>
+    /// Opens <paramref name="popup"/>, deferring to its wrapper's next <c>Loaded</c> when the
+    /// wrapper isn't in a window yet: WinUI throws "XamlRoot must be explicitly set for
+    /// unparented popup" for a popup with a child that opens before then.
+    /// </summary>
+    private static void OpenPopupWhenReady(WinUI.StackPanel wrapper, WinPrim.Popup popup)
+    {
+        if (wrapper.IsLoaded)
+        {
+            popup.IsOpen = true;
+            return;
+        }
+
+        // Every render before the wrapper loads comes through here, so keep a single subscription.
+        CancelPendingPopupOpen(wrapper);
+        wrapper.Loaded += s_openPopupOnLoaded;
+    }
+
+    /// <summary>Drops an open that is still waiting for <paramref name="wrapper"/> to load.</summary>
+    internal static void CancelPendingPopupOpen(WinUI.StackPanel wrapper) => wrapper.Loaded -= s_openPopupOnLoaded;
+
+    private static void OpenPopupOnLoaded(object sender, RoutedEventArgs e)
+    {
+        var wrapper = (WinUI.StackPanel)sender;
+        CancelPendingPopupOpen(wrapper);
+        // A render since then may have closed it.
+        if (Reconciler.GetElementTag(wrapper) is PopupElement { IsOpen: true }
+            && wrapper.Children is [WinPrim.Popup popup, ..])
+            popup.IsOpen = true;
     }
 
     // ── CommandBarFlyout ────────────────────────────────────────────────

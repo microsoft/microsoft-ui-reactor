@@ -108,10 +108,8 @@ internal static class DockSideStripRenderer
 
         // Only mount the Popup when a pane is expanded — letting the
         // Popup unmount on collapse keeps the WinUI Popup's IsOpen state
-        // synced with our model. Always-mount + toggle IsOpen ran into
-        // WinUI's "Popup ignores IsOpen=true while detached" semantic;
-        // upstream WinUI.Dock's SidePopup is itself a flyout-per-expand
-        // for the same reason.
+        // synced with our model. Upstream WinUI.Dock's SidePopup is itself
+        // a flyout-per-expand.
         if (expanded is null) return outerStack;
 
         var popup = BuildSidePopup(pane: expanded, side: expandedSide);
@@ -242,27 +240,10 @@ internal static class DockSideStripRenderer
         // no focus owner exists, which would immediately roll back the
         // expanded state. Light-dismiss + focus arbitration land with the
         // §2.4 drag pipeline once the host supplies focus anchoring.
-        // Defer IsOpen=true until after the Popup is loaded into the
-        // visual tree. WinUI silently ignores IsOpen=true on a detached
-        // Popup (no XamlRoot yet), so the property is set inside a
-        // Loaded handler attached via Setters. This is the same pattern
-        // upstream WinUI.Dock's SidePopup uses — its `Show()` method runs
-        // after the popup has been attached to its container.
-        return (Popup(box) with
+        return Popup(box) with
         {
-            IsOpen = false,
+            IsOpen = true,
             IsLightDismissEnabled = false,
-        }).Set(
-                static p =>
-                {
-                    if (p.IsLoaded) { p.IsOpen = true; return; }
-                    Microsoft.UI.Xaml.RoutedEventHandler? handler = null;
-                    handler = (_, _) =>
-                    {
-                        if (handler is not null) p.Loaded -= handler;
-                        p.IsOpen = true;
-                    };
-                    p.Loaded += handler;
-                });
+        };
     }
 }

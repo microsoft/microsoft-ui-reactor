@@ -215,8 +215,7 @@ public static class FocusExtensions
     // `Loaded +=` here would leave a stale autofocus closure behind on each pooled reuse, and
     // a recycled control would steal focus for a field it no longer belongs to. Already-loaded
     // controls (the common case for a pooled control being re-parented) are focused directly,
-    // since Loaded may not fire again. Same self-unsubscribing shape as DockSideStripRenderer
-    // and DockFloatingWindow.
+    // since Loaded may not fire again. Same self-unsubscribing shape as DockFloatingWindow.
     //
     // Plain comment rather than <summary>: the docs reference generator emits a page for every
     // XML-documented member of a public static class, private or not.

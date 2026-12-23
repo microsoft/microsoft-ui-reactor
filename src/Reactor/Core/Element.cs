@@ -7355,6 +7355,16 @@ public partial record AnnotatedScrollBarElement;
 
 public record PopupElement(Element Child) : Element
 {
+    /// <summary>
+    /// Whether the popup is shown. Defaults to <c>false</c>; drive it from state.
+    /// <para>A popup that mounts with <c>true</c> opens once it has loaded, and a later
+    /// <c>false</c> closes it. Every render applies the declared value again, so set the state
+    /// to <c>false</c> in <see cref="OnClosed"/>. Otherwise the next render reopens a popup the
+    /// user dismissed.</para>
+    /// <para>Use this property rather than <c>.Set(p =&gt; p.IsOpen = ...)</c>. A setter that
+    /// opens the popup as it mounts throws, and one that closes it can't override a
+    /// mount-time <c>true</c>.</para>
+    /// </summary>
     public bool IsOpen { get; init; }
     // Matches WinUI's Popup.IsLightDismissEnabled default (false); see #873.
     public bool IsLightDismissEnabled { get; init; }

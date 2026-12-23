@@ -209,7 +209,9 @@ internal static class NativeDockingSmokeFixtures
             var host = H.CreateHost();
             DockingNativeInterop.Register(host.Reconciler);
 
-            DockManager Build() => new()
+            string? shownBody = null;
+            Action<int>? setRevision = null;
+            DockManager Build(int revision) => new()
             {
                 Layout = new DockTabGroup(new[]
                 {
@@ -221,12 +223,17 @@ internal static class NativeDockingSmokeFixtures
                     {
                         Title = "Outline",
                         Key = "k:outline",
-                        Content = TextBlock("outline-popup-body"),
+                        Content = TextBlock($"outline-popup-body-{revision}").Set(tb => shownBody = tb.Text),
                     },
                 },
             };
 
-            host.Mount(_ => Build());
+            host.Mount(ctx =>
+            {
+                var (revision, set) = ctx.UseState(0);
+                setRevision = set;
+                return Build(revision);
+            });
             await Harness.Render();
 
             // Strip button rendered with the pane title.
@@ -247,6 +254,19 @@ internal static class NativeDockingSmokeFixtures
             H.ClickButton("Outline");
             await Harness.Render();
             H.Check("SidePopup_OpensOnClick", await Harness.WaitFor(() => OpenCount() >= 1));
+
+            // A re-render updates the pane in place, without closing and reopening the popup.
+            var popup = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(xamlRoot).FirstOrDefault();
+            int openChanges = 0;
+            var isOpenProperty = Microsoft.UI.Xaml.Controls.Primitives.Popup.IsOpenProperty;
+            var token = popup?.RegisterPropertyChangedCallback(isOpenProperty, (_, _) => openChanges++);
+            setRevision!(1);
+            await Harness.Render();
+            H.Check("SidePopup_RerenderUpdatesPane",
+                await Harness.WaitFor(() => shownBody == "outline-popup-body-1"));
+            H.Check("SidePopup_RerenderKeepsPopupOpen", popup is { IsOpen: true } && openChanges == 0,
+                $"changes={openChanges}");
+            if (token is { } registered) popup!.UnregisterPropertyChangedCallback(isOpenProperty, registered);
 
             // Click again → toggles closed.
             H.ClickButton("Outline");
