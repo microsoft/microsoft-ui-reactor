@@ -1,5 +1,9 @@
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.V1Protocol;
+using Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 using Microsoft.UI.Reactor.Hosting;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 using static Microsoft.UI.Reactor.Factories;
 using WinUI = Microsoft.UI.Xaml.Controls;
 
@@ -17,6 +21,7 @@ internal static class ListUnmountFixtures
     private sealed class Log
     {
         public int Mounts, Cleanups, MostCleanupsOfOneRow;
+        public readonly HashSet<int> CleanedUpRows = new();
         public Action<int>? SetRowState;
         public Action? OnFirstCleanup;
         public override string ToString() => $"mounts={Mounts} cleanups={Cleanups} mostOfOneRow={MostCleanupsOfOneRow}";
@@ -38,6 +43,7 @@ internal static class ListUnmountFixtures
                 return () =>
                 {
                     log.Cleanups++;
+                    log.CleanedUpRows.Add(Props.Index);
                     log.MostCleanupsOfOneRow = Math.Max(log.MostCleanupsOfOneRow, ++cleanups);
                     var first = log.OnFirstCleanup;
                     log.OnFirstCleanup = null;
@@ -56,7 +62,22 @@ internal static class ListUnmountFixtures
         ("TypedGridView", static (items, row) => GridView(items, static i => $"{i}", (i, _) => row(i))),
         ("ItemsView", static (items, row) => ItemsView(items, static i => $"{i}", (i, _) => ItemContainer(row(i))).Height(400)),
         ("ItemsRepeater", static (items, row) => ItemsRepeater(items, static i => $"{i}", (i, _) => row(i))),
+        ("DescriptorListView", static (items, row) => new DescriptorListElement(items.Select(i => (i, row)).ToArray())),
     ];
+
+    /// <summary>A control of an app's own that declares its rows with <c>TemplatedItems</c>.</summary>
+    private sealed record DescriptorListElement((int Index, Func<int, Element> Row)[] Items) : Element;
+
+    private static ReactorHost CreateHost(Harness h)
+    {
+        var host = h.CreateHost();
+        host.Reconciler.RegisterHandler(new DescriptorHandler<DescriptorListElement, WinUI.ListView>(new()
+        {
+            Children = new TemplatedItems<(int Index, Func<int, Element> Row), DescriptorListElement, WinUI.ListView>(
+                static e => e.Items, static (item, _) => $"{item.Index}", static (item, _) => item.Row(item.Index)),
+        }));
+        return host;
+    }
 
     private static Func<int, Element> Rows(Log log) => i => Component<Row, RowProps>(new RowProps(log, i));
 
@@ -81,7 +102,7 @@ internal static class ListUnmountFixtures
                 Action<bool>? setShown = null;
                 Action<int>? setTab = null;
                 Action<int[]>? setItems = null;
-                var host = H.CreateHost();
+                var host = CreateHost(H);
                 host.Mount(ctx =>
                 {
                     rootRenders++;
@@ -109,7 +130,7 @@ internal static class ListUnmountFixtures
                 }
                 else if (way == "AfterUpdates")
                 {
-                    // The last one is removed before its layout pass, so rows can sit in parked containers.
+                    // The list goes right after a reorder, with no render between them.
                     setItems!([4, 1, 2, 3, 0]);
                     await Harness.Render();
                     setItems!([2, 1, 4, 3, 0]);
@@ -132,19 +153,19 @@ internal static class ListUnmountFixtures
     }
 
     /// <summary>
-    /// A row's cleanup makes WinUI recycle and realize the list's containers while the list, still in
-    /// the tree, is being unmounted: each row is cleaned up once and no new one is mounted.
+    /// A row's cleanup makes WinUI recycle and realize the list's rows while the list, still in the
+    /// tree, is being unmounted: each row is cleaned up once and no new one is mounted.
     /// </summary>
     internal sealed class CleanupChangesTheList(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()
         {
-            foreach (var (kind, list) in s_lists.Where(static l => l.Kind.EndsWith("ListView") || l.Kind.EndsWith("GridView")))
+            foreach (var (kind, list) in s_lists)
             {
                 string name = $"ListUnmount_CleanupChangesList_{kind}";
                 var log = new Log();
                 Action<bool>? setShown = null;
-                var host = H.CreateHost();
+                var host = CreateHost(H);
                 host.Mount(ctx =>
                 {
                     var (shown, set) = ctx.UseState(true);
@@ -153,22 +174,126 @@ internal static class ListUnmountFixtures
                 });
                 await Harness.WaitFor(() => log.Mounts == RowCount);
                 await Harness.Render();
-                var control = H.FindControl<WinUI.ListViewBase>(static _ => true)!;
-                int containerEvents = 0;
+                int realized = 0;
                 bool inTree = false;
-                control.ContainerContentChanging += (_, _) => containerEvents++;
+                FrameworkElement control;
+                Action<object> setSource;
+                if (H.FindControl<WinUI.ListViewBase>(static _ => true) is { } listView)
+                {
+                    listView.ContainerContentChanging += (_, e) => { if (!e.InRecycleQueue) realized++; };
+                    (control, setSource) = (listView, source => listView.ItemsSource = source);
+                }
+                else
+                {
+                    var repeater = H.FindControl<WinUI.ItemsRepeater>(static _ => true)!;
+                    repeater.ElementPrepared += (_, _) => realized++;
+                    var itemsView = H.FindControl<WinUI.ItemsView>(static _ => true);
+                    (control, setSource) = (repeater, source =>
+                    {
+                        if (itemsView is not null) itemsView.ItemsSource = source;
+                        else repeater.ItemsSource = source;
+                    });
+                }
                 log.OnFirstCleanup = () =>
                 {
                     inTree = control.IsLoaded;
-                    control.ItemsSource = Enumerable.Range(0, RowCount).ToList();
+                    setSource(Enumerable.Range(0, RowCount).ToList());
                     control.UpdateLayout();
                 };
 
                 setShown!(false);
                 await host.WaitForIdleAsync();
                 await Harness.Render();
-                H.Check($"{name}_ContainersChanged", inTree && containerEvents > 0, $"inTree={inTree} events={containerEvents}");
+                H.Check($"{name}_RowsRealizedAgain", inTree && realized > 0, $"inTree={inTree} realized={realized}");
                 H.Check($"{name}_EachRowCleanedUpOnce", log is { Mounts: RowCount, Cleanups: RowCount, MostCleanupsOfOneRow: 1 }, log.ToString());
+                H.Check($"{name}_NothingLeft", LiveComponents(host) == 0, $"live={LiveComponents(host)}");
+                host.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// A row's cleanup throws as the list is replaced. The error fallback tears the page down again, and
+    /// that reaches the rows the first attempt didn't.
+    /// </summary>
+    internal sealed class CleanupThrows(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var (kind, list) in s_lists)
+            {
+                string name = $"ListUnmount_CleanupThrows_{kind}";
+                var log = new Log();
+                int errors = 0;
+                Action<bool>? setShown = null;
+                var host = CreateHost(H);
+                host.RenderErrorHandler = _ =>
+                {
+                    errors++;
+                    return TextBlock("error");
+                };
+                host.Mount(ctx =>
+                {
+                    var (shown, set) = ctx.UseState(true);
+                    setShown = set;
+                    return Border(shown ? list(s_items, Rows(log)) : TextBlock("gone"));
+                });
+                await Harness.WaitFor(() => log.Mounts == RowCount);
+                await Harness.Render();
+                log.OnFirstCleanup = static () => throw new InvalidOperationException("row cleanup");
+
+                setShown!(false);
+                await host.WaitForIdleAsync();
+                await Harness.Render();
+                H.Check($"{name}_Reported", errors > 0, $"errors={errors}");
+                // The cleanup that threw is retried.
+                H.Check($"{name}_EveryRowCleanedUp", log is { CleanedUpRows.Count: RowCount, Cleanups: RowCount + 1 }, $"rows={log.CleanedUpRows.Count} {log}");
+                H.Check($"{name}_NothingLeft", LiveComponents(host) == 0, $"live={LiveComponents(host)}");
+                host.Dispose();
+            }
+        }
+    }
+
+    /// <summary>A repeater keeps the rows scrolled out of view mounted, to use again. They go with it too.</summary>
+    internal sealed class ScrolledOutRows(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var kind in new[] { "ItemsView", "ItemsRepeater" })
+            {
+                string name = $"ListUnmount_ScrolledOut_{kind}";
+                var log = new Log();
+                var items = Enumerable.Range(0, 200).ToArray();
+                var row = Rows(log);
+                Action<bool>? setShown = null;
+                var host = CreateHost(H);
+                host.Mount(ctx =>
+                {
+                    var (shown, set) = ctx.UseState(true);
+                    setShown = set;
+                    if (!shown) return VStack(TextBlock("page"));
+                    return VStack(TextBlock("page"), kind == "ItemsView"
+                        ? ItemsView(items, static i => $"{i}", (i, _) => ItemContainer(row(i).Height(40))).Height(200)
+                        : ScrollViewer(ItemsRepeater(items, static i => $"{i}", (i, _) => row(i).Height(40))).Height(200));
+                });
+                await Harness.WaitFor(() => log.Mounts > 0);
+                await Harness.Render();
+                var repeater = H.FindControl<WinUI.ItemsRepeater>(static _ => true)!;
+                if (H.FindControl<WinUI.ItemsView>(static _ => true) is { } itemsView)
+                    itemsView.StartBringItemIntoView(100, new BringIntoViewOptions { AnimationDesired = false });
+                else
+                    H.FindControl<WinUI.ScrollViewer>(v => ReferenceEquals(v.Content, repeater))!.ChangeView(null, 4000, null, true);
+                int ScrolledOut() => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(repeater))
+                    .Count(i => repeater.GetElementIndex((UIElement)VisualTreeHelper.GetChild(repeater, i)) < 0);
+                await Harness.WaitFor(() => ScrolledOut() > 0);
+                await Harness.Render();
+                int scrolledOut = ScrolledOut();
+                H.Check($"{name}_HoldsRecycledRows", scrolledOut > 0, $"scrolledOut={scrolledOut} {log}");
+
+                setShown!(false);
+                await host.WaitForIdleAsync();
+                await Harness.Render();
+                H.Check($"{name}_EachRowCleanedUpOnce", log.Cleanups == log.Mounts && log.MostCleanupsOfOneRow == 1, log.ToString());
                 H.Check($"{name}_NothingLeft", LiveComponents(host) == 0, $"live={LiveComponents(host)}");
                 host.Dispose();
             }

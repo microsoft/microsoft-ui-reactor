@@ -553,30 +553,23 @@ public sealed partial class Reconciler
     /// </summary>
     internal void UnmountListRows(WinUI.ListViewBase list)
     {
-        // First: a cleanup below can make WinUI recycle or realize this list's containers.
+        // First: a cleanup below can make WinUI realize this list's containers again.
         GetOrCreateReactorState(list).ListRowsUnmounted = true;
         if (list.ItemsPanelRoot is not { } panel) return;
 
-        // A keyed list tags the shell of a live row. One without a tag was swept already.
-        bool tagged = GetListState(list) is not null;
-        var rows = new List<UIElement>();
-        foreach (var child in panel.Children)
-        {
-            if (child is not WinPrim.SelectorItem { ContentTemplateRoot: WinUI.ContentControl { Content: UIElement row } shell }) continue;
-            if (tagged)
-            {
-                if (GetElementTag(shell) is null) continue;
-                ClearElementTag(shell);
-            }
-            rows.Add(row);
-        }
-        foreach (var row in rows)
-            UnmountChild(row);
+        // Copied, because a cleanup may change the panel's children.
+        var shells = panel.Children
+            .OfType<WinPrim.SelectorItem>()
+            .Select(static container => container.ContentTemplateRoot)
+            .OfType<WinUI.ContentControl>()
+            .ToList();
+        foreach (var shell in shells)
+            UnmountItemView(shell, clearContent: false);
     }
 
     /// <summary>
-    /// Whether <see cref="UnmountListRows"/> ran for the list. Its containers may still be recycled,
-    /// or realized again, but their rows are no longer Reactor's to unmount and none may be mounted.
+    /// Whether <see cref="UnmountListRows"/> ran for the list. WinUI may still realize its
+    /// containers, but nothing would unmount a row mounted into one.
     /// </summary>
     internal static bool AreListRowsUnmounted(WinUI.ListViewBase list) =>
         TryGetReactorState(list, out var state) && state.ListRowsUnmounted;
@@ -604,6 +597,8 @@ public sealed partial class Reconciler
     // The repeater keeps recycled rows as children, still mounted, so this covers those too.
     private void UnmountRepeaterRows(WinUI.ItemsRepeater repeater)
     {
+        // First: a cleanup below can make the repeater realize a row, which nothing would unmount.
+        (repeater.ItemTemplate as IRowFactory)?.StopRealizing();
         // Copied, because a cleanup may change the repeater's children.
         var rows = new List<UIElement>();
         ForEachReactorChildControl(repeater, rows.Add);

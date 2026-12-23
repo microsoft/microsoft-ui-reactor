@@ -48,12 +48,7 @@ internal sealed class ListViewHandler : IElementHandler<ListViewElement, WinUI.L
             {
                 Reconciler.PropagateItemAutomationName(args.ItemContainer, null);
                 if (args.ItemContainer.ContentTemplateRoot is ContentControl oldCc)
-                {
-                    if (oldCc.Content is UIElement oldCtrl
-                        && !Reconciler.AreListRowsUnmounted((WinUI.ListViewBase)sender!))
-                        reconciler.UnmountChild(oldCtrl);
-                    oldCc.Content = null;
-                }
+                    reconciler.UnmountItemView(oldCc, clearContent: true);
                 return;
             }
 
@@ -65,8 +60,10 @@ internal sealed class ListViewHandler : IElementHandler<ListViewElement, WinUI.L
             {
                 using var realization = reconciler.EnterRealization((UIElement)sender!);
                 using var realizationTheme = reconciler.EnterRealizationTheme(args.ItemContainer);
+                reconciler.UnmountItemView(cc, clearContent: false);
                 var ctrl = reconciler.Mount(items[args.ItemIndex], requestRerender);
                 cc.Content = ctrl;
+                Reconciler.SetElementTag(cc, items[args.ItemIndex]); // Marks the row as live
                 // Issue #951 — keep .AutomationName(...) on an item view working
                 // the same way it does on the keyed overload.
                 Reconciler.PropagateItemAutomationName(args.ItemContainer, ctrl);

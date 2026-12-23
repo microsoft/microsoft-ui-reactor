@@ -17,7 +17,7 @@ namespace Microsoft.UI.Reactor.Core;
 /// because the dictionary's int keys no longer matched the repeater's
 /// new positions. Keying by string makes the mapping reorder-stable.
 /// </remarks>
-public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturingFactory
+public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturingFactory, IRowFactory
 {
     private IReadOnlyList<T> _items;
     private Func<T, int, Element> _viewBuilder;
@@ -49,6 +49,15 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
                 _ownCapture = null;
         }
     }
+    private bool _stopped;
+
+    void IRowFactory.StopRealizing()
+    {
+        _stopped = true;
+        // The host unmounts these too, so a later trim must not.
+        _recyclePool.Clear();
+    }
+
     // Optional state used when ItemsSource is the OC<ReactorRow> path
     // (spec 042). Lets GetElement translate an ItemsRepeater realized
     // index → stable key for _mountedElements lookup. Null when running
@@ -649,6 +658,9 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
     // <snippet:factory-shape>
     public UIElement GetElement(ElementFactoryGetArgs args)
     {
+        // An ItemsView accepts no other root.
+        if (_stopped) return new ItemContainer();
+
         // Resolve the realized data → (key, dataIndex). Three paths:
         //   1. Spec 042: args.Data is ReactorRow — read both off the row.
         //   2. Legacy: args.Data is int — index directly, synthetic key.
@@ -1056,7 +1068,7 @@ public sealed partial class ElementFactory<T> : IElementFactory, IContextCapturi
 
     public void RecycleElement(ElementFactoryRecycleArgs args)
     {
-        if (args.Element is null) return;
+        if (args.Element is null || _stopped) return;
 
         // Drop the mounted-element tracking for this container so a later
         // RefreshRealizedItems can't run Reconcile against a stale Element

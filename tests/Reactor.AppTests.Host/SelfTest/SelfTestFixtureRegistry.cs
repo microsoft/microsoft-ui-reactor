@@ -1659,6 +1659,8 @@ internal static class SelfTestFixtureRegistry
         ("TemplatedList_UnmountWhileCollapsedDropsPendingSweep", static harness => new TemplatedListOrphanContainerFixtures.UnmountWhileCollapsedDropsPendingSweep(harness)),
         ("ListUnmount_RowsUnmountWithTheList", static harness => new ListUnmountFixtures.RowsUnmountWithTheList(harness)),
         ("ListUnmount_CleanupChangesTheList", static harness => new ListUnmountFixtures.CleanupChangesTheList(harness)),
+        ("ListUnmount_CleanupThrows", static harness => new ListUnmountFixtures.CleanupThrows(harness)),
+        ("ListUnmount_ScrolledOutRows", static harness => new ListUnmountFixtures.ScrolledOutRows(harness)),
         ("TemplatedList_ClearedContainerContentUnmountsView", static harness => new TemplatedListOrphanContainerFixtures.ClearedContainerContentUnmountsView(harness)),
         // Issue 343 — CommandBar/TeachingTip Content reconciliation
         ("Issue343_CommandBarContentUpdates", static harness => new Issue343Fixtures.CommandBarContentUpdates(harness)),
