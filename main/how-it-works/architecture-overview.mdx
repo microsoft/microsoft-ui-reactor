@@ -135,6 +135,9 @@ sees one shape per concept.
 ```csharp
 public UIElement GetElement(ElementFactoryGetArgs args)
 {
+    // An ItemsView accepts no other root.
+    if (_stopped) return new ItemContainer();
+
     // Resolve the realized data → (key, dataIndex). Three paths:
     //   1. Spec 042: args.Data is ReactorRow — read both off the row.
     //   2. Legacy: args.Data is int — index directly, synthetic key.
