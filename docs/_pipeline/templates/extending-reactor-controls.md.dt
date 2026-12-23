@@ -438,8 +438,9 @@ that skips its render, Reactor looks for consumers through the standard
 strategies, `.ElementSlot` and that generic walk, so a consumer in an
 `Imperative` or `.ImperativeBridged` slot anywhere else keeps the old
 value until its control is updated for another reason. A `SingleContent`
-or `NamedSlot` without `GetCurrentChild` can't be read back either, so
-set it unless the slot is one that walk finds.
+or `NamedSlot` without `GetCurrentChild` can't be read back either: only
+that walk finds its child, for context and for teardown, so set it unless
+the slot is one that walk reaches.
 
 ## Step 6 — Wrap the constructor in a factory holder, then use it
 

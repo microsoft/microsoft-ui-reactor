@@ -72,11 +72,11 @@ public class DescriptorHandler<TElement, TControl> : IElementHandler<TElement, T
 
     bool IDescriptorBackedHandler.HasChildEntries => _childEntries is not null;
 
-    bool IDescriptorBackedHandler.HidesEntryChild(Element element)
+    bool IDescriptorBackedHandler.HidesEntryChild(UIElement control, Element element)
     {
-        if (_childEntries is null) return false;
+        if (_childEntries is null || control is not TControl typed) return false;
         foreach (var entry in _childEntries)
-            if (entry.HidesChild((TElement)element)) return true;
+            if (entry.HidesChild(typed, (TElement)element)) return true;
         return false;
     }
 
@@ -292,8 +292,8 @@ internal interface IDescriptorBackedHandler
     /// <summary>Whether a property entry owns a child element (<see cref="PropEntry{TElement,TControl}.OwnsChild"/>).</summary>
     bool HasChildEntries { get; }
 
-    /// <summary>Whether <paramref name="element"/> declares an entry-owned child in a slot the engine's child walk doesn't know.</summary>
-    bool HidesEntryChild(Element element);
+    /// <summary>Whether <paramref name="element"/> declares an entry-owned child the engine's child walk doesn't find on <paramref name="control"/>.</summary>
+    bool HidesEntryChild(UIElement control, Element element);
 
     /// <summary>Visits the mounted children the property entries own.</summary>
     void VisitEntryChildren(UIElement control, Action<UIElement> visit);

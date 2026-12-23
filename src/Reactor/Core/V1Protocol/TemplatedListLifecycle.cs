@@ -194,8 +194,8 @@ internal static class TemplatedListLifecycle
         Reconciler.GetOrCreateReactorState(flipView).MountedItemElements = mounted;
         reconciler.NoteSlotChildren(flipView, static (c, visit) =>
         {
-            foreach (var item in ((WinUI.FlipView)c).Items)
-                if (item is UIElement page) visit(page);
+            foreach (var page in ((WinUI.FlipView)c).Items.OfType<UIElement>())
+                visit(page);
         });
 
         flipView.SelectionChanged += (s, _) =>

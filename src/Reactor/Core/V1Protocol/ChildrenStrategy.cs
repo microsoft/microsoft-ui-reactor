@@ -568,8 +568,8 @@ public sealed record TabItemsHost<TElement, TControl, TItem>(
 
     void IItemsBinderStrategy.VisitMountedItems(FrameworkElement control, Action<UIElement> visit)
     {
-        foreach (var container in GetCollection((TControl)control))
-            if (container is WinUI.ContentControl { Content: UIElement content }) visit(content);
+        foreach (var content in GetCollection((TControl)control).OfType<WinUI.ContentControl>().Select(static c => c.Content).OfType<UIElement>())
+            visit(content);
     }
 }
 
@@ -745,7 +745,7 @@ public sealed record PreMountedItems<TElement, TControl>(
 
     void IItemsBinderStrategy.VisitMountedItems(FrameworkElement control, Action<UIElement> visit)
     {
-        foreach (var item in GetCollection((TControl)control))
-            if (item is UIElement page) visit(page);
+        foreach (var page in GetCollection((TControl)control).OfType<UIElement>())
+            visit(page);
     }
 }

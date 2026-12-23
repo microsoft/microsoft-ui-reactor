@@ -71,6 +71,46 @@ internal static partial class SlotContextFixtures
         Children = new Panel<InnerPanelCardElement, InnerPanelCard>(static e => e.Items, static c => c.Inner.Children),
     };
 
+    /// <summary>The same, in controls the engine's child walk does enter: it finds nothing in either.</summary>
+    internal sealed partial class InnerPanelContentCard : WinUI.ContentControl
+    {
+        public WinUI.StackPanel Inner { get; } = new();
+    }
+
+    internal sealed partial class InnerPanelPanelCard : WinUI.StackPanel
+    {
+        public WinUI.StackPanel Inner { get; } = new();
+    }
+
+    /// <summary>And one where the walk does reach the inner panel, so nothing may be torn down twice.</summary>
+    internal sealed partial class ShownInnerPanelCard : WinUI.ContentControl
+    {
+        public ShownInnerPanelCard() => Content = Inner;
+
+        public WinUI.StackPanel Inner { get; } = new();
+    }
+
+    private sealed record InnerPanelContentCardElement(Element[] Items) : Element;
+    private sealed record InnerPanelPanelCardElement(Element[] Items) : Element;
+    private sealed record ShownInnerPanelCardElement(Element[] Items) : Element;
+
+    /// <summary>A slot that can be read back next to one that can't, which only the engine's walk finds.</summary>
+    internal sealed partial class MixedCard : WinUI.ContentControl
+    {
+        public UIElement? Side { get; set; }
+    }
+
+    private sealed record MixedCardElement(Element Side, Element Body) : Element;
+
+    private static readonly ControlDescriptor<MixedCardElement, MixedCard> s_mixedCard = new()
+    {
+        Children = new NamedSlots<MixedCardElement, MixedCard>(
+        [
+            new("Side", static e => e.Side, static (c, ui) => c.Side = ui) { GetCurrentChild = static c => c.Side },
+            new("Body", static e => e.Body, static (c, ui) => c.Content = ui),
+        ]),
+    };
+
     /// <summary>A strategy for one slot, and an imperative child in the <c>Content</c> the engine's child walk visits.</summary>
     internal sealed partial class BridgedCard : WinUI.ContentControl
     {
@@ -153,6 +193,12 @@ internal static partial class SlotContextFixtures
         ("SwipeControl", static c => SwipeControl(c)),
         ("ThirdPartyElementSlot", static c => new SlotCardElement(c)),
         ("ThirdPartyInnerPanel", static c => new InnerPanelCardElement([TextBlock("first"), c])),
+        ("ThirdPartyInnerPanelInContentControl", static c => new InnerPanelContentCardElement([TextBlock("first"), c])),
+        ("ThirdPartyInnerPanelInPanel", static c => new InnerPanelPanelCardElement([TextBlock("first"), c])),
+        ("ThirdPartyInnerPanelShown", static c => new ShownInnerPanelCardElement([TextBlock("first"), c])),
+        ("ThirdPartySlotBesideWriteOnly", static c => new MixedCardElement(c, TextBlock("body"))),
+        // The setter wins the property, but the slot keeps its child mounted and updated.
+        ("Button_ContentBehindSetter", static c => Button(c).Set(static b => b.Content = "override")),
         ("ThirdPartySlot", static c => new BridgedCardElement(c, TextBlock("body"))),
         ("ThirdPartyImperativeContent", static c => new BridgedCardElement(TextBlock("side"), c)),
         ("SlotInSlot", static c => Nav() with { Header = InfoBar("title", "message") with { Content = ScrollView(c) } }),
@@ -169,6 +215,19 @@ internal static partial class SlotContextFixtures
         var reconciler = host.Reconciler;
         reconciler.RegisterHandler(new DescriptorHandler<SlotCardElement, SlotCard>(s_slotCard));
         reconciler.RegisterHandler(new DescriptorHandler<InnerPanelCardElement, InnerPanelCard>(s_innerPanelCard));
+        reconciler.RegisterHandler(new DescriptorHandler<InnerPanelContentCardElement, InnerPanelContentCard>(new()
+        {
+            Children = new Panel<InnerPanelContentCardElement, InnerPanelContentCard>(static e => e.Items, static c => c.Inner.Children),
+        }));
+        reconciler.RegisterHandler(new DescriptorHandler<InnerPanelPanelCardElement, InnerPanelPanelCard>(new()
+        {
+            Children = new Panel<InnerPanelPanelCardElement, InnerPanelPanelCard>(static e => e.Items, static c => c.Inner.Children),
+        }));
+        reconciler.RegisterHandler(new DescriptorHandler<ShownInnerPanelCardElement, ShownInnerPanelCard>(new()
+        {
+            Children = new Panel<ShownInnerPanelCardElement, ShownInnerPanelCard>(static e => e.Items, static c => c.Inner.Children),
+        }));
+        reconciler.RegisterHandler(new DescriptorHandler<MixedCardElement, MixedCard>(s_mixedCard));
         reconciler.RegisterHandler(new DescriptorHandler<BridgedCardElement, BridgedCard>(s_bridgedCard));
         reconciler.RegisterHandler(new DescriptorHandler<WriteOnlyCardElement, WriteOnlyCard>(s_writeOnlyCard));
         // The typed FlipView's descriptor, which the built-in registration doesn't use.
@@ -299,7 +358,9 @@ internal static partial class SlotContextFixtures
         public override async Task RunAsync()
         {
             foreach (var (kind, slot) in s_slots.Where(static s => !HoldsListRow(s.Kind))
-                .Append(("ThirdPartyWriteOnlySlot", static c => new WriteOnlyCardElement(c))))
+                .Append(("ThirdPartyWriteOnlySlot", static c => new WriteOnlyCardElement(c)))
+                .Append(("ThirdPartyWriteOnlySlotKeyed", static c => new WriteOnlyCardElement(c) { Key = "card" }))
+                .Append(("ThirdPartyWriteOnlyBesideSlot", static c => new MixedCardElement(TextBlock("side"), c))))
             {
                 var probe = new Probe();
                 Action<bool>? setShown = null;

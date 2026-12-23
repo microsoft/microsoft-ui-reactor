@@ -261,8 +261,8 @@ internal static class ItemsHostReconciliation
         if (!Reconciler.TryGetReactorState(control, out var state)
             || state.ItemsHostState is not { HasElements: true } itemsState)
             return;
-        foreach (var item in itemsState.Items)
-            if (item is { Source: Element, Value: UIElement child }) visit(child);
+        foreach (var child in itemsState.Items.Where(static item => item.Source is Element).Select(static item => item.Value).OfType<UIElement>())
+            visit(child);
     }
 
     private static bool HasChangedItemContext(ItemsHostState state, Reconciler reconciler)
