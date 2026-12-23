@@ -328,6 +328,12 @@ Conventions for contributors:
   compare, so they keep the previous check below them, and that handler's next update counts as
   a provider change.
 
+- **A component's own state change costs less in a large tree (spec 009, #1921).** Reactor used to
+  scan every mounted component twice to find the ones that asked for a render, and walk up the
+  native tree twice from each. It now keeps a list of them and walks once. A panel on the way to
+  the change whose children array is unchanged no longer looks for keys among its children, and a
+  `Grid`, `Canvas` or `VariableSizedWrapGrid` no longer writes the positions of its component
+  children, or of children the pass didn't visit, again.
 - **Fewer allocations when updating mounted controls (spec 047 §3).** A control
   carrying `ReactorState` now keeps its managed WinRT wrapper until unmount, detach
   or pool return, so reading it back from a panel reuses the wrapper instead of

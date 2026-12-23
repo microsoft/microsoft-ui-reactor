@@ -146,6 +146,41 @@ internal static class PanelAttachedPostPassFixtures
         }
     }
 
+    /// <summary>
+    /// The pass that goes through the panel to render one component child again doesn't rerun an
+    /// opted-in hook for it (a component has no setters of its own), nor for a sibling with setters,
+    /// which it doesn't visit. A render of the whole panel reruns it for that sibling only.
+    /// </summary>
+    internal sealed class ComponentChildIsNotRevisited(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            ControlRegistry.Register<CountingPanelElement, StackPanel>(static () => new CountingPanelHandler());
+            var host = H.CreateHost();
+            Action<int>? setChild = null;
+            host.Mount(_ => new CountingPanelElement(
+            [
+                Memo(ctx =>
+                {
+                    var (n, setN) = ctx.UseState(0);
+                    setChild = setN;
+                    return TextBlock($"pc-child:{n}");
+                }).Grid(row: 1),
+                TextBlock("pc-sibling").Set(tb => tb.Tag = "set"),
+            ]));
+            await Harness.Render();
+            HookCalls.Clear();
+            setChild!(1);
+            await Harness.Render();
+            H.Check("PanelPostPass_ComponentChildSkipsHook",
+                H.FindText("pc-child:1") is not null && HookCalls.Count == 0, Calls());
+
+            host.RequestRender();
+            await Harness.Render();
+            H.Check("PanelPostPass_ComponentChildSkippedByFullRender", HookCalls is ["pc-sibling"], Calls());
+        }
+    }
+
     /// <summary>A hook that does not opt in keeps running for every child on every Update.</summary>
     internal sealed class DefaultHookWalksEveryChild(Harness h) : SelfTestFixtureBase(h)
     {
@@ -222,6 +257,54 @@ internal static class PanelAttachedPostPassFixtures
         }
     }
 
+    private record WritesRowElement(int Version) : FuncElement(static _ => Empty());
+
+    private sealed record DerivedWritesRowElement(int Version) : WritesRowElement(Version);
+
+    private sealed class WritesRowHandler : DescriptorHandler<WritesRowElement, Microsoft.UI.Xaml.Controls.Border>
+    {
+        public WritesRowHandler() : base(RowDescriptor) { }
+
+        private static readonly ControlDescriptor<WritesRowElement, Microsoft.UI.Xaml.Controls.Border> RowDescriptor =
+            new ControlDescriptor<WritesRowElement, Microsoft.UI.Xaml.Controls.Border>()
+                .OneWay(get: static e => e.Version, set: static (b, _) => Microsoft.UI.Xaml.Controls.Grid.SetRow(b, 0));
+    }
+
+    /// <summary>
+    /// A record derived from a component element can have its own handler, whose update writes the
+    /// attached DP the hook owns: the hook still reruns for it, whether the handler was registered
+    /// for its type or for its base type.
+    /// </summary>
+    internal sealed class DerivedComponentElementKeepsPosition(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            ControlRegistry.Register<WritesRowElement, Microsoft.UI.Xaml.Controls.Border>(static () => new WritesRowHandler());
+            var host = H.CreateHost();
+            host.Reconciler.RegisterHandlerForDerivedTypes<WritesRowElement, Microsoft.UI.Xaml.Controls.Border>(new WritesRowHandler());
+            Action<int>? setVersion = null;
+            var cells = new Microsoft.UI.Xaml.Controls.Border?[2];
+            int version = -1;
+            host.Mount(ctx =>
+            {
+                var (v, set) = ctx.UseState(0);
+                setVersion = set;
+                version = v;
+                return Grid([GridSize.Px(40)], [GridSize.Px(20), GridSize.Px(20)],
+                    new WritesRowElement(v).OnMount(fe => cells[0] = (Microsoft.UI.Xaml.Controls.Border)fe).Grid(row: 1),
+                    new DerivedWritesRowElement(v).OnMount(fe => cells[1] = (Microsoft.UI.Xaml.Controls.Border)fe).Grid(row: 1));
+            });
+            string Rows() => string.Join(",", cells.Select(c => c is null ? "none" : Microsoft.UI.Xaml.Controls.Grid.GetRow(c).ToString()));
+            await Harness.Render();
+            var mounted = Rows();
+            setVersion!(1);
+            await Harness.Render();
+            var updated = Rows();
+            H.Check("PanelPostPass_DerivedComponentKeepsPosition", (version, mounted, updated) == (1, "1,1", "1,1"),
+                $"version={version} mounted={mounted} updated={updated}");
+        }
+    }
+
     /// <summary>
     /// A real <c>Grid</c>: a cell whose content changes keeps its position, a cell whose
     /// position changes moves, the cells the pass skips keep theirs, and a cell replaced by a
@@ -235,7 +318,8 @@ internal static class PanelAttachedPostPassFixtures
             host.Mount(ctx =>
             {
                 var (tick, setTick) = ctx.UseState(0);
-                var cells = new Element[5];
+                var cells = new Element[6];
+                cells[5] = Memo(_ => TextBlock("pg-f")).Grid(row: tick == 0 ? 0 : 1, column: tick == 0 ? 2 : 0);
                 cells[0] = TextBlock("pg-a").Grid(row: 0, column: 0);
                 cells[1] = TextBlock($"pg-b:{tick}").Grid(row: 0, column: 1);
                 cells[2] = TextBlock("pg-c").Grid(row: tick == 0 ? 1 : 0, column: tick == 0 ? 0 : 2);
@@ -269,6 +353,9 @@ internal static class PanelAttachedPostPassFixtures
                 Where(H.FindText("pg-a")) == "0,0,1" && Where(H.FindText("pg-b:1")) == "0,1,1"
                 && Where(H.FindText("pg-c")) == "0,2,1" && Where(H.FindText("pg-d")) == "1,1,2",
                 All("pg-b:1"));
+            // The component's wrapper is the Grid's child.
+            var wrapper = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(H.FindText("pg-f")!) as FrameworkElement;
+            H.Check("PanelPostPass_Grid_ComponentCellMoved", Where(wrapper) == "1,0,1", $"f={Where(wrapper)}");
 
             H.ClickButton("pg-tick+");
             await Harness.Render();

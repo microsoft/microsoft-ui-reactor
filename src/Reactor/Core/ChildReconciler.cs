@@ -24,10 +24,12 @@ namespace Microsoft.UI.Reactor.Core;
 internal static class ChildReconciler
 {
     /// <summary>
-    /// Reconciles old and new child element arrays against a Panel's Children collection.
+    /// Reconciles old and new child element arrays against a Panel's Children collection. Returns
+    /// the indices of the children it visited when it could leave all the others alone
+    /// (<see cref="ReconcileDirtyOnly"/>), otherwise null.
     /// </summary>
     // <snippet:child-diff>
-    internal static void Reconcile(
+    internal static int[]? Reconcile(
         Element[] oldChildren,
         Element[] newChildren,
         IChildCollection children,
@@ -37,7 +39,28 @@ internal static class ChildReconciler
     {
         // Filter out nulls and EmptyElements, keeping each kept child's slot (ChildSlots)
         var oldFiltered = Filter(oldChildren, out var oldSlots);
-        var newFiltered = Filter(newChildren, out var newSlots);
+
+        // Children that lead to a component which updated its own state. Their elements can be
+        // unchanged — a reused instance, a memoized wrapper, a reused children array — and the
+        // skip arms below must still descend into them, or the pass never reaches the
+        // component. Resolved once here (default when nothing in the pass self-triggered).
+        var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
+
+        // Spec 042 §6 — read the active Animations.Animate ambient once
+        // per reconcile so insert / move / unmount paths can apply the
+        // same kind without re-reading AsyncLocal for every child. Stays
+        // null in the overwhelmingly common no-ambient case.
+        var ambient = AnimationAmbient.Current;
+        AnimationKind? ambientKind = ambient is { HasEffect: true } ? ambient.Kind : null;
+
+        // Before the key scan, which reads every sibling of an unkeyed list.
+        bool sameChildren = ReferenceEquals(oldChildren, newChildren);
+        if (sameChildren
+            && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty) is { } visited)
+            return visited;
+
+        var newSlots = oldSlots;
+        var newFiltered = sameChildren ? oldFiltered : Filter(newChildren, out newSlots);
 
         bool hasKeys = HasAnyKeys(oldFiltered) || HasAnyKeys(newFiltered);
 
@@ -49,23 +72,6 @@ internal static class ChildReconciler
         if (hasKeys && newFiltered.Length > 1 && !SameKeys(oldFiltered, newFiltered))
             KeyedListDiff.ReportDuplicateSiblingKeys(newFiltered, reconciler, parentControl);
 
-        // Spec 042 §6 — read the active Animations.Animate ambient once
-        // per reconcile so insert / move / unmount paths can apply the
-        // same kind without re-reading AsyncLocal for every child. Stays
-        // null in the overwhelmingly common no-ambient case.
-        var ambient = AnimationAmbient.Current;
-        AnimationKind? ambientKind = ambient is { HasEffect: true } ? ambient.Kind : null;
-
-        // Children that lead to a component which updated its own state. Their elements can be
-        // unchanged — a reused instance, a memoized wrapper, a reused children array — and the
-        // skip arms below must still descend into them, or the pass never reaches the
-        // component. Resolved once here (default when nothing in the pass self-triggered).
-        var dirty = reconciler.ResolveDirtyChildIndices(parentControl, children);
-
-        if (ReferenceEquals(oldChildren, newChildren)
-            && ReconcileDirtyOnly(oldFiltered, children, reconciler, requestRerender, ambientKind, dirty))
-            return;
-
         if (hasKeys)
             ReconcileKeyed(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, dirty);
         // The slot walk also steps past controls an earlier pass left playing an exit
@@ -76,6 +82,7 @@ internal static class ChildReconciler
             ReconcileSlotted(oldFiltered, oldSlots, newFiltered, newSlots, children, reconciler, requestRerender, ambientKind, dirty);
         else
             ReconcilePositional(oldFiltered, newFiltered, children, reconciler, requestRerender, ambientKind, parentControl, dirty);
+        return null;
     }
     // </snippet:child-diff>
 
@@ -87,7 +94,7 @@ internal static class ChildReconciler
     /// and is walking its existing output down to pending work (issue #1921), or a parent reused
     /// a memoized array. Every child is reference-equal to the one it mounted, so only the
     /// children on the dirty-ancestor path have anything to do. Visits just those, instead of
-    /// walking every sibling (O(dirty) rather than O(children)). Returns false, leaving the
+    /// walking every sibling (O(dirty) rather than O(children)), and returns their indices. Returns null, leaving the
     /// full walk to run, whenever a sibling could still need a visit: a hot-reload or resource
     /// refresh pass, an animation ambient, a context or theme change on the path (see
     /// <see cref="Reconciler.MayHaveChangedContext"/>; a consumer or theme-keyed override below a
@@ -96,7 +103,7 @@ internal static class ChildReconciler
     /// transition left in the collection, a slot without a control, or dirty children that had
     /// to be probed one by one.
     /// </summary>
-    private static bool ReconcileDirtyOnly(
+    private static int[]? ReconcileDirtyOnly(
         Element[] children,
         IChildCollection collection,
         Reconciler reconciler,
@@ -110,11 +117,11 @@ internal static class ChildReconciler
             || dirty.ToIndices() is not { } indices
             || collection.Count != children.Length
             || HoldsExitingControls(collection, reconciler))
-            return false;
+            return null;
 
         foreach (var index in indices)
         {
-            if ((uint)index >= (uint)children.Length) return false;
+            if ((uint)index >= (uint)children.Length) return null;
         }
 
         // A skipped child can still need its live callbacks refreshed: the same element can stand
@@ -125,7 +132,7 @@ internal static class ChildReconciler
         {
             if (child.HasCallbacks || Reconciler.IsFlyoutDecorator(child)
                 || GestureDispatch.HasGestureOrDragSlots(child.Modifiers))
-                return false;
+                return null;
         }
 
         foreach (var index in indices)
@@ -136,7 +143,7 @@ internal static class ChildReconciler
         }
         reconciler.DebugElementsSkipped += children.Length - indices.Length;
         reconciler.DebugDirtyOnlyChildPasses++;
-        return true;
+        return indices;
     }
 
     /// <summary>
