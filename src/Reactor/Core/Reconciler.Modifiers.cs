@@ -853,7 +853,7 @@ public sealed partial class Reconciler
                 ReleaseContextFlyoutContent(fe);
                 var created = CreateFlyoutFromElement(m.ContextFlyout, requestRerender);
                 fe.ContextFlyout = created;
-                if (created is WinUI.Flyout content) OverlaysOf(fe).ContextFlyout = content;
+                if (created is not null) OverlaysOf(fe).ContextFlyout = created;
             }
         }
         else if (oldM?.ContextFlyout is not null)

@@ -383,19 +383,21 @@ public sealed partial class Reconciler
 
     /// <summary>
     /// Mounts or updates the flyout of a button's own <c>flyout:</c> argument. Content is reconciled
-    /// inside the existing flyout, which keeps it open and keeps its components' state, as
-    /// <c>.WithFlyout(...)</c> does. A changed menu, or a change between content and menu, replaces
-    /// the flyout, and dropping the argument removes it.
+    /// inside the existing flyout, which keeps it open and keeps its components' state, and a menu
+    /// gets its new items in place, as with <c>.WithFlyout(...)</c>. A change between content and
+    /// menu replaces the flyout, and dropping the argument removes it.
     /// </summary>
     internal void ApplyButtonFlyout(FrameworkElement button, Element? oldFlyoutEl, Element? newFlyoutEl, Action requestRerender)
     {
         if (oldFlyoutEl is null && newFlyoutEl is null) return;
         if (oldFlyoutEl is not null && newFlyoutEl is not null)
         {
-            if (_overlayAnchors.TryGetValue(button, out var overlays) && overlays.ButtonFlyout is WinUI.Flyout own
+            if (_overlayAnchors.TryGetValue(button, out var overlays) && overlays.ButtonFlyout is { } own
                 && CanUpdateFlyout(own, newFlyoutEl))
             {
-                UpdateFlyoutInPlace(own, oldFlyoutEl, newFlyoutEl, requestRerender);
+                // Content can have work of its own below an unchanged element. A menu can't.
+                if (own is WinUI.Flyout || !ReferenceEquals(oldFlyoutEl, newFlyoutEl))
+                    UpdateFlyoutInPlace(own, oldFlyoutEl, newFlyoutEl, requestRerender);
                 return;
             }
             if (ReferenceEquals(oldFlyoutEl, newFlyoutEl)) return;
@@ -431,7 +433,7 @@ public sealed partial class Reconciler
     private sealed class OverlayContent
     {
         internal WinPrim.FlyoutBase? ButtonFlyout;
-        internal WinUI.Flyout? ContextFlyout;
+        internal WinPrim.FlyoutBase? ContextFlyout;
         internal UIElement? ToolTip;
         internal OverlaySlots Slots;
         // Set while a split button's flyout is closing to make room for another (see SeatFlyout).

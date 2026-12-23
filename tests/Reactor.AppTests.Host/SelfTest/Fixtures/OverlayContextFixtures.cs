@@ -230,6 +230,35 @@ internal static class OverlayContextFixtures
                 H.Check($"OverlayCtx_OpenFlyout_{kind}_NotStuckOpen", CommonState(control) != "FlyoutOpen", $"state={CommonState(control)}");
             }
 
+            // A menu written inline is a new element every render too.
+            foreach (var (kind, button) in new (string, Func<Element, Element>)[]
+            {
+                ("DropDownButton", static menu => DropDownButton("anchor", menu)),
+                ("SplitButton", static menu => SplitButton("anchor", flyout: menu)),
+            })
+            {
+                Action<int>? setTick = null;
+                var host = H.CreateHost();
+                host.Mount(ctx =>
+                {
+                    var (tick, setT) = ctx.UseState(0);
+                    setTick = setT;
+                    return VStack(button(MenuItems(MenuItem($"item {tick}"))));
+                });
+                await Harness.Render();
+                var control = H.FindControl<WinUI.ContentControl>(static c => c is WinUI.DropDownButton or WinUI.SplitButton)!;
+                var menu = (WinUI.MenuFlyout)Reconciler.GetFlyoutOnControl(control)!;
+                menu.ShowAt(control);
+                bool opened = await Harness.WaitFor(() => menu.IsOpen);
+                setTick!(1);
+                await host.WaitForIdleAsync();
+                H.Check($"OverlayCtx_OpenMenu_{kind}_KeptOpen", opened && menu.IsOpen
+                    && ReferenceEquals(Reconciler.GetFlyoutOnControl(control), menu)
+                    && menu.Items is [WinUI.MenuFlyoutItem { Text: "item 1" }], $"opened={opened} open={menu.IsOpen}");
+                menu.Hide();
+                await Harness.WaitFor(() => !menu.IsOpen);
+            }
+
             // The same for an open menu, and for one flyout kind making room for the other.
             foreach (var (kind, first, second) in new (string, Element, Element?)[]
             {
@@ -461,6 +490,62 @@ internal static class OverlayContextFixtures
                 await host.WaitForIdleAsync();
                 H.Check($"OverlayCtx_KindChange_{kind}_ToContent", read(control) is WinUI.Flyout { Content: not null }
                     && probe is { Mounts: 2, Cleanups: 1 }, probe.ToString());
+            }
+
+            // An open context menu goes away with its modifier, its kind or its control.
+            foreach (var (kind, next) in new (string, Func<Element?>)[]
+            {
+                ("ToContent", static () => DropDownButton("anchor").WithContextFlyout(TextBlock("content"))),
+                ("Dropped", static () => DropDownButton("anchor")),
+                ("ControlRemoved", static () => null),
+            })
+            {
+                Action<int>? setNext = null;
+                var menuHost = H.CreateHost();
+                menuHost.Mount(ctx =>
+                {
+                    var (phase, setP) = ctx.UseState(0);
+                    setNext = setP;
+                    return VStack(TextBlock("keep"),
+                        phase == 0 ? DropDownButton("anchor").WithContextFlyout(MenuItems(MenuItem("Copy"))) : next());
+                });
+                await Harness.Render();
+                var owner = FindDropDown(H)!;
+                var menu = owner.ContextFlyout;
+                menu.ShowAt(owner);
+                bool menuOpened = await Harness.WaitFor(() => menu.IsOpen);
+                setNext!(1);
+                await menuHost.WaitForIdleAsync();
+                H.Check($"OverlayCtx_OpenContextMenu_{kind}", menuOpened && await Harness.WaitFor(() => !menu.IsOpen),
+                    $"opened={menuOpened} open={menu.IsOpen}");
+            }
+
+            // So does any other open flyout of a control that goes away.
+            foreach (var (kind, anchor) in new (string, Func<Element>)[]
+            {
+                ("Decorator", static () => Flyout(DropDownButton("anchor"), TextBlock("content"))),
+                ("MenuDecorator", static () => MenuFlyout(DropDownButton("anchor"), MenuItem("Copy"))),
+                ("Modifier", static () => DropDownButton("anchor").WithFlyout(TextBlock("content"))),
+                ("ButtonMenu", static () => DropDownButton("anchor", MenuItems(MenuItem("Copy")))),
+            })
+            {
+                Action<bool>? setShown = null;
+                var removing = H.CreateHost();
+                removing.Mount(ctx =>
+                {
+                    var (shown, setS) = ctx.UseState(true);
+                    setShown = setS;
+                    return VStack(TextBlock("keep"), shown ? anchor() : null);
+                });
+                await Harness.Render();
+                var owner = FindDropDown(H)!;
+                var flyout = owner.Flyout;
+                flyout.ShowAt(owner);
+                bool flyoutOpened = await Harness.WaitFor(() => flyout.IsOpen);
+                setShown!(false);
+                await removing.WaitForIdleAsync();
+                H.Check($"OverlayCtx_ClosedWithControl_{kind}", flyoutOpened && await Harness.WaitFor(() => !flyout.IsOpen),
+                    $"opened={flyoutOpened} open={flyout.IsOpen}");
             }
 
             // Behind a decorator that took the slot, only the modifier's own flyout is replaced.

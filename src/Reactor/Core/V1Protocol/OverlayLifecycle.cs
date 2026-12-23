@@ -509,6 +509,8 @@ internal static class OverlayLifecycle
     private static void ReleaseFlyout(Reconciler reconciler, FrameworkElement target, WinPrim.FlyoutBase flyout)
     {
         flyout.ClearValue(FlyoutOwnerProperty);
+        // Left open, it would stay on screen after its target is gone.
+        if (flyout.IsOpen) flyout.Hide();
         if (flyout is WinUI.Flyout contentFlyout)
         {
             reconciler.UnmountFlyoutContent(contentFlyout);
