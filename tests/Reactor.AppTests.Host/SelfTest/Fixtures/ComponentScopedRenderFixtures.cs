@@ -456,10 +456,13 @@ internal static class ComponentScopedRenderFixtures
     // Setters the trace components below hand out, by component name.
     private sealed class TraceProbe
     {
-        public readonly Dictionary<string, Action<int>> Set = new();
+        public Dictionary<string, Action<int>> Set { get; init; } = new();
         public required Func<TraceProbe, Element> Content;
         public required Func<TraceProbe, Element> MiddleContent;
         public Action<int>? InEffect;
+
+        // Unequal to this probe (compared by reference) but sharing its setters: changed props.
+        public TraceProbe Copy() => new() { Set = Set, Content = Content, MiddleContent = MiddleContent };
     }
 
     private sealed class TraceRoot(TraceProbe probe) : Component
@@ -618,6 +621,14 @@ internal static class ComponentScopedRenderFixtures
                 $"{Middle}:state {Ticker}:state",
                 $"{Root}:state {Middle}:escalated {Ticker}:state",
             ]),
+            // The same, but each root render passes Middle new props: its memo gate lets that retry
+            // through, so it keeps the gate's reason and counts as a miss.
+            new("FallbackNewProps", p => Component<TraceMiddle, TraceProbe>(p.Copy()), Throw,
+            [
+                $"{Middle}:escalated {Ticker}:state",
+                $"{Middle}:state {Ticker}:state",
+                $"{Root}:state {Middle}:props:miss {Ticker}:state",
+            ]),
             // The root throws, so there is no Middle.
             new("RootFallback", Throw, Throw,
             [
@@ -711,7 +722,7 @@ internal static class ComponentScopedRenderFixtures
 
             string detail = string.Join(" | ", rounds);
             if (eventSource)
-                H.Check(prefix + "_EventSource", rounds.SequenceEqual(shape.Expected), detail);
+                H.Check(prefix + "_EventSource", rounds.SequenceEqual(shape.Expected.Select(e => e.Replace(":miss", ""))), detail);
             else
                 H.Skip(prefix + "_EventSource", "EventSource disabled (NativeAOT)");
 
