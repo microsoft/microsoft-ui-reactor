@@ -300,7 +300,7 @@ SOFTWARE.
 <tr>
 <td><code>IsOpen</code></td>
 <td><code>bool</code></td>
-<td></td>
+<td>Whether the popup is shown. Defaults to <code>false</code>; drive it from state.  A popup that mounts with <code>true</code> opens once it has loaded, and a later <code>false</code> closes it. Every render applies the declared value again, so set the state to <code>false</code> in <a href="#popupelement"><code>PopupElement.OnClosed</code></a>. Otherwise the next render reopens a popup the user dismissed.  Use this property rather than <code>.Set(p =&gt; p.IsOpen = ...)</code>. A setter that opens the popup as it mounts throws, and one that closes it can’t override a mount-time <code>true</code>.</td>
 </tr>
 <tr>
 <td><code>OnClosed</code></td>

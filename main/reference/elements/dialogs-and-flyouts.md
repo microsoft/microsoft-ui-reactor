@@ -97,7 +97,7 @@ Namespace: `Microsoft.UI.Reactor.Core`. Inherits from [`Element`](/microsoft-ui-
 | `Child` | [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) |  |
 | `HorizontalOffset` | `double` |  |
 | `IsLightDismissEnabled` | `bool` |  |
-| `IsOpen` | `bool` |  |
+| `IsOpen` | `bool` | Whether the popup is shown. Defaults to `false`; drive it from state.  A popup that mounts with `true` opens once it has loaded, and a later `false` closes it. Every render applies the declared value again, so set the state to `false` in [`PopupElement.OnClosed`](#popupelement). Otherwise the next render reopens a popup the user dismissed.  Use this property rather than `.Set(p => p.IsOpen = ...)`. A setter that opens the popup as it mounts throws, and one that closes it can't override a mount-time `true`. |
 | `OnClosed` | `Action?` |  |
 | `OnOpened` | `Action?` |  |
 | `VerticalOffset` | `double` |  |
