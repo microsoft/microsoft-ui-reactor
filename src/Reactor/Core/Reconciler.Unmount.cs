@@ -546,6 +546,72 @@ public sealed partial class Reconciler
     }
 
     /// <summary>
+    /// Unmounts the rows a ListView or GridView still holds as the list itself is unmounted: WinUI
+    /// raises no recycle <c>ContainerContentChanging</c> for them then. That includes rows in
+    /// containers WinUI parked without a recycle event. The visuals stay, as for any other
+    /// unmounted control.
+    /// </summary>
+    internal void UnmountListRows(WinUI.ListViewBase list)
+    {
+        // First: a cleanup below can make WinUI recycle or realize this list's containers.
+        GetOrCreateReactorState(list).ListRowsUnmounted = true;
+        if (list.ItemsPanelRoot is not { } panel) return;
+
+        // A keyed list tags the shell of a live row. One without a tag was swept already.
+        bool tagged = GetListState(list) is not null;
+        var rows = new List<UIElement>();
+        foreach (var child in panel.Children)
+        {
+            if (child is not WinPrim.SelectorItem { ContentTemplateRoot: WinUI.ContentControl { Content: UIElement row } shell }) continue;
+            if (tagged)
+            {
+                if (GetElementTag(shell) is null) continue;
+                ClearElementTag(shell);
+            }
+            rows.Add(row);
+        }
+        foreach (var row in rows)
+            UnmountChild(row);
+    }
+
+    /// <summary>
+    /// Whether <see cref="UnmountListRows"/> ran for the list. Its containers may still be recycled,
+    /// or realized again, but their rows are no longer Reactor's to unmount and none may be mounted.
+    /// </summary>
+    internal static bool AreListRowsUnmounted(WinUI.ListViewBase list) =>
+        TryGetReactorState(list, out var state) && state.ListRowsUnmounted;
+
+    /// <summary>
+    /// Unmounts the rows of a keyed items control bound by <see cref="BindKeyedItemsSource"/> or
+    /// <see cref="BindErasedKeyedItemsSource"/> as the control itself is unmounted.
+    /// </summary>
+    internal void UnmountKeyedItems(FrameworkElement control)
+    {
+        switch (control)
+        {
+            case WinUI.ListViewBase list:
+                UnmountListRows(list);
+                return;
+            case WinUI.ItemsRepeater repeater:
+                UnmountRepeaterRows(repeater);
+                return;
+            case WinUI.ItemsView { ScrollView.Content: WinUI.ItemsRepeater repeater }:
+                UnmountRepeaterRows(repeater);
+                return;
+        }
+    }
+
+    // The repeater keeps recycled rows as children, still mounted, so this covers those too.
+    private void UnmountRepeaterRows(WinUI.ItemsRepeater repeater)
+    {
+        // Copied, because a cleanup may change the repeater's children.
+        var rows = new List<UIElement>();
+        ForEachReactorChildControl(repeater, rows.Add);
+        foreach (var row in rows)
+            UnmountChild(row);
+    }
+
+    /// <summary>
     /// Walks a typed TreeView's visual subtree and unmounts every per-node view
     /// hosted in a tagged container ContentControl. Used on full-tree unmount
     /// (recycle of individual containers is handled by the

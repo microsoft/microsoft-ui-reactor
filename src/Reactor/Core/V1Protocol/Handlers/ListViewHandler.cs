@@ -15,10 +15,10 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Handlers;
 ///
 /// <para>This handler owns the full mount/update lifecycle (no children
 /// strategy): it installs its own container-realization hook and reads/writes
-/// the per-item reactor element via the attached state tag. Realized
-/// containers are torn down by the recycle arm of
-/// <c>ContainerContentChanging</c>, so the default unmount disposition
-/// suffices. <c>Children = null</c> because this handler fully owns child
+/// the per-item reactor element via the attached state tag. A row is torn down
+/// by the recycle arm of <c>ContainerContentChanging</c>, and the rows still
+/// realized when the list goes away by <see cref="Unmount"/>.
+/// <c>Children = null</c> because this handler fully owns child
 /// realization.</para>
 /// </summary>
 internal sealed class ListViewHandler : IElementHandler<ListViewElement, WinUI.ListView>
@@ -49,7 +49,8 @@ internal sealed class ListViewHandler : IElementHandler<ListViewElement, WinUI.L
                 Reconciler.PropagateItemAutomationName(args.ItemContainer, null);
                 if (args.ItemContainer.ContentTemplateRoot is ContentControl oldCc)
                 {
-                    if (oldCc.Content is UIElement oldCtrl)
+                    if (oldCc.Content is UIElement oldCtrl
+                        && !Reconciler.AreListRowsUnmounted((WinUI.ListViewBase)sender!))
                         reconciler.UnmountChild(oldCtrl);
                     oldCc.Content = null;
                 }
@@ -57,6 +58,7 @@ internal sealed class ListViewHandler : IElementHandler<ListViewElement, WinUI.L
             }
 
             args.Handled = true;
+            if (Reconciler.AreListRowsUnmounted((WinUI.ListViewBase)sender!)) return;
             var items = (Reconciler.GetElementTag((UIElement)sender!) as ListViewElement)?.Items;
             if (items is not null && args.ItemIndex >= 0 && args.ItemIndex < items.Length
                 && args.ItemContainer.ContentTemplateRoot is ContentControl cc)
@@ -225,6 +227,8 @@ internal sealed class ListViewHandler : IElementHandler<ListViewElement, WinUI.L
         }
         Reconciler.ApplySetters(n.Setters, lv);
     }
+
+    public void Unmount(UnmountContext ctx, WinUI.ListView control) => ctx.Reconciler.UnmountListRows(control);
 
     public ChildrenStrategy<ListViewElement, WinUI.ListView>? Children => null;
 }

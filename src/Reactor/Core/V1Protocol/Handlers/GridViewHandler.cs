@@ -16,9 +16,9 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Handlers;
 /// pre-mounts every item with no virtualization, diverging from this behavior).
 ///
 /// <para><c>Children = null</c> because this handler fully owns child
-/// realization. Realized containers are torn down by the recycle arm of
-/// <c>ContainerContentChanging</c>, so the default unmount disposition
-/// suffices.</para>
+/// realization. A row is torn down by the recycle arm of
+/// <c>ContainerContentChanging</c>, and the rows still realized when the grid
+/// goes away by <see cref="Unmount"/>.</para>
 /// </summary>
 internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.GridView>
 {
@@ -47,7 +47,8 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
                 Reconciler.PropagateItemAutomationName(args.ItemContainer, null);
                 if (args.ItemContainer.ContentTemplateRoot is ContentControl oldCc)
                 {
-                    if (oldCc.Content is UIElement oldCtrl)
+                    if (oldCc.Content is UIElement oldCtrl
+                        && !Reconciler.AreListRowsUnmounted((WinUI.ListViewBase)sender!))
                         reconciler.UnmountChild(oldCtrl);
                     oldCc.Content = null;
                 }
@@ -55,6 +56,7 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
             }
 
             args.Handled = true;
+            if (Reconciler.AreListRowsUnmounted((WinUI.ListViewBase)sender!)) return;
             var items = (Reconciler.GetElementTag((UIElement)sender!) as GridViewElement)?.Items;
             if (items is not null && args.ItemIndex >= 0 && args.ItemIndex < items.Length
                 && args.ItemContainer.ContentTemplateRoot is ContentControl cc)
@@ -205,6 +207,8 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
         }
         Reconciler.ApplySetters(n.Setters, gv);
     }
+
+    public void Unmount(UnmountContext ctx, WinUI.GridView control) => ctx.Reconciler.UnmountListRows(control);
 
     public ChildrenStrategy<GridViewElement, WinUI.GridView>? Children => null;
 }

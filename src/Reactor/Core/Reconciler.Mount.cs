@@ -749,6 +749,7 @@ public sealed partial class Reconciler
         }
 
         args.Handled = true;
+        if (AreListRowsUnmounted((WinUI.ListViewBase)sender)) return;
         // §14 Phase 3 close-out: prefer the descriptor-stashed view source
         // (TemplatedItems<> strategy path) over the legacy element-based
         // fallback. The two implementations are interchangeable through
