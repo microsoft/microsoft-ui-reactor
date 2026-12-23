@@ -285,6 +285,18 @@ Conventions for contributors:
 
 ### Changed
 
+- **A nested component's effects run after the commit (spec 009, #1918).** `UseEffect` callbacks and
+  cleanups of a component below the root ran right after its `Render()`, before its output reached
+  WinUI, so an effect that read a control saw the previous render. They now run once the whole pass
+  is applied and attached, in the order the components rendered, with the root's effects last as
+  before. **Behavior change:** a component's children now render and mount before its effects run.
+  A value they read while rendering can't be prepared in an effect any more: compute it during
+  render (`UseMemo`), or set state. An effect that subscribes to a source should read it once more
+  after subscribing, in case a child changed it, or use `UseExternalStore`. `UseObservable`,
+  `UseCollection`, `UseValidationContext`, `Pending` and the window hooks still subscribe right after
+  the render. The effects of a component that an `ErrorBoundary` discards before the commit no
+  longer run. In the `Microsoft-UI-Reactor-Perf` trace nested effects have their own `Effects`
+  spans, and `ComponentRendered` no longer counts their time.
 - **A state change renders only the component that owns it (#1921).** Before, a setter in
   any component also re-rendered every component above it and the root, and each of them
   reconciled all of its children, even when their props were unchanged. Now only the

@@ -505,8 +505,10 @@ internal static class ContentDialogDisposeEdgeFixtures
                 var closed = await ContentDialogProbe.WaitForClosed(H, title);
                 H.Check("DialogDispose_UpdateReplacementClosed", closed);
                 H.Check("DialogDispose_UpdateReplacementNotReattached", dialog is { Content: null });
-                H.Check("DialogDispose_UpdateReplacementEffectMounted", probe.Effects == 1);
-                H.Check("DialogDispose_UpdateReplacementCleanupOnce", probe.Cleanups == 1);
+                // The host is gone before the update commits, so the effect never starts and has
+                // nothing to clean up (#1918).
+                H.Check("DialogDispose_UpdateReplacementEffectNeverStarted", probe is { Effects: 0, Cleanups: 0 },
+                    $"effects={probe.Effects} cleanups={probe.Cleanups}");
             }
             finally
             {

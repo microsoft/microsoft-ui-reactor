@@ -69,11 +69,11 @@ The tree, sizes, script, warmup and timing boundaries follow the Rust files. The
 differ, because the frameworks do:
 
 - **The interval ends at the end of the render pass.** The Rust port stops the clock in the
-  target's post-commit effect, after its native property writes. Reactor flushes a nested
-  component's effects right after its `Render()`, before its output is reconciled onto WinUI,
-  so stopping there would leave those writes out (#1918). The effect only marks the action; the clock
-  stops in `ReactorHost.OnRenderComplete` for that pass. Layout, virtualized row realization
-  and presentation still come after.
+  target's post-commit effect, after its native property writes. Reactor also runs effects after
+  the commit since #1918, but a build from before that ran a nested component's effects right
+  after its `Render()`, and `/perf` can measure one. So the effect only marks the action, and the
+  clock stops in `ReactorHost.OnRenderComplete` for that pass, a few effects later. Layout,
+  virtualized row realization and presentation still come after.
 - **Messages are reducer dispatches.** A Rust component handles a message in `update` on a
   later dispatcher turn. Here each component's message is its `UseReducer` dispatch, which runs
   the reducer at once and queues the render. Both are inside the measured interval.
