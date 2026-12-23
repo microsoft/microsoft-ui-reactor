@@ -146,6 +146,15 @@ public sealed partial class Reconciler
         }
     }
 
+    // For the recovery of a missed component: a component asked for it, not the root or the host.
+    private static void InvokeAsComponentRequest(Action requestRender, Reconciler componentOwner)
+    {
+        var previous = t_componentRequest;
+        t_componentRequest = componentOwner;
+        try { requestRender(); }
+        finally { t_componentRequest = previous; }
+    }
+
     /// <summary>Called by the host for every render request.</summary>
     internal void NoteRenderRequest()
     {
@@ -254,10 +263,7 @@ public sealed partial class Reconciler
         targets.Clear();
         if (!missed) return;
 
-        // Tagged as a component's request: a component asked for this, not the root or the host.
         _recoveryPending = true;
-        t_componentRequest = this;
-        try { requestRender(); }
-        finally { t_componentRequest = null; }
+        InvokeAsComponentRequest(requestRender, this);
     }
 }

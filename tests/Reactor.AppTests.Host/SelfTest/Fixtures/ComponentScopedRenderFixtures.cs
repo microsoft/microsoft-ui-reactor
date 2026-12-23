@@ -775,7 +775,7 @@ internal static class ComponentScopedRenderFixtures
                 global::System.Diagnostics.Tracing.EventLevel.Verbose,
                 ReactorEventSource.Keywords.RenderDetail);
 
-            var host = H.CreateHost();
+            using var host = H.CreateHost();
             host.Reconciler.RegisterHandler<LazyHostElement, Microsoft.UI.Xaml.Controls.Border>(new LazyHostHandler());
             host.Mount(new TraceRoot(probe));
             await host.WaitForIdleAsync();

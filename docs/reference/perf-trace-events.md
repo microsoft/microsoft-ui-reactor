@@ -342,7 +342,7 @@ revision 2 the same way (`changes` on `ComponentRender` Stop).
 | 1 | issue #1484 | The provider and events 1–12. |
 | 2 | issue #1489 | Appended `requesterId`, `requesterName`, `requestCount` to `RenderPass` Start (1); `callSiteFile`, `callSiteLine`, `callSiteColumn` to `ComponentRender` Start (3); `inserted`, `removed`, `moved`, `replaced` to `Reconcile` Stop (6, which had no fields). Changed the `name` *value* of function and memo components from `FuncElement` / `MemoElement` to their render function's name; a consumer that matched those two strings must match the new names (or `RenderEachTime` / `Memo` / `render` prefixes) instead. |
 | 3 | issue #1538 (spec 023 §10.3–10.4) | Appended `memoMiss` to `ComponentRender` Start (3); `changes`, `ownStateSets` to `ComponentRender` Stop (4); `ownStateSets` to `Effects` Stop (8). Added `ComponentSkip` (13, `Component` keyword, level 4). Nothing existing changed meaning. |
-| 3 (new `reason` value) | #1929 follow-up | Added the `reason` value `escalated`, for renders that reported `state` before. No field or event changed. |
+| 3 (new `reason` value) | #1929 follow-up | Added the `reason` value `escalated`, for renders that reported `state` before, or `context` when a component retried its error fallback. Memo counts changed too: a component handed the same element instance again no longer writes `ComponentSkip` or sets `memoMiss`, and an error-fallback retry no longer sets `memoMiss`, so the same app can show different hit rates. No field or event changed, so the revision didn't either. |
 
 ## Stability
 
