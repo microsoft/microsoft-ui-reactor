@@ -531,13 +531,35 @@ internal static partial class SlotContextFixtures
     }
 
     /// <summary>A cleanup that unmounts the control its component is in runs once, and the rest of the control still goes.</summary>
-    internal sealed class CleanupUnmountsItsHost(Harness h) : SelfTestFixtureBase(h)
+    internal sealed partial class CleanupUnmountsItsHost(Harness h) : SelfTestFixtureBase(h)
     {
         private sealed class HostUnmounter
         {
             public int Cleanups;
             public Action? UnmountHost;
         }
+
+        private sealed record HookedCardElement(Element Body, bool Readable) : Element;
+
+        internal sealed partial class HookedCard : WinUI.ContentControl
+        {
+            public int Hooks;
+        }
+
+        private static readonly ControlDescriptor<HookedCardElement, HookedCard> s_hookedCard = new()
+        {
+            OnUnmount = static (in _, c) => c.Hooks++,
+            Children = new SingleContent<HookedCardElement, HookedCard>(static e => e.Body, static (c, ui) => c.Content = ui)
+            {
+                GetCurrentChild = static c => c.Content as UIElement,
+            },
+        };
+
+        private static readonly ControlDescriptor<HookedCardElement, HookedCard> s_hookedWriteOnlyCard = new()
+        {
+            OnUnmount = static (in _, c) => c.Hooks++,
+            Children = new SingleContent<HookedCardElement, HookedCard>(static e => e.Body, static (c, ui) => c.Content = ui),
+        };
 
         private sealed class UnmountingChild : Component<HostUnmounter>
         {
@@ -558,13 +580,17 @@ internal static partial class SlotContextFixtures
             foreach (var (kind, slot) in s_slots.Where(static s => !HoldsListRow(s.Kind))
                 .Append(("ThirdPartyWriteOnlySlot", static c => new WriteOnlyCardElement(c)))
                 .Append(("ThirdPartyWriteOnlySlotKeyed", static c => new WriteOnlyCardElement(c) { Key = "card" }))
-                .Append(("Border", static c => Border(c))))
+                .Append(("Border", static c => Border(c)))
+                .Append(("Hooked", static c => new HookedCardElement(c, true)))
+                .Append(("HookedWriteOnly", static c => new HookedCardElement(c, false))))
             {
                 Probe sibling = new();
                 HostUnmounter unmounter = new();
                 Action<bool>? setShown = null;
                 UIElement? control = null;
                 var host = CreateHost(H, kind);
+                host.Reconciler.RegisterHandler(new DescriptorHandler<HookedCardElement, HookedCard>(
+                    kind == "Hooked" ? s_hookedCard : s_hookedWriteOnlyCard));
                 unmounter.UnmountHost = () => host.Reconciler.UnmountChild(control!);
                 host.Mount(ctx =>
                 {
@@ -576,8 +602,9 @@ internal static partial class SlotContextFixtures
                 await Harness.Render();
                 setShown!(false);
                 await host.WaitForIdleAsync();
-                H.Check($"SlotCtx_CleanupUnmountsHost_{kind}", control is not null && unmounter.Cleanups == 1 && sibling.Cleanups == 1,
-                    $"cleanups={unmounter.Cleanups} sibling: {sibling}");
+                int hooks = control is HookedCard card ? card.Hooks : 1;
+                H.Check($"SlotCtx_CleanupUnmountsHost_{kind}", control is not null && unmounter.Cleanups == 1 && sibling.Cleanups == 1 && hooks == 1,
+                    $"cleanups={unmounter.Cleanups} hooks={hooks} sibling: {sibling}");
             }
         }
     }

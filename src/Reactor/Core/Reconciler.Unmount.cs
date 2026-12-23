@@ -65,7 +65,26 @@ public sealed partial class Reconciler
         _navigationHostNodes.Remove(control);
     }
 
+    // The controls being unmounted now. An effect cleanup or unmount hook can unmount a control its
+    // component is in; that one is already on its way out, so its teardown must not start over.
+    private readonly HashSet<UIElement> _unmounting = new();
+
+    private bool BeginUnmount(UIElement control, out bool nested)
+    {
+        nested = !_unmounting.Add(control);
+        // A RegisterType callback may unmount its own control to reach the children it mounted.
+        return !nested || _registeredUnmountsRunning is { Count: > 0 } running
+            && control is FrameworkElement fe && TryGetReactorState(fe, out var state) && running.Contains(state);
+    }
+
     private void UnmountRecursive(UIElement control)
+    {
+        if (!BeginUnmount(control, out bool nested)) return;
+        try { UnmountRecursiveCore(control); }
+        finally { if (!nested) _unmounting.Remove(control); }
+    }
+
+    private void UnmountRecursiveCore(UIElement control)
     {
         if (SkipOrTrackIsolatedTeardown(control)) return;
         CountPerfChanges();
@@ -117,7 +136,8 @@ public sealed partial class Reconciler
             // The wrapper may be pooled and reused by an unrelated element; drop its id.
             if (node.DiagnosticId != 0)
                 Diagnostics.ComponentRenderControls.Registry.Forget(node.DiagnosticId, control);
-            RemoveComponentNode(control, node);
+            RunUnmountCleanups(node);
+            _componentNodes.Remove(control);
         }
 
         _errorBoundaryNodes.Remove(control);
@@ -597,6 +617,13 @@ public sealed partial class Reconciler
 
     private void UnmountAndCollect(UIElement control, List<FrameworkElement> toPool)
     {
+        if (!BeginUnmount(control, out bool nested)) return;
+        try { UnmountAndCollectCore(control, toPool); }
+        finally { if (!nested) _unmounting.Remove(control); }
+    }
+
+    private void UnmountAndCollectCore(UIElement control, List<FrameworkElement> toPool)
+    {
         if (SkipOrTrackIsolatedTeardown(control)) return;
         CountPerfChanges();
         NoteUnmountDuringSlotUpdate(control);
@@ -642,7 +669,8 @@ public sealed partial class Reconciler
             // The wrapper may be pooled and reused by an unrelated element; drop its id.
             if (node.DiagnosticId != 0)
                 Diagnostics.ComponentRenderControls.Registry.Forget(node.DiagnosticId, control);
-            RemoveComponentNode(control, node);
+            RunUnmountCleanups(node);
+            _componentNodes.Remove(control);
         }
 
         // Mirrors UnmountRecursive: the wrapper may be pooled and reused by an unrelated element.
