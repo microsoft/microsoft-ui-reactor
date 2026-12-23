@@ -1271,6 +1271,37 @@ internal static class EffectTimingFixtures
             setRoot!(1);
             await Harness.Render();
             H.Check("EffectTiming_FailureBeforeDispose", errors is ["before"], string.Join(",", errors));
+
+            // The app's own fallback fails and disposes the host: its handler isn't asked again.
+            errors.Clear();
+            int fallbackRan = 0;
+            var guarded = H.CreateHost();
+            guarded.RenderErrorHandler = e =>
+            {
+                errors.Add(e.Exception.Message);
+                return VStack(
+                    Memo(ctx =>
+                    {
+                        ctx.UseEffect(() => { fallbackRan++; throw new InvalidOperationException("fallback"); }, Array.Empty<object>());
+                        return TextBlock("app fallback");
+                    }),
+                    Memo(ctx =>
+                    {
+                        ctx.UseEffect(() => guarded.Dispose(), Array.Empty<object>());
+                        return TextBlock("disposes");
+                    }));
+            };
+            guarded.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                setRoot = setN;
+                return n == 0 ? TextBlock("root") : throw new InvalidOperationException("root");
+            });
+            await guarded.WaitForIdleAsync();
+            setRoot!(1);
+            await Harness.Render();
+            H.Check("EffectTiming_AppFallbackFailsAndDisposes", errors is ["root"] && fallbackRan == 1,
+                $"{string.Join(",", errors)} ran={fallbackRan}");
         }
     }
 

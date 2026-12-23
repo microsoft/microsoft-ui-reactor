@@ -221,10 +221,13 @@ public sealed partial class Reconciler
     {
         var node = queued.Node;
         bool live = node.Wrapper is { } mounted && _componentNodes.TryGetValue(mounted, out var current) && ReferenceEquals(current, node);
-        if (!live || node.Renders != queued.Render)
+        // A disposed host shows nothing, and its captures are gone.
+        removed |= _disposedForDiagnostics;
+        if (removed || !live || node.Renders != queued.Render)
         {
-            // Unless its boundary shows an earlier failure of the batch: that stands for this one too.
-            if (live || removed || queued.Boundary is null)
+            // Unless its boundary shows an earlier failure of the batch, which stands for this one
+            // too. The app's own fallback must not reach the handler that built it.
+            if ((live || removed || queued.Boundary is null) && !IsInsideAppFallback(queued.Boundary))
             {
                 if (failure.SourceException is OutOfMemoryException) failure.Throw();
                 _ = BuildInTreeFallback(failure.SourceException, inEffects: true, node.Component?.GetType().Name);
@@ -249,6 +252,13 @@ public sealed partial class Reconciler
                     ReplaceWithEffectFallback(node, wrapper, failure.SourceException);
         }
         teardown.RethrowPropagated();
+    }
+
+    private static bool IsInsideAppFallback(ErrorBoundaryNode? boundary)
+    {
+        for (; boundary is not null; boundary = boundary.Outer)
+            if (RenderErrorDispatch.IsAppFallback(boundary.Element)) return true;
+        return false;
     }
 
     private void ShowBoundaryFallback(ErrorBoundaryNode innermost, ContextCapture context, ExceptionDispatchInfo failure)
