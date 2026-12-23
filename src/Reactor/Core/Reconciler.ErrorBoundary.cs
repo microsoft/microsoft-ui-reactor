@@ -182,6 +182,8 @@ public sealed partial class Reconciler
             {
                 var wrapper = journal[i];
                 _errorBoundaryNodes.Remove(wrapper);
+                // Its overlay content is a root or journal entry of its own.
+                _overlayAnchors.Remove(wrapper);
                 if (_componentNodes.Remove(wrapper, out var node))
                 {
                     if (Diagnostics.ReactorEventSource.Log.IsEnabled(

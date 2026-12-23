@@ -513,9 +513,9 @@ public sealed class ControlDescriptor<TElement, TControl>
     /// <summary>§14 Phase 3-final — engine-bridged one-way property. Same
     /// diff-and-write contract as <see cref="OneWayConditional{TValue}"/>,
     /// but the set lambda receives the <see cref="Reconciler"/> and the
-    /// rerender callback so it can call engine-internal helpers like
-    /// <c>Reconciler.CreateFlyoutForDescriptor</c>. Used by the
-    /// button-family Flyout port.</summary>
+    /// rerender callback so it can call engine-internal helpers. For a
+    /// binding that must see the previous value too, use
+    /// <see cref="ImperativeBridged(Action{MountContext, TControl, TElement}, Action{UpdateContext, TControl, TElement, TElement})"/>.</summary>
     public ControlDescriptor<TElement, TControl> OneWayBridged<TValue>(
         Func<TElement, TValue> get,
         OneWayBridgedSetter<TControl, TValue> set,

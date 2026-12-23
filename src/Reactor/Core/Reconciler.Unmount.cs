@@ -136,6 +136,7 @@ public sealed partial class Reconciler
         var unmountElement = unmountState?.DecoratorElement ?? unmountState?.Element;
         // Issue #1753: a .WithFlyout(...) flyout's content is unmounted with its host.
         if (unmountState?.ModifierFlyout is not null) ReleaseFlyoutAttachment((FrameworkElement)control);
+        ReleaseOverlayContent(control);
         // Finish the saved flyout decorator before the existing target dispatch.
         if (unmountState?.DecoratorElement is { } decoratorElement
             && _v1Handlers.TryGet(decoratorElement.GetType(), out var decoratorEntry)
@@ -654,6 +655,7 @@ public sealed partial class Reconciler
         var unmountElement = unmountState?.DecoratorElement ?? unmountState?.Element;
         // Issue #1753: a .WithFlyout(...) flyout's content is unmounted with its host.
         if (unmountState?.ModifierFlyout is not null) ReleaseFlyoutAttachment((FrameworkElement)control);
+        ReleaseOverlayContent(control);
         // Finish the saved flyout decorator before the existing target dispatch.
         if (unmountState?.DecoratorElement is { } decoratorElement
             && _v1Handlers.TryGet(decoratorElement.GetType(), out var decoratorEntry)
