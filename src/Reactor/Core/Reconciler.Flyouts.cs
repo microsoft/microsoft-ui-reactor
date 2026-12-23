@@ -30,6 +30,9 @@ public sealed partial class Reconciler
     /// </summary>
     private void ApplyFlyoutAttachment(FrameworkElement fe, Element? oldFlyoutEl, Element newFlyoutEl, bool ownsControl, Action requestRerender)
     {
+        // What the modifier's flyout replaces in the slot, once it takes it.
+        WinPrim.FlyoutBase? displaced = null;
+        bool replaces = false, takesSlot = true;
         if (TryGetReactorState(fe, out var state) && state.ModifierFlyout is { } installed)
         {
             // One .WithFlyout layer owns the control's modifier flyout: the first to install it.
@@ -43,19 +46,25 @@ public sealed partial class Reconciler
                 UpdateFlyoutInPlace(installed, oldFlyoutEl!, newFlyoutEl, requestRerender);
                 return;
             }
+            // A change between content and menu items needs another flyout, which inherits this
+            // one's place: the slot if it held it, or behind the writer that took it.
             if (installed.IsOpen) installed.Hide();
-            if (UnmountFlyoutAttachmentContent(fe, oldFlyoutEl, ownsControl, out var previous)) RestoreFlyoutSlot(fe, previous);
+            replaces = true;
+            takesSlot = UnmountFlyoutAttachmentContent(fe, oldFlyoutEl, ownsControl, out displaced);
         }
 
-        // First mount, or a change between content and menu items — create new flyout
         var flyout = CreateFlyoutFromElement(newFlyoutEl, requestRerender);
-        if (flyout is null) return;
+        if (flyout is null)
+        {
+            if (replaces && takesSlot) RestoreFlyoutSlot(fe, displaced);
+            return;
+        }
 
         // What this replaces is the slot's fallback once the modifier is dropped. Only a local
         // value is kept: a Style-supplied flyout comes back by itself when the slot is cleared,
         // and restoring it locally would pin it.
-        var displaced = fe.ReadLocalValue(FlyoutSlotProperty(fe)) as WinPrim.FlyoutBase;
-        SetFlyoutOnControl(fe, flyout);
+        if (!replaces) displaced = fe.ReadLocalValue(FlyoutSlotProperty(fe)) as WinPrim.FlyoutBase;
+        if (takesSlot) SetFlyoutOnControl(fe, flyout);
         var installedState = GetOrCreateReactorState(fe);
         installedState.ModifierFlyout = flyout;
         installedState.ModifierDisplacedFlyout = displaced;

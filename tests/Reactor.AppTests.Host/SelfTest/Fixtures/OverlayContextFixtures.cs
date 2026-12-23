@@ -263,6 +263,29 @@ internal static class OverlayContextFixtures
                 H.Check($"OverlayCtx_KindChange_{kind}_ToContent", read(control) is WinUI.Flyout { Content: not null }
                     && probe is { Mounts: 2, Cleanups: 1 }, probe.ToString());
             }
+
+            // Behind a decorator that took the slot, only the modifier's own flyout is replaced.
+            Probe modifier = new(), decorator = new();
+            Action<int>? setKind = null;
+            var decorated = H.CreateHost();
+            decorated.Mount(ctx =>
+            {
+                var (phase, setP) = ctx.UseState(0);
+                setKind = setP;
+                return VStack(Flyout(
+                    DropDownButton("anchor").WithFlyout(phase == 1 ? MenuItems(MenuItem("Copy")) : Consume(modifier)),
+                    Consume(decorator)));
+            });
+            await Harness.Render();
+            var slot = FindDropDown(H)!.Flyout;
+            for (int phase = 1; phase <= 2; phase++)
+            {
+                setKind!(phase);
+                await decorated.WaitForIdleAsync();
+                H.Check($"OverlayCtx_KindChange_UnderDecorator{phase}", ReferenceEquals(slot, FindDropDown(H)!.Flyout)
+                    && decorator is { Mounts: 1, Cleanups: 0 } && modifier.Mounts == phase && modifier.Cleanups == 1,
+                    $"decorator: {decorator}; modifier: {modifier}");
+            }
         }
     }
 
