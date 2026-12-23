@@ -145,7 +145,10 @@ internal static class PopupOpenOnMountFixtures
             var rerenderedClosed = reconciler.Mount(openA, () => { })!;
             reconciler.UpdateChild(openA, closedA, rerenderedClosed, () => { });
 
-            var unmounted = reconciler.Mount(Open("pending-unmounted"), () => { })!;
+            // Re-rendered while pending: a second subscription would outlive the unmount's cancel.
+            var openB = Open("pending-unmounted");
+            var unmounted = reconciler.Mount(openB, () => { })!;
+            reconciler.UpdateChild(openB, Open("pending-unmounted"), unmounted, () => { });
             var unmountedPopup = PopupIn(unmounted);
             reconciler.UnmountChild(unmounted);
 

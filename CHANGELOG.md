@@ -937,6 +937,8 @@ Conventions for contributors:
   window, so `show ? Popup(..., isOpen: true) : null` showed the render error page. The popup now
   opens once it has loaded, unless a later render closed or removed it first.
 
+- **An expanded docking side pane no longer closes and reopens on every re-render (#1963).**
+
 - `--devtools run <Name>` in a `ReactorApp.Run<T>()` app now mounts `<Name>`.
   The preview host used `Run<T>`'s own root factory whenever there was one, so it mounted `T` while
   the window title said `<Name>`. `Run<T>`'s root, and its mount site, are used only when no
