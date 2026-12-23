@@ -837,9 +837,10 @@ public sealed partial class Reconciler
             ApplyFlyoutAttachment(fe, oldM?.AttachedFlyout, m.AttachedFlyout, ownsControl, requestRerender);
         else if (oldM?.AttachedFlyout is not null && UnmountFlyoutAttachmentContent(fe, oldM.AttachedFlyout, ownsControl, out var displaced))
         {
-            fe.ClearValue(FlyoutSlotProperty(fe));
-            // A button's own flyout: argument the modifier displaced takes the slot back.
-            if (displaced is not null) SetFlyoutOnControl(fe, displaced);
+            // A button's own flyout: argument the modifier displaced takes the slot back. A split
+            // button's slot may have to wait for the flyout in it to close.
+            if (displaced is null && fe is not WinUI.SplitButton) fe.ClearValue(FlyoutSlotProperty(fe));
+            else SeatFlyout(fe, displaced);
         }
 
         if (m.ContextFlyout is not null)

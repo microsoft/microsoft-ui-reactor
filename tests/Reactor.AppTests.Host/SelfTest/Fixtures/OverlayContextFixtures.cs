@@ -243,7 +243,6 @@ internal static class OverlayContextFixtures
                 ("Modifier", static flyout => flyout is null ? SplitButton("anchor") : SplitButton("anchor").WithFlyout(flyout)),
             })
             {
-                if (api == "Modifier" && second is null) continue;
                 Action<int>? setPhase = null;
                 var host = H.CreateHost();
                 host.Mount(ctx =>
@@ -263,6 +262,50 @@ internal static class OverlayContextFixtures
                 H.Check($"OverlayCtx_SplitButton_{api}_{kind}", opened && settled && CommonState(control) != "FlyoutOpen"
                     && (second is null ? control.Flyout is null : control.Flyout is WinUI.MenuFlyout == second is MenuFlyoutContentElement),
                     $"opened={opened} settled={settled} state={CommonState(control)} flyout={control.Flyout?.GetType().Name}");
+            }
+
+            await CheckModifierDroppedWhileClosing();
+        }
+
+        // .WithFlyout added and dropped again before the flyout it displaced has finished closing.
+        private async Task CheckModifierDroppedWhileClosing()
+        {
+            Probe own = new(), modifier = new();
+            Element Build(bool withModifier)
+            {
+                var button = SplitButton("anchor", flyout: Consume(own));
+                return withModifier ? button.WithFlyout(Consume(modifier)) : button;
+            }
+
+            // Both updates run in one dispatcher turn, so Closed can't come between them.
+            using var reconciler = new Reconciler();
+            var plain = Build(false);
+            var control = (WinUI.SplitButton)reconciler.Mount(plain, static () => { })!;
+            H.SetContent(control);
+            try
+            {
+                await Harness.Render();
+                var flyout = control.Flyout;
+                bool closed = false;
+                flyout.Closed += (_, _) => closed = true;
+                flyout.ShowAt(control);
+                bool opened = await Harness.WaitFor(() => flyout.IsOpen);
+
+                var layered = Build(true);
+                reconciler.Update(plain, layered, control, static () => { });
+                reconciler.Update(layered, Build(false), control, static () => { });
+                bool stillClosing = !closed;
+                await Harness.WaitFor(() => closed);
+                await Harness.Render();
+                H.Check("OverlayCtx_SplitButton_ModifierDroppedWhileClosing", opened && stillClosing
+                    && ReferenceEquals(control.Flyout, flyout) && flyout is WinUI.Flyout { Content: not null }
+                    && own is { Mounts: 1, Cleanups: 0 } && modifier is { Mounts: 1, Cleanups: 1 } && CommonState(control) != "FlyoutOpen",
+                    $"opened={opened} stillClosing={stillClosing} own: {own}; modifier: {modifier}; state={CommonState(control)}");
+            }
+            finally
+            {
+                H.SetContent(null);
+                reconciler.UnmountChild(control);
             }
         }
 

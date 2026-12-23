@@ -51,7 +51,6 @@ public sealed partial class Reconciler
             replaces = true;
             takesSlot = UnmountFlyoutAttachmentContent(fe, oldFlyoutEl, ownsControl, out displaced);
             if (takesSlot) SeatFlyout(fe, displaced);
-            if (installed.IsOpen) installed.Hide();
         }
 
         var flyout = CreateFlyoutFromElement(newFlyoutEl, requestRerender);
@@ -267,8 +266,11 @@ public sealed partial class Reconciler
         state.ModifierFlyout = null;
         state.ModifierDisplacedFlyout = null;
         state.ModifierFlyoutLayer = null;
+        bool seated = ReferenceEquals(SeatedFlyout(fe), flyout);
+        // SeatFlyout closes the one in a split button's slot, unless the button is going away.
+        if (flyout.IsOpen && (dropped is null || !seated || fe is not WinUI.SplitButton)) flyout.Hide();
         if (flyout is WinUI.Flyout contentFlyout) UnmountFlyoutContent(contentFlyout);
-        return ReferenceEquals(SeatedFlyout(fe), flyout);
+        return seated;
     }
 
     /// <summary>Puts <paramref name="displaced"/> back in the slot, or clears it when there is none.</summary>
