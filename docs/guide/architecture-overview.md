@@ -348,13 +348,9 @@ private UIElement? ReconcilePass(
         HotReloadRetryPending = false;
         _ambientRequestedTheme = theme;
 
-        // Build the dirty-ancestor path. For every component node
-        // whose SelfTriggered is true, walk up the realized visual
-        // tree and add each ancestor control. Consumed by Update's
-        // shallow-equality short-circuit so the walk can reach the
-        // self-triggered descendant even when its ancestor element
-        // records are structurally unchanged.
-        PopulateDirtyAncestorPath();
+        // The controls from each component that asked for a render up to the root. The skip
+        // checks let the pass through them, even when their elements are unchanged.
+        PopulateDirtyAncestorPath(existingControl);
     }
     try {
     try

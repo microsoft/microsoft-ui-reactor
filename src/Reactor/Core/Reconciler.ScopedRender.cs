@@ -74,7 +74,7 @@ public sealed partial class Reconciler
 
         private void Request()
         {
-            Node.SelfTriggered = true;
+            Owner.MarkSelfTriggered(Node);
             Node.Escalated = false;
             // A fresh state change may need recovery again even if an earlier one was missed and
             // escalated; only the host's own recovery request (which doesn't come through here)
@@ -103,6 +103,42 @@ public sealed partial class Reconciler
     // The next root pass recovers a component the last one missed, so it renders the root even
     // though only components asked. UI thread only.
     private bool _recoveryPending;
+
+    // Every node marked self-triggered and not yet known to be reconciled or unmounted, so a pass
+    // finds its pending components without reading all the mounted ones. Added to by whichever
+    // thread sets state when no UI dispatcher is known.
+    private readonly List<ComponentNode> _selfTriggeredNodes = new();
+    private readonly Lock _selfTriggeredGate = new();
+
+    internal int SelfTriggeredCountForTest => _selfTriggeredNodes.Count;
+
+    private void MarkSelfTriggered(ComponentNode node)
+    {
+        lock (_selfTriggeredGate)
+        {
+            node.SelfTriggered = true;
+            // A setter the app kept after its component unmounted: no pass will reach it.
+            if (node.InSelfTriggeredList || node.Wrapper is null) return;
+            node.InSelfTriggeredList = true;
+            _selfTriggeredNodes.Add(node);
+        }
+    }
+
+    // Drops the nodes that were reconciled or unmounted since they were marked.
+    private void PruneSelfTriggeredNodes()
+    {
+        lock (_selfTriggeredGate)
+        {
+            int kept = 0;
+            for (int i = 0; i < _selfTriggeredNodes.Count; i++)
+            {
+                var node = _selfTriggeredNodes[i];
+                if (node.SelfTriggered && node.Wrapper is not null) _selfTriggeredNodes[kept++] = node;
+                else node.InSelfTriggeredList = false;
+            }
+            _selfTriggeredNodes.RemoveRange(kept, _selfTriggeredNodes.Count - kept);
+        }
+    }
 
     // The self-triggered nodes a root pass set out to reach, checked by FinishRootPassRequests.
     private List<(UIElement Control, ComponentNode Node)>? _passTargets;
@@ -197,7 +233,7 @@ public sealed partial class Reconciler
              parent = above.Parent)
         {
             if (!above.Node.SelfTriggered) above.Node.Escalated = true;
-            above.Node.SelfTriggered = true;
+            MarkSelfTriggered(above.Node);
         }
     }
 
@@ -222,16 +258,24 @@ public sealed partial class Reconciler
         // Holds unless the root is reused below.
         RootEscalated = componentOnly && !_resourceRefreshArmed;
         _passTargets?.Clear();
+        ClearDirtyPath();
         if (_componentRequestsSinceRootPass == 0) return false;
         _componentRequestsSinceRootPass = 0;
-        foreach (var (control, node) in _componentNodes)
+        lock (_selfTriggeredGate)
         {
-            if (!node.SelfTriggered) continue;
-            (_passTargets ??= new()).Add((control, node));
-            if (rootControl is not null && !IsUnder(control, rootControl))
+            PruneSelfTriggeredNodes();
+            // Escalating appends the ancestors; Reconcile adds their paths.
+            int count = _selfTriggeredNodes.Count;
+            for (int i = 0; i < count; i++)
             {
-                EscalateAncestors(node);
-                escalated = true;
+                var node = _selfTriggeredNodes[i];
+                var control = node.Wrapper!;
+                (_passTargets ??= new()).Add((control, node));
+                if (rootControl is not null && !AddDirtyPath(control, rootControl))
+                {
+                    EscalateAncestors(node);
+                    escalated = true;
+                }
             }
         }
 
@@ -241,13 +285,78 @@ public sealed partial class Reconciler
         return reuseRoot;
     }
 
-    private static bool IsUnder(UIElement control, UIElement root)
+    // The controls of _dirtyAncestorPath whose walk ended above the tree without meeting the
+    // root (open flyout or popup content). Rare, so created on first use.
+    private HashSet<UIElement>? _dirtyPathOffRoot;
+
+    private void ClearDirtyPath()
     {
-        for (DependencyObject? cursor = control; cursor is not null; cursor = VisualTreeHelper.GetParent(cursor))
+        _dirtyAncestorPath?.Clear();
+        _dirtyPathChildren?.Clear();
+        _dirtyPathOffRoot?.Clear();
+    }
+
+    /// <summary>
+    /// Adds <paramref name="control"/> and its ancestors up to <paramref name="root"/> to the
+    /// dirty-ancestor path. Returns whether it is under <paramref name="root"/>.
+    /// </summary>
+    private bool AddDirtyPath(UIElement control, UIElement? root)
+    {
+        var path = _dirtyAncestorPath ??= new();
+        var edges = _dirtyPathChildren ??= new();
+        // Already on the path of a component below it, which was walked all the way.
+        if (!path.Add(control)) return !IsOffRoot(control);
+        // The control itself is on the path too: the update of the element that owns it has to
+        // reach the component.
+        var child = control;
+        bool underRoot;
+        while (true)
         {
-            if (ReferenceEquals(cursor, root)) return true;
+            if (ReferenceEquals(child, root))
+            {
+                underRoot = true;
+                break;
+            }
+            if (VisualTreeHelper.GetParent(child) is not UIElement parent)
+            {
+                underRoot = false;
+                break;
+            }
+            // Before the early-out: a second component joining a walked path still enters it
+            // through a child of its own.
+            AddDirtyPathChild(edges, parent, child);
+            if (!path.Add(parent))
+            {
+                underRoot = !IsOffRoot(parent);
+                break;
+            }
+            child = parent;
         }
-        return false;
+        if (!underRoot)
+        {
+            _dirtyPathOffRoot ??= new();
+            for (UIElement? cursor = control; cursor is not null && _dirtyPathOffRoot.Add(cursor);)
+                cursor = VisualTreeHelper.GetParent(cursor) as UIElement;
+        }
+        return underRoot;
+
+        bool IsOffRoot(UIElement walked) => _dirtyPathOffRoot is { } offRoot && offRoot.Contains(walked);
+    }
+
+    /// <summary>
+    /// Builds the dirty-ancestor path of a top-level <see cref="Reconcile"/>: the controls from
+    /// each self-triggered component up to <paramref name="rootControl"/>. Update's skip checks
+    /// let the pass through them, so it reaches the component even when every element above it is
+    /// unchanged. In a host pass <see cref="BeginRootPassRequests"/> has added most of them already.
+    /// </summary>
+    private void PopulateDirtyAncestorPath(UIElement? rootControl)
+    {
+        lock (_selfTriggeredGate)
+        {
+            PruneSelfTriggeredNodes();
+            foreach (var node in _selfTriggeredNodes)
+                AddDirtyPath(node.Wrapper!, rootControl);
+        }
     }
 
     /// <summary>

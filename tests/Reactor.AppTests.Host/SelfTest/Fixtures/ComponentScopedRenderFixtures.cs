@@ -807,4 +807,180 @@ internal static class ComponentScopedRenderFixtures
                 H.Skip($"ScopedRender_MissJoins{label}_RootReason", "EventSource disabled (NativeAOT)");
         }
     }
+
+    private sealed record CounterProps(string Name, Dictionary<string, Action<int>> Setters, List<string> Rendered, Element? Below = null);
+
+    private sealed class Counter : Component<CounterProps>
+    {
+        public override Element Render()
+        {
+            var (count, setCount) = UseState(0);
+            Props.Setters[Props.Name] = setCount;
+            Props.Rendered.Add($"{Props.Name}:{count}");
+            return VStack(TextBlock($"{Props.Name}:{count}"), Props.Below);
+        }
+    }
+
+    /// <summary>
+    /// Several components set state before one pass: a parent and a child on one path (either
+    /// order), two in an open flyout one above the other, and one in the tree. All of them render
+    /// in that pass, whichever was marked first, and nothing stays queued afterwards. Only the
+    /// flyout's components, which are not under the root control, make the root render.
+    /// </summary>
+    internal sealed class SeveralRequestsInOnePass(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var setters = new Dictionary<string, Action<int>>();
+            var rendered = new List<string>();
+            Element Make(string name, Element? below = null) =>
+                Component<Counter, CounterProps>(new CounterProps(name, setters, rendered, below));
+            var inner = Make("inner");
+            var outer = Make("outer", Border(inner));
+            var flyInner = Make("fly-inner");
+            var flyOuter = Make("fly-outer", Border(flyInner));
+
+            var host = H.CreateHost();
+            Microsoft.UI.Xaml.Controls.Border? carrier = null;
+            int roots = 0;
+            host.Mount(_ =>
+            {
+                roots++;
+                return VStack(outer,
+                    Border(TextBlock("carrier")).Set(b => carrier = b).WithFlyout(flyOuter), Make("last"));
+            });
+            await host.WaitForIdleAsync();
+            Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(carrier!);
+            await Harness.Render();
+            await host.WaitForIdleAsync();
+            var flyout = Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase.GetAttachedFlyout(carrier!);
+            H.Check("ScopedRender_Several_FlyoutOpen", flyout.IsOpen);
+
+            int passes = 0;
+            host.OnRenderComplete = (_, _, _) => passes++;
+            string[][] orders =
+            [
+                ["inner", "outer"],
+                ["outer", "inner"],
+                ["last", "fly-outer", "fly-inner"],
+                ["fly-inner", "fly-outer", "inner"],
+            ];
+            for (int i = 0; i < orders.Length; i++)
+            {
+                rendered.Clear();
+                passes = roots = 0;
+                int expectedRoots = orders[i].Any(name => name.StartsWith("fly", StringComparison.Ordinal)) ? 1 : 0;
+                foreach (var name in orders[i]) setters[name](i + 1);
+                await host.WaitForIdleAsync();
+                H.Check($"ScopedRender_Several_{string.Join("_", orders[i])}",
+                    orders[i].All(name => rendered.Contains($"{name}:{i + 1}")) && passes == 1 && roots == expectedRoots
+                        && host.Reconciler.DebugScopedRenderMisses == 0 && host.Reconciler.SelfTriggeredCountForTest == 0,
+                    $"passes={passes} roots={roots} rendered={string.Join(",", rendered)} misses={host.Reconciler.DebugScopedRenderMisses} " +
+                    $"queued={host.Reconciler.SelfTriggeredCountForTest}");
+            }
+            flyout.Hide();
+        }
+    }
+
+    /// <summary>
+    /// A component that sets state and is removed by the pass that follows is not kept as pending,
+    /// and neither is one whose setter is called after it unmounted.
+    /// </summary>
+    internal sealed class RemovedComponentIsNotKeptPending(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var setters = new Dictionary<string, Action<int>>();
+            var rendered = new List<string>();
+            Action<bool>? setShown = null;
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (shown, set) = ctx.UseState(true);
+                setShown = set;
+                return VStack(TextBlock("kept"),
+                    shown ? Component<Counter, CounterProps>(new CounterProps("removed", setters, rendered)) : null);
+            });
+            await host.WaitForIdleAsync();
+
+            setters["removed"](1);
+            setShown!(false);
+            await host.WaitForIdleAsync();
+            H.Check("ScopedRender_RemovedWhilePending", H.FindText("removed:0") is null && H.FindText("removed:1") is null
+                && host.Reconciler.SelfTriggeredCountForTest == 0, $"queued={host.Reconciler.SelfTriggeredCountForTest}");
+
+            setters["removed"](2);
+            await host.WaitForIdleAsync();
+            H.Check("ScopedRender_SetAfterUnmount", !rendered.Contains("removed:2")
+                && host.Reconciler.SelfTriggeredCountForTest == 0, $"queued={host.Reconciler.SelfTriggeredCountForTest}");
+
+            host.Mount(_ => Component<Counter, CounterProps>(new CounterProps("disposed", setters, rendered)));
+            await host.WaitForIdleAsync();
+            setters["disposed"](1);
+            H.Check("ScopedRender_PendingBeforeDispose", host.Reconciler.SelfTriggeredCountForTest == 1);
+            host.Dispose();
+            int atDispose = host.Reconciler.SelfTriggeredCountForTest;
+            setters["disposed"](2);
+            H.Check("ScopedRender_NotKeptAfterDispose", atDispose == 0 && host.Reconciler.SelfTriggeredCountForTest == 0,
+                $"atDispose={atDispose} later={host.Reconciler.SelfTriggeredCountForTest}");
+        }
+    }
+
+    /// <summary>
+    /// The owner of a closed flyout is one reused element, which a full render skips: its component
+    /// inside the flyout still updates in one pass, through the ancestors the pass marked.
+    /// </summary>
+    internal sealed class ClosedFlyoutUnderReusedOwner(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var log = new Log();
+            var owner = Border(Memo(_ => Border(TextBlock("reused-carrier"))
+                .WithFlyout(Component<FlyoutCounter, LogProps>(new LogProps(log)))));
+            var host = H.CreateHost();
+            host.Mount(_ => VStack(TextBlock("header"), owner));
+            await host.WaitForIdleAsync();
+
+            int passes = 0;
+            host.OnRenderComplete = (_, _, _) => passes++;
+            log.SetLeaf!(1);
+            await host.WaitForIdleAsync();
+            H.Check("ScopedRender_FlyoutReusedOwner", log.LeafValue == 1 && passes == 1
+                && host.Reconciler.DebugScopedRenderMisses == 0, $"passes={passes} {Describe(log, host.Reconciler)}");
+        }
+    }
+
+    /// <summary>
+    /// The cleanup of a component a pass removes sets the state of a sibling that pass has already
+    /// gone by: the request outlives the pass and the next one renders the sibling.
+    /// </summary>
+    internal sealed class RequestMadeWhileThePassRuns(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var setters = new Dictionary<string, Action<int>>();
+            var rendered = new List<string>();
+            Action<bool>? setShown = null;
+            var stays = Component<Counter, CounterProps>(new CounterProps("stays", setters, rendered));
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (shown, set) = ctx.UseState(true);
+                setShown = set;
+                return VStack(stays, shown
+                    ? Memo(leaving =>
+                    {
+                        leaving.UseEffect(() => () => setters["stays"](5), Array.Empty<object>());
+                        return TextBlock("leaving");
+                    })
+                    : null);
+            });
+            await host.WaitForIdleAsync();
+            setShown!(false);
+            await host.WaitForIdleAsync();
+            H.Check("ScopedRender_RequestDuringPass", H.FindText("stays:5") is not null && H.FindText("leaving") is null
+                && host.Reconciler.SelfTriggeredCountForTest == 0,
+                $"rendered={string.Join(",", rendered)} queued={host.Reconciler.SelfTriggeredCountForTest}");
+        }
+    }
 }
