@@ -313,7 +313,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         // render allocated two fresh List copies (Sort/Filters) whose references then
         // changed UseDataSource's deps every render, restarting pagination. Keyed on the
         // version counters, the request and its list references stay stable until the
-        // underlying sort/filter/search or a queried column's accessor actually change.
+        // sort/filter/search changes or an active field's column is removed or re-added.
         var request = UseMemo(() => new DataRequest
         {
             PageSize = pageSize,

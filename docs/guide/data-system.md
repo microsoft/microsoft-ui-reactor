@@ -189,6 +189,9 @@ accessors, including hidden columns.
 Fields with no declared column are ignored by this fallback. With explicit
 columns, it needs no reflection to read the values and supports Native AOT.
 
+If an accessor or its captured state changes, explicitly refresh the data
+source to rerun an active client-side query.
+
 Keep accessors returning raw values and use `format` for display formatting,
 as the `Price` column above does with `format: "C2"`. An accessor such as
 `p => p.Price.ToString("C2")` returns strings, so the fallback sorts them as
@@ -462,10 +465,12 @@ with this.
 > *source*'s `GetRowKey`, not the items). The right shape is
 > `UseMemo(() => new ListDataSource<T>(items, x => (RowKey)x.Id), items)`
 > — the source is recreated only when the underlying list reference
-> changes. The same rule applies to `AutoColumns<T>()` and explicit
-> `Column<T>()` arrays: stable identity matters. The first failure mode
-> is usually "selection disappears whenever I change anything" — that's
-> the source identity churning.
+> changes. The first failure mode is usually "selection disappears whenever
+> I change anything" — that's the source identity churning.
+> Reuse `AutoColumns<T>()` results and explicit `Column<T>()` arrays when
+> practical to avoid rebuilding descriptors. Recreating a column array or
+> accessor alone does not restart the client-side query while its fields
+> remain declared.
 
 ## Patterns
 

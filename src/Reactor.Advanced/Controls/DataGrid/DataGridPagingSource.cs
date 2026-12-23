@@ -1,5 +1,4 @@
 using Microsoft.UI.Reactor.Data;
-using Advanced = global::Microsoft.UI.Reactor.Advanced;
 
 namespace Microsoft.UI.Reactor.Controls;
 
@@ -22,14 +21,11 @@ namespace Microsoft.UI.Reactor.Controls;
 /// </remarks>
 internal sealed class DataGridPagingSource<T> : IDataSource<T>
 {
-    // Small queries favor direct scans; larger queries amortize building the field index.
-    private const int QueryIndexThreshold = 16;
     private readonly IDataSource<T> _inner;
     private IReadOnlyList<FieldDescriptor> _columns;
     private readonly Lock _lock = new();
     private Materialized? _current;
-    private List<(string Field, Delegate? Accessor)>? _queryAccessors;
-    private Dictionary<string, int>? _queryColumnIndices;
+    private List<(string Field, bool Declared)>? _queryFields;
 
     private sealed record Materialized(
         IReadOnlyList<SortDescriptor>? Sort,
@@ -44,79 +40,43 @@ internal sealed class DataGridPagingSource<T> : IDataSource<T>
         _columns = columns;
     }
 
-    /// <summary>Version of the field resolutions used by the active client-side query.</summary>
+    /// <summary>Version of the declared-column matches used by the active client-side query.</summary>
     internal int QueryVersion { get; private set; }
 
-    /// <summary>Updates columns and tracks accessor changes used by the current client-side query.</summary>
+    /// <summary>Updates columns and tracks whether active client-side fields have declared columns.</summary>
     internal void SetColumns(IReadOnlyList<FieldDescriptor> columns,
         IReadOnlyList<SortDescriptor>? sorts = null, IReadOnlyList<FilterDescriptor>? filters = null)
     {
-        // Track column accessors only for operations the grid must perform locally.
+        // Track fields only for operations the grid must perform locally.
         var caps = _inner.Capabilities;
         var sortCount = !caps.HasFlag(DataSourceCapabilities.ServerSort) ? sorts?.Count ?? 0 : 0;
         var filterCount = !caps.HasFlag(DataSourceCapabilities.ServerFilter) ? filters?.Count ?? 0 : 0;
         var count = sortCount + filterCount;
-        // A different condition count invalidates the query, including when it drops to zero.
-        // Equal counts still need the field/accessor comparison below.
-        var changed = (_queryAccessors?.Count ?? 0) != count;
+        var changed = (_queryFields?.Count ?? 0) != count;
         if (count == 0)
         {
-            // Drop tracked accessors and retain the cleared index dictionary for reuse.
-            _queryAccessors = null;
-            _queryColumnIndices?.Clear();
+            _queryFields = null;
         }
         else
         {
-            Dictionary<string, int>? indices = null;
-            if (count >= QueryIndexThreshold && columns.Count >= QueryIndexThreshold)
-            {
-                // Resolve only the queried fields, keeping the first declaration of each.
-                // Rebuild positions even for the same array: callers can replace its columns.
-                indices = _queryColumnIndices ??= new(count, StringComparer.Ordinal);
-                indices.Clear();
-                for (var i = 0; i < count; i++)
-                    indices.TryAdd(i < sortCount ? sorts![i].Field : filters![i - sortCount].Field, -1);
-                var remaining = indices.Count;
-                for (var i = 0; i < columns.Count && remaining > 0; i++)
-                {
-                    var name = columns[i].Name;
-                    if (name is not null && indices.TryGetValue(name, out var index) && index < 0)
-                    {
-                        indices[name] = i;
-                        remaining--;
-                    }
-                }
-            }
-            else
-            {
-                _queryColumnIndices?.Clear();
-            }
-
-            // Retain field names and accessor identities for comparison on the next render.
-            var accessors = _queryAccessors ??= new(count);
+            var fields = _queryFields ??= new(count);
             for (var i = 0; i < count; i++)
             {
                 var field = i < sortCount ? sorts![i].Field : filters![i - sortCount].Field;
-                // Resolve by scanning or by column index; an undeclared field has no getter.
-                var getter = indices is null ? FindGetter(columns, field)
-                    : indices[field] is var columnIndex && columnIndex >= 0 ? columns[columnIndex].GetValue : null;
-                // Compare the original delegate so recreating a factory adapter does not invalidate the query.
-                Delegate? identity = getter?.Target is Advanced.IColumnAccessor adapter
-                    && ReferenceEquals(getter, adapter.GetValue) ? adapter.Accessor : getter;
-                var current = (field, identity);
-                if (i == accessors.Count) // Append a newly tracked condition.
+                // Equivalent parent renders can create different closures; track presence only.
+                var current = (field, FindGetter(columns, field) is not null);
+                if (i == fields.Count)
                 {
-                    accessors.Add(current);
+                    fields.Add(current);
                 }
-                else if (accessors[i] != current) // The field name or accessor has changed.
+                else if (fields[i] != current)
                 {
-                    accessors[i] = current;
+                    fields[i] = current;
                     changed = true;
                 }
             }
-            // Remove obsolete entries so the next render compares against the current query.
-            if (accessors.Count > count)
-                accessors.RemoveRange(count, accessors.Count - count);
+            if (fields.Count > count)
+                fields.RemoveRange(count, fields.Count - count);
         }
         _columns = columns;
         if (changed) QueryVersion++;

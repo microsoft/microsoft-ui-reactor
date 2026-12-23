@@ -597,6 +597,7 @@ internal static class DataGridParityFixtures
             DataGridState<ParityItem>? state = null;
             Action<IReadOnlyList<FieldDescriptor>>? setColumns = null;
             Action<int>? rerenderColumns = null;
+            Action<string>? setTitleSuffix = null;
             Func<object, object?>? titleGetter = null;
             var columnRenders = 0;
 
@@ -607,11 +608,13 @@ internal static class DataGridParityFixtures
                 setColumns = updateColumns;
                 var (renderTick, setRenderTick) = ctx.UseState(0);
                 rerenderColumns = setRenderTick;
-                // Rebuild a real factory column, not just the array, on every parent render.
+                var (titleSuffix, updateTitleSuffix) = ctx.UseState(string.Empty);
+                setTitleSuffix = updateTitleSuffix;
+                // Capture parent state in a new closure on every render, even when its value is unchanged.
                 var renderedColumns = currentColumns.Select(column =>
                 {
                     if (column.Name != "Title") return column;
-                    FieldDescriptor title = Column<ParityItem>("Title", static item => item.Title,
+                    FieldDescriptor title = Column<ParityItem>("Title", item => item.Title + titleSuffix,
                         width: 160 + renderTick);
                     titleGetter = title.GetValue;
                     return title;
@@ -624,7 +627,7 @@ internal static class DataGridParityFixtures
             H.Check("Fallback_Mounted",
                 await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000000") is not null,
                     maxPasses: 25, perPassMs: 20));
-            if (state is null || setColumns is null || rerenderColumns is null) return;
+            if (state is null || setColumns is null || rerenderColumns is null || setTitleSuffix is null) return;
 
             state.ToggleSort("Name");
             state.ToggleSort("Name"); // descending
@@ -683,6 +686,18 @@ internal static class DataGridParityFixtures
                 source.CallCount == inlineCalls && ReferenceEquals(state.RowsResource, inlineResource)
                 && state.LoadedItems.Select(i => i.Id).SequenceEqual(new[] { 7, 57, 107, 157 }));
 
+            var capturedCalls = source.CallCount;
+            setTitleSuffix("-updated");
+            await Harness.Render();
+            H.Check("Fallback_CapturedStateWaitsForRefresh",
+                source.CallCount == capturedCalls
+                && state.LoadedItems.Select(i => i.Id).SequenceEqual(new[] { 7, 57, 107, 157 }));
+            await state.LoadDataAsync();
+            H.Check("Fallback_CapturedStateExplicitRefresh",
+                await Harness.WaitFor(() => state.ItemCount == 0, maxPasses: 50, perPassMs: 20));
+            await Harness.Render();
+            H.Check("Fallback_CapturedStateRefetchedOnce", source.CallCount == capturedCalls + 1);
+
             // These column names aren't CLR properties. They must use their accessors even
             // when hidden, including in this fixture's NativeAOT run.
             state.HideColumn("Rank");
@@ -702,11 +717,19 @@ internal static class DataGridParityFixtures
             H.Check("Fallback_HiddenColumnsRemainQueryable",
                 state.Columns.All(c => c.Name is not ("Rank" or "Department")));
 
-            async Task CheckColumnQuery(string name, FieldDescriptor[] nextColumns, int[] ids)
+            async Task CheckColumnQuery(string name, FieldDescriptor[] nextColumns, int[] ids, bool refresh = false)
             {
                 await Harness.Render();
                 var calls = source.CallCount;
+                var previousIds = state.LoadedItems.Select(item => item.Id).ToArray();
                 setColumns(nextColumns);
+                if (refresh)
+                {
+                    await Harness.Render();
+                    H.Check(name + "_RequiresRefresh", source.CallCount == calls
+                        && state.LoadedItems.Select(item => item.Id).SequenceEqual(previousIds));
+                    await state.LoadDataAsync();
+                }
                 H.Check(name, await Harness.WaitFor(
                     () => state.LoadedItems.Select(i => i.Id).SequenceEqual(ids),
                     maxPasses: 50, perPassMs: 20));
@@ -718,8 +741,8 @@ internal static class DataGridParityFixtures
             columns = columns.Select(column => column.Name == "Rank"
                 ? column with { GetValue = static item => ((ParityItem)item).Id }
                 : column).ToArray();
-            await CheckColumnQuery("Fallback_ActiveSortAccessorChanged", columns,
-                expectedIds.Reverse().ToArray());
+            await CheckColumnQuery("Fallback_ActiveSortAccessorRefreshed", columns,
+                expectedIds.Reverse().ToArray(), refresh: true);
 
             var department = columns.First(column => column.Name == "Department") with
             {
@@ -727,7 +750,7 @@ internal static class DataGridParityFixtures
             };
             columns = columns.Select(column => column.Name == "Department" ? department : column).ToArray();
             var evenIds = Enumerable.Range(0, 200).Where(id => id % 2 == 0).ToArray();
-            await CheckColumnQuery("Fallback_ActiveFilterAccessorChanged", columns, evenIds);
+            await CheckColumnQuery("Fallback_ActiveFilterAccessorRefreshed", columns, evenIds, refresh: true);
             await CheckColumnQuery("Fallback_ActiveColumnRemoved",
                 columns.Where(column => column.Name != "Department").ToArray(),
                 Enumerable.Range(0, 200).ToArray());
