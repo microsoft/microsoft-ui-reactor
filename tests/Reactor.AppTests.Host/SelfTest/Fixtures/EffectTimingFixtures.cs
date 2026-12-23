@@ -313,13 +313,16 @@ internal static class EffectTimingFixtures
         {
             var log = new Log();
             var host = H.CreateHost();
+            FitParentBox? box = null;
+            var fitOptions = new FitParentOptions { TestBoxCreated = created => box = created };
             host.Mount(_ => ErrorBoundary(
-                VStack(Component<Healthy, Log>(log), Component<ThrowsInRender>()),
+                VStack(Component<Healthy, Log>(log), FitParent((_, _) => TextBlock("fitted"), fitOptions), Component<ThrowsInRender>()),
                 ex => TextBlock($"caught {ex.Message}")));
             await host.WaitForIdleAsync();
             var entries = log.Take();
             H.Check("EffectTiming_DiscardedRender", H.FindText("caught render boom") is not null
                 && entries == "acquired | released", entries);
+            H.Check("EffectTiming_DiscardedFitParentDisposed", box is { Disposed: true }, $"created={box is not null}");
 
             // Without the failure both kinds run, the built-in kind first.
             host.Mount(_ => Component<Healthy, Log>(log));

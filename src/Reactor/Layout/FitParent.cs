@@ -122,7 +122,8 @@ public static partial class Factories
         box.SetCommitted = setCommitted;
         box.Host = hostRef;
 
-        ctx.UseEffect(box.MountEffect);
+        // The host's handlers attach while it mounts, so the disposal is in place before the commit.
+        ctx.UseRenderEffect(box.MountEffect);
         // The options are deps too: an options-only render must reconcile a pending resize (a new
         // debounce or throttle reschedules or commits it, ScaleDuringResize = false drops the transient).
         ctx.UseEffect(box.AfterCommitAction, committed,

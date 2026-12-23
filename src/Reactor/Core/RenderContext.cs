@@ -1857,8 +1857,9 @@ public sealed partial class RenderContext
         var debounceRef = UseRef<DebounceSlot?>(null);
 
         // Mount-once effect: on unmount, dispose the live re-enable timer (if any) so a pending
-        // window can't fire its callback against a context that no longer exists.
-        UseEffect(() => () =>
+        // window can't fire its callback against a context that no longer exists. A child can run the
+        // command while it mounts, so the disposal is in place before the commit.
+        UseRenderEffect(() => () =>
         {
             var slot = debounceRef.Current;
             if (slot is null) return;
