@@ -313,7 +313,7 @@ answer <em>why did this render?</em>:</p>
 </tr>
 <tr>
 <td><code>reason</code></td>
-<td><code>mount</code>, <code>state</code>, <code>props</code>, <code>context</code>, <code>parent</code>, <code>hotReload</code> or <code>forced</code></td>
+<td><code>mount</code>, <code>state</code>, <code>escalated</code>, <code>props</code>, <code>context</code>, <code>parent</code>, <code>hotReload</code> or <code>forced</code></td>
 </tr>
 <tr>
 <td><code>elapsedMicroseconds</code></td>
@@ -323,19 +323,25 @@ answer <em>why did this render?</em>:</p>
 </table></div>
 <p><code>state</code> means the component asked for the update itself: its own hook changed
 state, or a control or resource it renders asked for a re-render. The components
-above it skip their <code>Render()</code> and report nothing, except when Reactor marks them
-too: a component in flyout or popup content, which the pass can’t reach from the
-root, or one a pass missed, makes its ancestors render with <code>state</code>. A host’s root
-component reports <code>state</code> when it renders for anything but a forced pass: its own
-state, or a request the host makes itself (theme, high-contrast or
-animation-setting changes). A pass that only components asked for doesn’t render
-the root.
+above it, including the host’s root, skip their <code>Render()</code> and report nothing,
+unless Reactor has to render them (<code>escalated</code>). A host’s root component also
+reports <code>state</code> for a request the host makes itself (theme, high-contrast or
+animation-setting changes).
+<code>escalated</code> means Reactor rendered the component, or the host’s root, for a
+change below it and not for its own state: to reach a component in flyout or
+popup content, which the pass can’t reach from the root, or one a pass missed, or
+to retry a render that shows an error fallback and would otherwise be skipped. If
+its own state changed too, it reports <code>state</code>. When Reactor renders a component to
+reach one below it, it doesn’t check that component’s props or context, so those
+may have changed as well. A component that shows an error fallback is checked
+first, and reports <code>props</code> or <code>context</code> when one of those changed.
 <code>parent</code> means the parent re-rendered and nothing could skip this component (a
 function component, or a propless <code>Component</code> whose <code>ShouldUpdate()</code> is true). A
 function component whose consumed context changed reports <code>context</code> instead.
 <code>hotReload</code> covers every re-render of a hot-reload pass, whatever else changed,
 including the retry after a hook-order change. A component first created during
-the pass reports <code>mount</code>.</p>
+the pass reports <code>mount</code>. Later versions may add reasons, so treat one you don’t
+know as “other”.</p>
 <p>In process, <code>ReactorTrace.GetComponentControl(componentId)</code> resolves an id to the
 control whose bounds are that component’s, and <code>ReactorTrace.TryGetComponentId(control, out id)</code> goes the other way,
 except for a host’s root: its id resolves to the root content, but that control
