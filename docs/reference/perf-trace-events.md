@@ -75,7 +75,7 @@ always follow the earlier revisions' fields of the same event.
 
 - **`RenderPass`** — one host render pass, from the moment the host's render loop runs to the
   end of the pass: the root component's `Render()` (skipped when only components asked for
-  the pass), the reconcile, the commit into the window (or `ReactorHostControl`), and the
+  the pass, unless it is `escalated`, see `reason` below), the reconcile, the commit into the window (or `ReactorHostControl`), and the
   root's effects when the root rendered. `hostId` is a process-unique id per
   `ReactorHost` / `ReactorHostControl` instance. The Start also says what scheduled the pass,
   without the verbose `State` keyword:
@@ -120,9 +120,16 @@ always follow the earlier revisions' fields of the same event.
     in place) keeps its first function's name, where DevTools shows the current one. Under
     Native AOT without the method's metadata it falls back to the bare factory name (`RenderEachTime`,
     `Memo`, `render`). The EventSource keeps reporting `FuncElement` / `MemoElement`.
-  - `reason` — why it rendered: `mount`, `state` (its own state changed, or Reactor rendered
-    the ancestors of content it can't reach from the root, such as a flyout), `props`,
-    `context`, `parent` (no memo gate could skip it), `hotReload`, `forced`.
+  - `reason` — why it rendered: `mount`, `state` (its own state changed; for a host root, also
+    a request the host made itself), `escalated` (Reactor rendered it for a change below it,
+    not for its own state: to reach a component the pass can't reach from the root, such as
+    one in a flyout or popup, or one a pass missed, or to retry a render that shows an error
+    fallback and would otherwise be skipped), `props`, `context`, `parent` (no memo gate could skip it), `hotReload`,
+    `forced`. When Reactor renders a component to reach one below it, `escalated` wins over
+    `props`, `context` and `parent`: it doesn't check those for a component it renders anyway,
+    so they may have changed too. A component that shows an error fallback is checked first,
+    and reports `props` or `context` when one of those changed. Treat a value you don't know
+    as "other": new ones may be added.
   - `callSiteFile`, `callSiteLine`, `callSiteColumn` — where the C# that created the component
     is: the `Component<T>()`, `RenderEachTime(…)` or `Memo(…)` call for a child, and the
     `ReactorApp.Run` / `OpenWindow` / `Mount` call for a host root. The line is 1-based; the
@@ -141,9 +148,10 @@ always follow the earlier revisions' fields of the same event.
   - `memoMiss` — true when a memo gate was evaluated and let this render through: a class
     component's props comparison (`Component<TProps>.ShouldUpdate(old, new)`, record equality
     by default) or `ShouldUpdate()`, or a `Memo(…)` component's dependencies, found a change, or
-    a context it reads changed. False for a mount, a render its own state asked for, a forced
-    or hot-reload render, a host root, and a function component (`RenderEachTime`), which has no
-    gate. Together with [`ComponentSkip`](#instant-events) (a memo **hit**) it gives a
+    a context it reads changed. False for a mount, a `state` or `escalated` render, a forced
+    or hot-reload render, a host root, a function component (`RenderEachTime`), which has no
+    gate, and a component handed the same element instance again that renders because a
+    context it reads changed: its gate isn't evaluated. Together with [`ComponentSkip`](#instant-events) (a memo **hit**) it gives a
     component's memo hit rate: hits ÷ (hits + renders with `memoMiss`).
   - Stop `changes` — what the render achieved: the controls created, updated, removed or moved
     while the span was open, **inclusive** of nested components (the same scope as the span's
@@ -218,8 +226,10 @@ always follow the earlier revisions' fields of the same event.
   `componentId` for its call site). Written once per skipped component per reconcile, inside
   the enclosing span: the parent's `ComponentRender`, or the `Reconcile` span of a virtualized
   row reconciled during layout. A list of memoized rows writes one per row when its parent
-  re-renders. A component skipped because its whole subtree was reference-equal (a
-  reused element instance) never reached its memo gate and writes nothing.
+  re-renders. A component handed the same element instance again never reaches its memo gate
+  and writes nothing. That includes one a pass walks through on its way to the component that
+  set state, unless its parent rendered too and created its element again: then its gate runs,
+  and the skip is written.
 
 ### Spotting wasted work
 
@@ -246,16 +256,17 @@ update pass:
 ```
 RenderPass (hostId, requester=Counter, requestCount=1)
   Reconcile (entry=reconcile) → (inserted=1, removed=1, moved=1, replaced=0)
-    ComponentSkip (Page)
     ComponentRender (Counter, reason=state, at MainPage.cs:40)
       ChildReconcile (old=3, new=3) → (inserted=1, removed=1, moved=1, replaced=0)
     → Counter (changes=3, ownStateSets=0)
 ```
 
 Only `Counter` asked for this pass, so the root doesn't render: the reconcile walks the tree it
-already has down to `Counter`, and `Page`, which `Counter` sits in, skips its render. When
-something else asks for the pass too (the root's own state, or a request the host makes
-itself), the root renders around the reconcile and its effects follow:
+already has down to `Counter`. `Page`, which `Counter` sits in, doesn't render either, and
+writes nothing because its memo gate never ran. When something else asks for a pass (the
+root's own state, or a request the host makes itself), the root renders around the reconcile
+and its effects follow. The root creates `Page`'s element again, so this time `Page`'s memo
+gate runs, and skips it:
 
 ```
 RenderPass (hostId, requester=App, requestCount=1)
@@ -333,6 +344,7 @@ revision 2 the same way (`changes` on `ComponentRender` Stop).
 | 1 | issue #1484 | The provider and events 1–12. |
 | 2 | issue #1489 | Appended `requesterId`, `requesterName`, `requestCount` to `RenderPass` Start (1); `callSiteFile`, `callSiteLine`, `callSiteColumn` to `ComponentRender` Start (3); `inserted`, `removed`, `moved`, `replaced` to `Reconcile` Stop (6, which had no fields). Changed the `name` *value* of function and memo components from `FuncElement` / `MemoElement` to their render function's name; a consumer that matched those two strings must match the new names (or `RenderEachTime` / `Memo` / `render` prefixes) instead. |
 | 3 | issue #1538 (spec 023 §10.3–10.4) | Appended `memoMiss` to `ComponentRender` Start (3); `changes`, `ownStateSets` to `ComponentRender` Stop (4); `ownStateSets` to `Effects` Stop (8). Added `ComponentSkip` (13, `Component` keyword, level 4). Nothing existing changed meaning. |
+| 3 (new `reason` value) | #1929 follow-up | Added the `reason` value `escalated`, for renders that reported `state` before, or `context` when a component retried its error fallback. Memo counts changed too: a component handed the same element instance again no longer writes `ComponentSkip` or sets `memoMiss`, and an error-fallback retry no longer sets `memoMiss`, so the same app can show different hit rates. No field or event changed, so the revision didn't either. |
 
 ## Stability
 

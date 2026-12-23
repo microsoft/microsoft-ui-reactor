@@ -297,7 +297,11 @@ Conventions for contributors:
   Ancestors' effects don't run. **Behavior change:** a parent or root `Render()` that read
   shared mutable state and relied on a child's setState to refresh it won't run for that
   update any more. Move that value into state or a context. A component in flyout or popup
-  content, which isn't in the root's visual tree, still makes its ancestors render.
+  content, which isn't in the root's visual tree, still makes its ancestors render. Those
+  ancestors, and the root, now report the new render reason `escalated` instead of `state`
+  on `ComponentRendered` and the perf provider's `ComponentRender`, as does one that retries
+  its render while it shows an error fallback. A component handed the same element again
+  writes no `ComponentSkip`, so an ancestor the pass walks through isn't counted as a memo hit.
 
 - **A Context provider no longer slows down skipped children (spec 009, #1920).** While any
   provider was active, every child the reconciler skipped paid a native read plus a walk of its
