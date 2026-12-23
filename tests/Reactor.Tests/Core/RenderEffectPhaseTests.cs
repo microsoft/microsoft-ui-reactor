@@ -81,6 +81,36 @@ public class RenderEffectPhaseTests
     }
 
     [Fact]
+    public void An_Effect_That_Renders_Again_Before_It_Returns_Keeps_The_Next_Effects()
+    {
+        void RenderTwoHooks(int first, int second)
+        {
+            _ctx.BeginRender(static () => { });
+            _ctx.UseEffect(() =>
+            {
+                _log.Add($"a{first}");
+                // What setState does when the rerender callback is synchronous.
+                if (first == 1) RenderTwoHooks(2, 2);
+                return () => _log.Add($"a{first} cleanup");
+            }, first);
+            _ctx.UseEffect(() => { _log.Add($"b{second}"); return () => _log.Add($"b{second} cleanup"); }, second);
+        }
+        RenderTwoHooks(0, 0);
+        _ctx.FlushEffects();
+        Take();
+
+        RenderTwoHooks(1, 0);
+        _ctx.FlushEffects();
+        Assert.Equal("a0 cleanup | a1 | b0 cleanup | b2", Take());
+        Assert.True(_ctx.HasPendingEffects);
+        _ctx.FlushEffects();
+        Assert.Equal("a1 cleanup | a2", Take());
+        Assert.False(_ctx.HasPendingEffects);
+        _ctx.RunCleanups();
+        Assert.Equal("a2 cleanup | b2 cleanup", Take());
+    }
+
+    [Fact]
     public void A_Throwing_Cleanup_Runs_Once()
     {
         int runs = 0;

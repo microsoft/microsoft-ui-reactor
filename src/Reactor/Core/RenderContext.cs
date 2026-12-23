@@ -2618,9 +2618,25 @@ public sealed partial class RenderContext
     /// </summary>
     internal void FlushEffects()
     {
-        FlushEffectHooks(renderEffectsOnly: false);
+        // Reset first: an effect that sets state can render the component again before it returns (a
+        // standalone Reconciler whose rerender is synchronous), which schedules the next flush.
+        bool renderEffectsPending = _renderEffectsPending;
+        bool completed = false;
         _effectsPending = false;
         _renderEffectsPending = false;
+        try
+        {
+            FlushEffectHooks(renderEffectsOnly: false);
+            completed = true;
+        }
+        finally
+        {
+            if (!completed)
+            {
+                _effectsPending = true;
+                _renderEffectsPending |= renderEffectsPending;
+            }
+        }
     }
 
     /// <summary>Runs the pending <c>UseRenderEffect</c> hooks, right after the render.</summary>
@@ -2660,17 +2676,28 @@ public sealed partial class RenderContext
             if (_hooks[i] is not EffectHookState hook || !hook.Pending) continue;
             if (renderEffectsOnly && !hook.IsRenderEffect) continue;
             hook.Pending = false;
+            // Taken off the hook first: running it can schedule the hook's next effect.
+            var withCleanup = hook.EffectWithCleanup;
+            var effect = hook.Effect;
+            hook.EffectWithCleanup = null;
+            hook.Effect = null;
 
-            if (hook.EffectWithCleanup is not null)
+            // Staged by a render an earlier effect of this flush caused.
+            if (hook.PendingCleanup is { } staged)
             {
-                hook.Cleanup = hook.EffectWithCleanup();
-                hook.EffectWithCleanup = null;
+                hook.PendingCleanup = null;
+                staged();
             }
-            else if (hook.Effect is not null)
+
+            if (withCleanup is not null)
             {
-                hook.Effect();
-                hook.Effect = null;
+                var cleanup = withCleanup();
+                // Already replaced: due before the next effect.
+                if (hook.Pending) hook.PendingCleanup = cleanup;
+                else hook.Cleanup = cleanup;
             }
+            else
+                effect?.Invoke();
         }
     }
 

@@ -853,6 +853,46 @@ internal static class EffectTimingFixtures
         }
     }
 
+    private sealed class CountsUpFromEffect : Component<Log>
+    {
+        public override Element Render()
+        {
+            var log = Props;
+            var (n, setN) = UseState(0);
+            log.SetChild = setN;
+            UseEffect(() =>
+            {
+                log.Entries.Add($"effect {n}");
+                if (n == 1) setN(2);
+            }, n);
+            return TextBlock($"count {n}");
+        }
+    }
+
+    /// <summary>
+    /// A standalone reconciler whose rerender callback reconciles before it returns: an effect that
+    /// sets state still gets the next state's effect.
+    /// </summary>
+    internal sealed class SynchronousRerender(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            var log = new Log();
+            using var reconciler = new Reconciler();
+            Element tree = Component<CountsUpFromEffect, Log>(log);
+            UIElement? control = null;
+            void Rerender() => control = reconciler.Reconcile(tree, tree, control, Rerender);
+            control = reconciler.Reconcile(null, tree, null, Rerender);
+            H.SetContent(control);
+            log.SetChild!(1);
+            var entries = log.Take();
+            H.Check("EffectTiming_SynchronousRerender", entries == "effect 0 | effect 1 | effect 2"
+                && H.FindText("count 2") is not null, entries);
+            H.SetContent(null);
+            return Task.CompletedTask;
+        }
+    }
+
     private enum Page { First, Second }
 
     /// <summary>
