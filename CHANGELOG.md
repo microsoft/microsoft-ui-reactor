@@ -949,7 +949,13 @@ Conventions for contributors:
   element or on a wrapper above it (spec 009, "context changes must bypass memoization").
   That includes consumers in content a control holds outside its children: `.WithFlyout`,
   `.WithContextFlyout`, `.WithToolTip(element)`, `Flyout(...)`, a drop-down or split button's
-  `flyout:`, `Popup` and an open `ContentDialog` (#1927).
+  `flyout:`, `Popup` and an open `ContentDialog` (#1927). It also includes every element slot of a
+  control, such as a `NavigationView` or `TitleBar` header, tab and `FlipView` pages, `ScrollView`
+  content, inline UI in a `RichTextBlock` and the items of `ListView(elements)` (#1965).
+
+- **A component in a control slot runs its effect cleanups when the control is unmounted (#1965).**
+  In a `NavigationView`, `TitleBar`, `InfoBar`, `Pivot`, `SemanticZoom`, `ParallaxView` or
+  `ItemContainer` with no callbacks and no key, and in a typed `FlipView`, they never ran.
 
 - **A context change also reaches consumers below a `Memo(key, …)` whose key is unchanged (#1927).**
 

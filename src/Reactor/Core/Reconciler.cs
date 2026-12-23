@@ -497,16 +497,17 @@ public sealed partial class Reconciler : IDisposable
 
     /// <summary>
     /// For a ListView/GridView whose item array was kept (same reference) during a resource
-    /// refresh: reconcile each realized container's item in place, so theme values inside
-    /// kept items are re-applied without swapping ItemsSource (which would reset selection
-    /// and scroll). Unrealized items mount later against the already-cleared cache. Walks
+    /// refresh, or below a provider or theme change: reconcile each realized container's item in
+    /// place, so theme values and context consumers inside kept items are updated without swapping
+    /// ItemsSource (which would reset selection and scroll). Unrealized items mount later against
+    /// the already-cleared cache and the host's refreshed context snapshot. Walks
     /// the realized panel children (O(realized)), as <c>RefreshRealizedContainers</c> does,
     /// rather than probing every index of a virtualized list.
     /// </summary>
     internal void RefreshRealizedItemContainers(
         WinUI.ListViewBase list, Element[] items, Action requestRerender)
     {
-        if (!_resourceRefreshActive || list.ItemsPanelRoot is not { } panel) return;
+        if (!(_resourceRefreshActive || MayHaveChangedContext) || list.ItemsPanelRoot is not { } panel) return;
         // Snapshot: reconciling may mount controls, and Children can't change mid-enumeration.
         var realized = panel.Children
             .OfType<WinUI.Primitives.SelectorItem>()
@@ -1594,9 +1595,13 @@ public sealed partial class Reconciler : IDisposable
                 || capture.PendingRowRefreshOwner is not null))
             return true;
 
-        if (_overlayAnchors.Count > 0 && _overlayAnchors.TryGetValue(control, out var overlays)
-            && HasConsumedContextChangedInOverlays((FrameworkElement)control, overlays))
-            return true;
+        if (_overlayAnchors.Count > 0 && _overlayAnchors.TryGetValue(control, out var overlays))
+        {
+            if (HasConsumedContextChangedInOverlays((FrameworkElement)control, overlays)
+                || HasConsumedContextChangedInSlots((FrameworkElement)control, overlays))
+                return true;
+            if (overlays.SlotsReplaceChildWalk) return false;
+        }
 
         bool found = false;
         ForEachReactorChildControl(control, child =>

@@ -221,6 +221,13 @@ internal interface IItemsBinderStrategy
     /// realization (TabItemsHost, PreMountedItems) override
     /// it.</summary>
     void Unbind(FrameworkElement control, Reconciler reconciler) { }
+
+    /// <summary>Whether <see cref="VisitMountedItems"/> visits anything. A keyed list answers false:
+    /// its rows are realized later, and its context snapshot stands in for them.</summary>
+    bool MountsItems => false;
+
+    /// <summary>Visits the item content <see cref="Bind"/> mounted and reconciles on update.</summary>
+    void VisitMountedItems(FrameworkElement control, Action<UIElement> visit) { }
 }
 
 /// <summary>Non-generic marker the engine dispatcher uses to reach an
@@ -556,6 +563,14 @@ public sealed record TabItemsHost<TElement, TControl, TItem>(
                 reconciler.UnmountChild(ui);
         }
     }
+
+    bool IItemsBinderStrategy.MountsItems => true;
+
+    void IItemsBinderStrategy.VisitMountedItems(FrameworkElement control, Action<UIElement> visit)
+    {
+        foreach (var container in GetCollection((TControl)control))
+            if (container is WinUI.ContentControl { Content: UIElement content }) visit(content);
+    }
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -724,5 +739,13 @@ public sealed record PreMountedItems<TElement, TControl>(
             if (items[i] is UIElement ctrl)
                 reconciler.UnmountChild(ctrl);
         }
+    }
+
+    bool IItemsBinderStrategy.MountsItems => true;
+
+    void IItemsBinderStrategy.VisitMountedItems(FrameworkElement control, Action<UIElement> visit)
+    {
+        foreach (var item in GetCollection((TControl)control))
+            if (item is UIElement page) visit(page);
     }
 }

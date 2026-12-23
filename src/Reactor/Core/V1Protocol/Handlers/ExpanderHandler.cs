@@ -38,7 +38,18 @@ internal sealed class ExpanderHandler : IDecoratorElementHandler<ExpanderElement
             expander.Collapsed += (s, _) => (Reconciler.GetElementTag((UIElement)s!) as ExpanderElement)?.OnIsExpandedChanged?.Invoke(false);
         }
         Reconciler.ApplySetters(el.Setters, expander);
+        NoteHeader(ctx.Reconciler, el, expander);
         return expander;
+    }
+
+    // The engine's child walk sees Content only.
+    private static void NoteHeader(Reconciler reconciler, ExpanderElement el, WinUI.Expander expander)
+    {
+        if (el.HeaderContent is null) return;
+        reconciler.NoteSlotChildren(expander, static (c, visit) =>
+        {
+            if (((WinUI.Expander)c).Header is UIElement header) visit(header);
+        });
     }
 
     public UIElement Update(UpdateContext ctx, ExpanderElement oldEl, ExpanderElement newEl, UIElement control)
@@ -90,6 +101,7 @@ internal sealed class ExpanderHandler : IDecoratorElementHandler<ExpanderElement
             exp.Collapsed += (s, _) => (Reconciler.GetElementTag((UIElement)s!) as ExpanderElement)?.OnIsExpandedChanged?.Invoke(false);
         }
         Reconciler.ApplySetters(newEl.Setters, exp);
+        NoteHeader(reconciler, newEl, exp);
         return control;
     }
 

@@ -1,0 +1,288 @@
+using Microsoft.UI.Reactor;
+using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
+using Microsoft.UI.Reactor.Hosting;
+using Microsoft.UI.Reactor.AppTests.Host.SelfTest;
+using static Microsoft.UI.Reactor.Factories;
+using WinUI = Microsoft.UI.Xaml.Controls;
+
+namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
+
+/// <summary>
+/// Issue #1965: a control's own child slots (a NavigationView header, a tab's content, a list's items)
+/// hold context consumers too, and a provider change must reach them when everything above them skips.
+/// </summary>
+internal static class SlotContextFixtures
+{
+    private static readonly Context<int> Value = new(0);
+
+    private sealed class Probe
+    {
+        public int Renders, Mounts, Cleanups, Value = -1;
+        public override string ToString() => $"value={Value} renders={Renders} mounts={Mounts} cleanups={Cleanups}";
+    }
+
+    private sealed class Consumer : Component<Probe>
+    {
+        public override Element Render()
+        {
+            Props.Renders++;
+            Props.Value = UseContext(Value);
+            var probe = Props;
+            UseEffect(() => { probe.Mounts++; return () => probe.Cleanups++; }, Array.Empty<object>());
+            return TextBlock($"slot-ctx:{Props.Value}");
+        }
+    }
+
+    private static Element Consume(Probe probe) => Component<Consumer, Probe>(probe);
+
+    private static NavigationViewElement Nav(Element? content = null) =>
+        NavigationView([NavItem("one", tag: "one")], content ?? TextBlock("content"));
+
+    /// <summary>A control outside WinUI whose only child is an element slot, as a wrapper package declares one.</summary>
+    internal sealed partial class SlotCard : WinUI.Control
+    {
+        public object? Side { get; set; }
+    }
+
+    private sealed record SlotCardElement(Element? Side) : Element;
+
+    private static readonly ControlDescriptor<SlotCardElement, SlotCard> s_slotCard =
+        new ControlDescriptor<SlotCardElement, SlotCard>().ElementSlot(new ElementSlotOptions<SlotCardElement, SlotCard>
+        {
+            GetChild = static e => e.Side,
+            Read = static c => c.Side,
+            Write = static (c, v) => c.Side = v,
+        });
+
+    private static readonly (string Kind, Func<Element, Element> Host)[] s_slots =
+    [
+        ("NavigationView_Content", static c => Nav(c)),
+        ("NavigationView_Header", static c => Nav() with { Header = c }),
+        ("NavigationView_PaneHeader", static c => Nav().PaneHeader(c)),
+        ("NavigationView_PaneFooter", static c => Nav().PaneFooter(c)),
+        ("NavigationView_PaneCustomContent", static c => Nav().PaneCustomContent(c)),
+        ("NavigationView_ContentOverlay", static c => Nav().ContentOverlay(c)),
+        // The slot takes an AutoSuggestBox only, but what is attached to that box can read a context.
+        ("NavigationView_AutoSuggestBox", static c => Nav() with { AutoSuggestBox = AutoSuggestBox("").WithToolTip(c) }),
+        ("TitleBar_LeftHeader", static c => TitleBar("title").LeftHeader(c)),
+        ("TitleBar_Content", static c => TitleBar("title") with { Content = c }),
+        ("TitleBar_RightHeader", static c => TitleBar("title").RightHeader(c)),
+        ("SemanticZoom_In", static c => SemanticZoom(TypedList(c), ListView(TextBlock("out")))),
+        ("SemanticZoom_Out", static c => SemanticZoom(ListView(TextBlock("in")), TypedList(c))
+            .Set(static z => z.IsZoomedInViewActive = false)),
+        ("RichTextBlock_InlineUI", static c => RichTextBlock([Paragraph(Run("text"), InlineUI(c))])),
+        ("RichTextBlock_KeyedInlineUI", static c => RichTextBlock([Paragraph(Run("text"), InlineUI(c))]) with { Key = "block" }),
+        ("ScrollView", static c => ScrollView(c)),
+        ("Expander_Header", static c => Expander("header", TextBlock("body")) with { HeaderContent = c }),
+        ("Expander_CollapsedContent", static c => Expander("header", c)),
+        ("TeachingTip_Content", static c => TeachingTip("tip") with { Content = c }),
+        ("TeachingTip_HeroContent", static c => TeachingTip("tip") with { HeroContent = c }),
+        ("InfoBar_Content", static c => InfoBar("title", "message") with { Content = c }),
+        ("TabView_Tab", static c => TabView(Tab("tab", c))),
+        ("TabView_UnselectedTab", static c => TabView(Tab("one", TextBlock("one")), Tab("two", c))),
+        ("TabView_StripHeader", static c => TabView(Tab("tab", TextBlock("body"))) with { TabStripHeader = c }),
+        ("TabView_StripFooter", static c => TabView(Tab("tab", TextBlock("body"))) with { TabStripFooter = c }),
+        ("Pivot_Item", static c => Pivot(PivotItem("pivot", c))),
+        ("FlipView_Item", static c => FlipView(c)),
+        ("FlipView_UnselectedItem", static c => FlipView(TextBlock("one"), TextBlock("two"), c)),
+        ("FlipView_Typed", static c => FlipView(new[] { "a" }, static s => s, (_, _) => c)),
+        ("ListView_Item", static c => ListView(TextBlock("first"), c)),
+        ("GridView_Item", static c => GridView(TextBlock("first"), c)),
+        ("ComboBox_Item", static c => ComboBox([], 0) with { ItemElements = [c] }),
+        ("ParallaxView", static c => ParallaxView(c)),
+        ("ItemContainer", static c => ItemContainer(c)),
+        ("ThirdPartyElementSlot", static c => new SlotCardElement(c)),
+        ("SlotInSlot", static c => Nav() with { Header = InfoBar("title", "message") with { Content = ScrollView(c) } }),
+    ];
+
+    // A ListView or GridView tears a row down when its container is recycled, not with the list.
+    private static bool HoldsListRow(string kind) => kind is "ListView_Item" or "GridView_Item" or "SemanticZoom_In" or "SemanticZoom_Out";
+
+    private static Element TypedList(Element row) => ListView(new[] { "row" }, static s => s, (_, _) => row);
+
+    private static ReactorHost CreateHost(Harness h)
+    {
+        var host = h.CreateHost();
+        host.Reconciler.RegisterHandler(new DescriptorHandler<SlotCardElement, SlotCard>(s_slotCard));
+        return host;
+    }
+
+    private static async Task CheckEverySlot(Harness h, string prefix, Func<RenderContext, Func<Element>, Element> skip)
+    {
+        foreach (var (kind, slot) in s_slots)
+        {
+            string name = $"SlotCtx_{prefix}_{kind}";
+            var probe = new Probe();
+            Action<int>? setValue = null;
+            var host = CreateHost(h);
+            host.Mount(ctx =>
+            {
+                var (n, setN) = ctx.UseState(0);
+                setValue = setN;
+                return Border(skip(ctx, () => VStack(slot(Consume(probe)).Height(200)))).Provide(Value, n);
+            });
+            await Harness.Render();
+            h.Check($"{name}_Mount", probe is { Value: 0, Renders: 1, Mounts: 1 }, probe.ToString());
+
+            for (int n = 1; n <= 2; n++)
+            {
+                setValue!(n);
+                await host.WaitForIdleAsync();
+                h.Check($"{name}_Bump{n}", probe.Value == n && probe.Renders == n + 1, probe.ToString());
+            }
+            h.Check($"{name}_UpdatedInPlace", probe is { Mounts: 1, Cleanups: 0 }, probe.ToString());
+
+            host.Mount(static _ => TextBlock("gone"));
+            await host.WaitForIdleAsync();
+            h.Check($"{name}_Released", (HoldsListRow(kind) || probe.Cleanups == 1) && host.Reconciler.OverlayAnchorCount == 0,
+                $"anchors={host.Reconciler.OverlayAnchorCount} {probe}");
+        }
+    }
+
+    /// <summary>A component between the provider and the control skips its render.</summary>
+    internal sealed class BelowSkippedComponent(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => CheckEverySlot(H, "Component", static (_, tree) => Memo(_ => tree()));
+    }
+
+    /// <summary>The control's element is the same instance every render.</summary>
+    internal sealed class BelowReusedElement(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => CheckEverySlot(H, "Element", static (ctx, tree) => ctx.UseMemo(tree, Array.Empty<object>()));
+    }
+
+    /// <summary>A <c>Memo(key, …)</c> with an unchanged key sits above the control.</summary>
+    internal sealed class BelowKeyedMemo(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => CheckEverySlot(H, "KeyedMemo", static (_, tree) => Memo("stable", tree));
+    }
+
+    /// <summary>
+    /// A ListView or GridView of elements keeps its realized containers and its selection when a context
+    /// change reaches its items, and an item that reads no changed context isn't rendered again.
+    /// </summary>
+    internal sealed class ListItemsUpdateInPlace(Harness h) : SelfTestFixtureBase(h)
+    {
+        private static readonly Context<int> Other = new(0);
+
+        private sealed class OtherConsumer : Component<Probe>
+        {
+            public override Element Render()
+            {
+                Props.Renders++;
+                Props.Value = UseContext(Other);
+                return TextBlock("other");
+            }
+        }
+
+        public override async Task RunAsync()
+        {
+            foreach (bool grid in new[] { false, true })
+            {
+                string name = grid ? "SlotCtx_GridItems" : "SlotCtx_ListItems";
+                Probe consumer = new(), other = new();
+                Action<int>? setValue = null;
+                int selectionChanges = 0;
+                var host = H.CreateHost();
+                host.Mount(ctx =>
+                {
+                    var (n, setN) = ctx.UseState(0);
+                    setValue = setN;
+                    var list = ctx.UseMemo(() =>
+                    {
+                        Element[] items = [Consume(consumer), Component<OtherConsumer, Probe>(other)];
+                        return grid
+                            ? (Element)(GridView(items) with { OnSelectedIndexChanged = _ => selectionChanges++ })
+                            : ListView(items) with { OnSelectedIndexChanged = _ => selectionChanges++ };
+                    }, Array.Empty<object>());
+                    return Border(list).Provide(Value, n);
+                });
+                await Harness.Render();
+                var control = H.FindControl<WinUI.ListViewBase>(static _ => true)!;
+                control.SelectedIndex = 1;
+                await Harness.Render();
+                var containers = Enumerable.Range(0, 2).Select(control.ContainerFromIndex).ToArray();
+                H.Check($"{name}_Mount", consumer is { Value: 0, Mounts: 1 } && other.Renders == 1 && selectionChanges == 1
+                    && containers.All(static c => c is not null), $"consumer: {consumer}; other: {other}; selections={selectionChanges}");
+
+                setValue!(1);
+                await host.WaitForIdleAsync();
+                await Harness.Render();
+                H.Check($"{name}_ConsumerUpdated", consumer is { Value: 1, Renders: 2, Mounts: 1, Cleanups: 0 }
+                    && H.FindText("slot-ctx:1") is not null, consumer.ToString());
+                H.Check($"{name}_OtherItemSkipped", other.Renders == 1, other.ToString());
+                H.Check($"{name}_KeepsContainersAndSelection", control.SelectedIndex == 1 && selectionChanges == 1
+                    && ReferenceEquals(control.ContainerFromIndex(0), containers[0])
+                    && ReferenceEquals(control.ContainerFromIndex(1), containers[1]),
+                    $"selected={control.SelectedIndex} selections={selectionChanges}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Removing the control from a panel that stays unmounts the slot's component once, and the
+    /// reconciler forgets the control and any slot control nested in it.
+    /// </summary>
+    internal sealed class RemovedFromPanel(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            foreach (var (kind, slot) in s_slots.Where(static s => !HoldsListRow(s.Kind)))
+            {
+                var probe = new Probe();
+                Action<bool>? setShown = null;
+                var host = CreateHost(H);
+                host.Mount(ctx =>
+                {
+                    var (shown, setS) = ctx.UseState(true);
+                    setShown = setS;
+                    return VStack(TextBlock("stays"), shown ? slot(Consume(probe)).Height(200) : null);
+                });
+                await Harness.Render();
+                setShown!(false);
+                await host.WaitForIdleAsync();
+                H.Check($"SlotCtx_Removed_{kind}", probe is { Mounts: 1, Cleanups: 1 } && host.Reconciler.OverlayAnchorCount == 0,
+                    $"{probe} anchors={host.Reconciler.OverlayAnchorCount}");
+            }
+        }
+    }
+
+    /// <summary>A slot that is empty at mount and filled by a later update is found from then on.</summary>
+    internal sealed class SlotFilledLater(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            (string Kind, Func<Element?, Element> Host)[] slots =
+            [
+                ("InfoBar", static c => InfoBar("title", "message") with { Content = c }),
+                ("TitleBar", static c => TitleBar("title") with { Content = c }),
+                ("ExpanderHeader", static c => Expander("header", TextBlock("body")) with { HeaderContent = c }),
+                ("TabStripHeader", static c => TabView(Tab("tab", TextBlock("body"))) with { TabStripHeader = c }),
+                ("RichTextBlock", static c => c is null ? RichTextBlock([Paragraph(Run("text"))]) : RichTextBlock([Paragraph(InlineUI(c))])),
+                ("ThirdPartyElementSlot", static c => new SlotCardElement(c)),
+            ];
+            foreach (var (kind, slot) in slots)
+            {
+                var probe = new Probe();
+                Action<int>? setValue = null;
+                Action<bool>? setFilled = null;
+                var host = CreateHost(H);
+                host.Mount(ctx =>
+                {
+                    var (n, setN) = ctx.UseState(0);
+                    var (filled, setF) = ctx.UseState(false);
+                    setValue = setN;
+                    setFilled = setF;
+                    return Border(ctx.UseMemo(() => slot(filled ? Consume(probe) : null), filled)).Provide(Value, n);
+                });
+                await Harness.Render();
+                setFilled!(true);
+                await host.WaitForIdleAsync();
+                setValue!(1);
+                await host.WaitForIdleAsync();
+                H.Check($"SlotCtx_FilledLater_{kind}", probe is { Value: 1, Renders: 2, Mounts: 1, Cleanups: 0 }, probe.ToString());
+            }
+        }
+    }
+}

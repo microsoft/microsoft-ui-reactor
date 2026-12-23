@@ -137,6 +137,12 @@ public sealed partial class Reconciler
         // Issue #1753: a .WithFlyout(...) flyout's content is unmounted with its host.
         if (unmountState?.ModifierFlyout is not null) ReleaseFlyoutAttachment((FrameworkElement)control);
         ReleaseOverlayContent(control);
+        // Issue #480 — RichTextBlock is neither a Panel nor a ContentControl, so
+        // ForEachReactorChildControl doesn't recurse into its flow document. Route A (Reactor
+        // element) inline UI children must be torn down here or their hook cleanups + pooled
+        // descendants leak when the block goes away. Before the handler dispatch below, which
+        // ends the traversal for a tagged block.
+        if (control is WinUI.RichTextBlock rtb) UnmountInlineUIChildren(rtb);
         // Finish the saved flyout decorator before the existing target dispatch.
         if (unmountState?.DecoratorElement is { } decoratorElement
             && _v1Handlers.TryGet(decoratorElement.GetType(), out var decoratorEntry)
@@ -180,16 +186,6 @@ public sealed partial class Reconciler
         {
             RunRegisteredUnmount(reg, control, regState);
             return;
-        }
-
-        if (control is WinUI.RichTextBlock rtb)
-        {
-            // Issue #480 — RichTextBlock is neither a Panel nor a ContentControl,
-            // so ForEachReactorChildControl doesn't recurse into its flow
-            // document. Route A (Reactor element) inline UI children must be torn
-            // down here or their hook cleanups + pooled descendants leak when the
-            // block goes away.
-            UnmountInlineUIChildren(rtb);
         }
 
         ForEachReactorChildControl(control, UnmountRecursive);
@@ -499,10 +495,9 @@ public sealed partial class Reconciler
         // must descend into them or a consumer under one goes stale behind a
         // reference-stable skip. SplitView is checked before the ContentControl arm
         // because it is a plain Control (not a ContentControl) with two slots.
-        // The authoritative child slots live on each control's V1 children strategy
-        // (SingleContent.GetCurrentChild / NamedSlots); a fully strategy-driven walk is
-        // the principled generalization for the long tail (NavigationView, TitleBar,
-        // TeachingTip, SemanticZoom, …) and is tracked as a follow-up.
+        // The long tail (NavigationView, TitleBar, TeachingTip, SemanticZoom, …) is not listed
+        // here: the context walk reaches those slots through each control's own children
+        // strategy (NoteSlotChildren), and unmount leaves them to the control's handler.
         else if (control is WinUI.SplitView splitView)
         {
             if (splitView.Content is UIElement splitContent && !visit(splitContent)) return;
@@ -656,6 +651,9 @@ public sealed partial class Reconciler
         // Issue #1753: a .WithFlyout(...) flyout's content is unmounted with its host.
         if (unmountState?.ModifierFlyout is not null) ReleaseFlyoutAttachment((FrameworkElement)control);
         ReleaseOverlayContent(control);
+        // Mirrors UnmountRecursive. ElementPool.Reset calls rtb.Blocks.Clear(), which would drop the
+        // InlineUIContainer references with their children still mounted.
+        if (control is WinUI.RichTextBlock rtb) UnmountInlineUIChildren(rtb);
         // Finish the saved flyout decorator before the existing target dispatch.
         if (unmountState?.DecoratorElement is { } decoratorElement
             && _v1Handlers.TryGet(decoratorElement.GetType(), out var decoratorEntry)
@@ -726,16 +724,6 @@ public sealed partial class Reconciler
         if (control is WinUI.ContentControl cc && cc.Content is UIElement)
         {
             cc.Content = null; // Detach so pooled child has no parent
-        }
-        else if (control is WinUI.RichTextBlock rtb)
-        {
-            // Issue #480 — mirror UnmountRecursive's RichTextBlock arm so
-            // Route A (Reactor element) inline UI children are torn down
-            // before the block is recycled to the pool. ElementPool.Reset
-            // calls rtb.Blocks.Clear() which drops the InlineUIContainer
-            // references; without this, descendant hooks / event trampolines
-            // would leak.
-            UnmountInlineUIChildren(rtb);
         }
 
         if (control is FrameworkElement poolCandidate)

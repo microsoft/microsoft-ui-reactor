@@ -63,6 +63,7 @@ public UIElement Mount(Element element, Action requestRerender, Reconciler recon
     // subscribe events that must wire after children-add. Default no-op
     // for handlers that don't override it.
     _handler.AfterChildrenMount(ctx, typedEl, control);
+    NoteSlotChildren(reconciler, typedEl, control);
 
     return control;
 }

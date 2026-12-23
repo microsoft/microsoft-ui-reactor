@@ -19,9 +19,30 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
 {
     private readonly IElementHandler<TElement, TControl> _handler;
 
+    // The controls whose single-content or named slots the engine's child walk visits.
+    private static readonly bool s_walkReachesSlots = typeof(TControl) == typeof(Border)
+        || typeof(TControl) == typeof(ScrollViewer) || typeof(TControl) == typeof(Viewbox)
+        || typeof(TControl) == typeof(SplitView);
+
+    // Whether the strategy's children sit where that walk doesn't look.
+    private readonly bool _strategyHidesChildren;
+    // The handler, when its property entries own child elements.
+    private readonly Descriptor.IDescriptorBackedHandler? _childEntries;
+    private readonly Action<UIElement, Action<UIElement>>? _visitSlots;
+
     public V1HandlerAdapter(IElementHandler<TElement, TControl> handler)
     {
         _handler = handler;
+        _strategyHidesChildren = handler.ChildrenForUnmount switch
+        {
+            SingleContent<TElement, TControl> or NamedSlots<TElement, TControl> => !s_walkReachesSlots,
+            Panel<TElement, TControl> => !typeof(Microsoft.UI.Xaml.Controls.Panel).IsAssignableFrom(typeof(TControl)),
+            ItemsHost<TElement, TControl> => true,
+            IItemsBinderStrategy binder => binder.MountsItems,
+            _ => false,
+        };
+        _childEntries = handler is Descriptor.IDescriptorBackedHandler { HasChildEntries: true } entries ? entries : null;
+        if (_strategyHidesChildren || _childEntries is not null) _visitSlots = VisitSlotChildren;
     }
 
     internal bool IsBackedByDescriptor<TDescriptorControl>(Descriptor.ControlDescriptor<TElement, TDescriptorControl> descriptor)
@@ -92,6 +113,59 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
         }
     }
 
+    // Tells the reconciler about children only this handler can find, once the element declares one.
+    private void NoteSlotChildren(Reconciler reconciler, TElement element, UIElement control)
+    {
+        if (_visitSlots is null || control is not FrameworkElement fe) return;
+        if (!(_strategyHidesChildren && DeclaresChild(element)) && _childEntries?.HidesEntryChild(element) != true) return;
+        reconciler.NoteSlotChildren(fe, _visitSlots, replacesChildWalk: _strategyHidesChildren);
+        // The generic unmount walk can't find these children either. Unmount reaches this handler,
+        // which tears them down, only through the control's tag.
+        if (!Reconciler.TryGetReactorState(fe, out _)) Reconciler.SetElementTag(fe, element);
+    }
+
+    private bool DeclaresChild(TElement element)
+    {
+        switch (_handler.ChildrenForUnmount)
+        {
+            case SingleContent<TElement, TControl> single:
+                return single.GetChild(element) is not null;
+            case NamedSlots<TElement, TControl> ns:
+                for (int i = 0; i < ns.Slots.Count; i++)
+                    if (ns.Slots[i].GetChild(element) is not null) return true;
+                return false;
+            case ItemsHost<TElement, TControl> host:
+                var items = host.GetItems(element);
+                if (items is string[]) return false;
+                for (int i = 0; i < items.Count; i++)
+                    if (items[i] is Element) return true;
+                return false;
+            default:
+                return true;
+        }
+    }
+
+    // The children updating the element reconciles, minus a strategy's that the engine's walk visits.
+    private void VisitSlotChildren(UIElement control, Action<UIElement> visit)
+    {
+        if (_strategyHidesChildren)
+        {
+            switch (_handler.ChildrenForUnmount)
+            {
+                case ItemsHost<TElement, TControl>:
+                    ItemsHostReconciliation.VisitElements((FrameworkElement)control, visit);
+                    break;
+                case IItemsBinderStrategy binder:
+                    binder.VisitMountedItems((FrameworkElement)control, visit);
+                    break;
+                default:
+                    VisitLiveChildren(control, visit);
+                    break;
+            }
+        }
+        _childEntries?.VisitEntryChildren(control, visit);
+    }
+
     // <snippet:adapter-mount>
     public UIElement Mount(Element element, Action requestRerender, Reconciler reconciler)
     {
@@ -119,6 +193,7 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
         // subscribe events that must wire after children-add. Default no-op
         // for handlers that don't override it.
         _handler.AfterChildrenMount(ctx, typedEl, control);
+        NoteSlotChildren(reconciler, typedEl, control);
 
         return control;
     }
@@ -158,6 +233,7 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
         var strategy = _handler.Children;
         if (strategy is not null)
             DispatchChildrenUpdate(strategy, reconciler, requestRerender, typedOld, typedNew, typedControl);
+        NoteSlotChildren(reconciler, typedNew, control);
 
         // §13 Q12 — standard handlers never substitute the control on
         // update; identity is preserved across updates.
