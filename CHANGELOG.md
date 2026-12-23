@@ -942,6 +942,14 @@ Conventions for contributors:
 
 ### Fixed
 
+- **A state change under a reused element isn't lost outside the visual tree (spec 009, #1964).**
+  A component in flyout, tooltip, popup or dialog content kept showing its old state when the
+  control holding that content, or an element between two components in it, was the same instance as
+  in the previous render (`UseMemo`, a cached element, `Memo(key, …)`). So did one in a collapsed
+  `Expander`, an unselected `TabView` tab or `Pivot` item, or a control not laid out yet. The pass
+  now finds a path to it. Content its control hasn't put in the visual tree, including an overlay
+  on a control in such content, takes a second pass for its first update.
+
 - **A keyed `ListView<T>` or `GridView<T>` keeps its selection when the list is reordered or
   filtered (#1955, spec 042 §4).** WinUI clears the whole selection on any `CollectionChanged`
   `Move`, even when the moved row isn't selected. Reactor now reads the selected rows by key before
