@@ -811,6 +811,48 @@ internal static class EffectTimingFixtures
         }
     }
 
+    private sealed record Step(int Number);
+
+    private sealed class ThrowsAfterMount : Component<Step>
+    {
+        public override Element Render()
+        {
+            int step = Props.Number;
+            UseEffect(() => { if (step > 0) throw new InvalidOperationException($"step {step}"); }, step);
+            return TextBlock($"step {step}");
+        }
+    }
+
+    /// <summary>
+    /// A component rendered twice before its effects run is reported once, with the context values
+    /// of the render whose effect ran.
+    /// </summary>
+    internal sealed class RenderedTwiceBeforeEffects(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync()
+        {
+            var caught = new List<string>();
+            Element At(int step) => ErrorBoundary(Component<ThrowsAfterMount, Step>(new(step)), ex =>
+            {
+                caught.Add(ex.Message);
+                return Component<ReadsContext, string>("rendered twice");
+            }).Provide(Loaded, $"value {step}");
+
+            using var reconciler = new Reconciler();
+            Element[] trees = [At(0), At(1), At(2)];
+            var control = reconciler.Reconcile(null, trees[0], null, static () => { });
+            H.SetContent(control);
+            reconciler.HoldEffects();
+            control = reconciler.Reconcile(trees[0], trees[1], control, static () => { });
+            control = reconciler.Reconcile(trees[1], trees[2], control, static () => { });
+            reconciler.RunHeldEffects();
+            H.Check("EffectTiming_RenderedTwice", caught is ["step 2"] && H.FindText("rendered twice value 2") is not null,
+                $"{string.Join(";", caught)} / {H.FindTextContaining("rendered twice")?.Text}");
+            H.SetContent(null);
+            return Task.CompletedTask;
+        }
+    }
+
     private enum Page { First, Second }
 
     /// <summary>

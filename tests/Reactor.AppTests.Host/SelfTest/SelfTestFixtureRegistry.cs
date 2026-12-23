@@ -1007,6 +1007,7 @@ internal static class SelfTestFixtureRegistry
         ("EffectTiming_LayoutForcedByEffect", static harness => new EffectTimingFixtures.LayoutForcedByEffect(harness)),
         ("EffectTiming_UpdateChildOutsideAPass", static harness => new EffectTimingFixtures.UpdateChildOutsideAPass(harness)),
         ("EffectTiming_FallbackContext", static harness => new EffectTimingFixtures.FallbackContext(harness)),
+        ("EffectTiming_RenderedTwiceBeforeEffects", static harness => new EffectTimingFixtures.RenderedTwiceBeforeEffects(harness)),
         ("EffectTiming_NavigateThenFail", static harness => new EffectTimingFixtures.NavigateThenFail(harness)),
         ("EffectTiming_FailingHostFallback", static harness => new EffectTimingFixtures.FailingHostFallback(harness)),
         ("EffectTiming_StableListRow", static harness => new EffectTimingFixtures.StableListRow(harness)),

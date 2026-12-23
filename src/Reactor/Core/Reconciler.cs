@@ -2107,6 +2107,8 @@ public sealed partial class Reconciler : IDisposable
         /// Accessed from background threads (UseState callbacks) — use volatile field.</summary>
         private volatile bool _selfTriggered;
         public bool SelfTriggered { get => _selfTriggered; set => _selfTriggered = value; }
+        /// <summary>Index of this node's latest entry in <c>_queuedEffects</c>, while it has one.</summary>
+        public int QueuedEffect { get; set; }
         /// <summary>The control this node is registered under in <c>_componentNodes</c>.</summary>
         public WinUI.Border? Wrapper { get; set; }
         /// <summary>The node's own rerender callback, cached while its parent's callback is unchanged.</summary>

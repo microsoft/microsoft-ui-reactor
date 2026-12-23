@@ -46,6 +46,8 @@ public sealed partial class Reconciler
             _contextScope.CopyTo(_queuedContexts);
             _queuedContextVersion = _contextScope.Version;
         }
+        // Rendered again before its effects ran: the entry of this render replaces the earlier one.
+        node.QueuedEffect = _queuedEffects.Count;
         _queuedEffects.Add(new(node, _currentBoundary, _ambientRequestedTheme, start, count, _contextScope.SnapshotGeneration));
     }
 
@@ -106,7 +108,8 @@ public sealed partial class Reconciler
             for (int next = 0; next < _queuedEffects.Count;)
             {
                 for (; next < _queuedEffects.Count; next++)
-                    RunEffects(_queuedEffects[next], ref propagated);
+                    if (_queuedEffects[next].Node.QueuedEffect == next)
+                        RunEffects(_queuedEffects[next], ref propagated);
                 // After every effect of the batch, so a failure doesn't cancel its siblings' effects.
                 for (int i = 0; i < _failedEffects.Count; i++)
                 {
