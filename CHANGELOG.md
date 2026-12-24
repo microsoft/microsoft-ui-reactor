@@ -28,6 +28,20 @@ Conventions for contributors:
 
 ### Added
 
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [0.1.0-preview.19] — 2026-12-23
+
+### Added
+
 - **`ControlDescriptor.ElementSlot(ElementSlotOptions)` — one runtime primitive for owned
   text-or-element slots (spec 058, issue #1801).** The options say where a slot's values are
   (`GetChild`, `GetIcon` for an icon slot, `GetText`, `GetProperty`, `Read`, `Write`); Reactor mounts the child,
