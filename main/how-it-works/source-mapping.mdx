@@ -193,10 +193,11 @@ never goes through the CLI (a benchmark host, a repro) can start with
 One cost is *not* zero, and the benchmark above cannot see it. `CallSite` lives in
 the shared `ElementExtras` bucket, and as a nullable struct it is stored inline, so
 it makes that bucket 24 bytes wider — 80 B/instance on x64, excluding the separate
-animation record shared by elements without animations. Any element carrying
-a behavioral extra (attached properties, theme bindings, animations, resource
-overrides, context values) allocates that bucket anyway and pays the 24 bytes whether
-or not source mapping is on. Elements with no extras, which is the common leaf and
+animation record shared by elements without animations. Theme bindings, animations,
+resource overrides and context values need that full bucket even when source mapping
+is off. An unstamped element with only attached properties (such as `.Grid(1, 2)`)
+uses a 32-byte holder instead. Reading `Attached` stays on that path; requesting
+`Extensions` materializes the full bucket. Elements with no extras, which is the common leaf and
 what M12 measures, allocate no bucket and pay nothing. The alternative — declaring
 `CallSite` inline on the record — measured +24 B on *every* element in every build,
 so this is the cheaper of the two.

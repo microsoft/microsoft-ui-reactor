@@ -109,9 +109,12 @@ not a position in a wrapper chain.
 
 Flat describes the API, not the memory layout. A cell that sets only
 `Padding` and `Foreground` shares empty storage for routed handlers,
-interactions, logical insets, transforms and border geometry. On x64, an
-empty `ElementModifiers` allocates 248 bytes, `LayoutModifiers` 248 bytes
-and `VisualModifiers` 72 bytes. Writing a grouped property copies its group,
+interactions, tooltips and flyouts, lifecycle callbacks, control options,
+logical insets, transforms and border geometry. On x64, an empty
+`ElementModifiers` allocates 168 bytes, `LayoutModifiers` 176 bytes and
+`VisualModifiers` 72 bytes. Common layout values stay inline, with their
+presence flags stored separately so `0` and `null` remain distinct without
+padding every nullable value. Writing a grouped property copies its group,
 leaving earlier records untouched. `Merge` combines a whole group at once,
 but each write in a record initializer can still allocate a copy. If the
 values are fixed across cells, hoist one `static readonly ElementModifiers`

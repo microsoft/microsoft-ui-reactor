@@ -42580,7 +42580,7 @@ public ElementTransition? ElementTransition  // get, init
 
 ### `Extensions` [#extensions]
 
-Cross-cutting extras (attached properties, transitions, theme bindings, animation configs, resource overrides, context values) bucketed into a lazy sub-record (spec 047 §4.4). The common case — a leaf with none of these — leaves this slot null, so the 14 fields below cost one reference instead of 14 inline slots on every [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). The setter is `internal` (PR #455 CR item #6): ordinary code uses the field shim properties (Attached, ThemeBindings, AnimationConfig, …) below and never observes this slot. Keeping the setter off the public surface removes an initializer-ordering footgun — a public `with { Extensions = X }` after a shim write would have silently discarded the shim. The engine and perf-critical internal paths may still set it directly.
+Cross-cutting extras (attached properties, transitions, theme bindings, animation configs, resource overrides, context values) bucketed into a lazy sub-record (spec 047 §4.4). The common case — a leaf with none of these — leaves this slot null, so the 14 fields below cost one reference instead of 14 inline slots on every [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). When attached properties are the only extra, reading this property materializes the full bucket on demand. Reading [`Element.Attached`](#attached) directly does not. The setter is `internal` (PR #455 CR item #6): ordinary code uses the field shim properties (Attached, ThemeBindings, AnimationConfig, …) below and never observes this slot. Keeping the setter off the public surface removes an initializer-ordering footgun — a public `with { Extensions = X }` after a shim write would have silently discarded the shim. The engine and perf-critical internal paths may still set it directly.
 
 ```csharp
 public ElementExtras? Extensions  // get
@@ -55240,7 +55240,7 @@ Source: https://microsoft.github.io/microsoft-ui-reactor/main/reference/modifier
 
 Cross-cutting "extras" bucket for [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) (spec 047 §4.4). Holds the 14 rarely-set fields (attached properties, transitions, theme bindings, animation configs, resource overrides, context values) that used to sit inline on every element. Bucketing them into a lazy sub-record lets the common case (a leaf with none of these) pay one reference slot instead of 14. The fields are exposed on [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) via get/init shim properties that read from / write into this record, so call sites see no API change. Value-equality (default record) so equality helpers and `with`-writers behave exactly as before. Unlike [`ElementModifiers`](/microsoft-ui-reactor/main/reference/modifiers/ElementModifiers) nothing merges Extras, so there is no Merge.
 
-**Construction-cost tradeoff (spec 047 §4.4 / §11.6):** the common no-extras leaf now saves a reference slot (the §4.4 win), but each extra-setting fluent call (`.Grid()`, `.Background(Theme…)`, `.Animate()`, `.Provide()`, …) clones this sub-record *in addition to* the [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) clone — so an element that sets several extras does N small `ElementExtras` allocations during construction where the inline layout did zero. Net win for the common case; watch the §11.6 byte-gate M2/M3 (callback/modifier-heavy leaves) when it is measured on the baseline box, as those are the construction-cost-sensitive scenarios.
+**Construction cost (spec 047 §4.4 / §11.6):** a leaf without extras needs no bucket. Adding only attached properties, for example with `.Grid()`, uses a compact holder. Reading [`Element.Attached`](/microsoft-ui-reactor/main/reference/elements/Element#attached), comparing elements and hashing them do not need the full bucket. Reading [`Element.Extensions`](/microsoft-ui-reactor/main/reference/elements/Element#extensions) materializes it on demand. Adding another extra such as `.Provide()` builds a full bucket on the new element; subsequent extra-setting calls copy that bucket along with the element.
 
 ```csharp
 public record ElementExtras
@@ -55286,7 +55286,7 @@ Spec 010 — the DSL call site that produced the owning element.
 
 Bucketed here rather than declared inline on [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) so that an element nobody stamped pays nothing. An inline `SourceLocation?` widens EVERY element instance by 24 bytes in every build and every configuration — measured at +24.0 B/op on the M12 control-model bench with source mapping switched off — which is a permanent retail tax for a debug-only feature. Living in the §4.4 extras bucket makes the cost proportional to the number of stamped elements instead of the number of elements.
 
-It is NOT free, and the trade is worth stating precisely. As a nullable struct this field is stored inline, so it widens the bucket itself: measured at 80 B/instance on x64 with it and 24 B of that attributable to this field (an 8-byte path reference, a 4-byte line, the nullable flag, padded). Any element carrying a behavioral extra — Attached, ThemeBindings, animations, ResourceOverrides, ContextValues — pays that whether or not source mapping is on, and whether or not the consumer even has the generator. The M12 benchmark cannot see it, because M12 leaves are extras-free and allocate no bucket at all. Accepted because it is bounded and proportional to elements that already allocate this object, versus +24 B on EVERY element (measured) for the inline-on-the-record alternative. ElementExtrasAllocationTests pins both halves.
+It is NOT free, and the trade is worth stating precisely. As a nullable struct this field is stored inline, so it widens the bucket itself: measured at 80 B/instance on x64 with it and 24 B of that attributable to this field (an 8-byte path reference, a 4-byte line, the nullable flag, padded). An element with only attached properties uses a compact slot until the full bucket is requested. A full bucket pays that whether or not source mapping is on, and whether or not the consumer even has the generator. The M12 benchmark cannot see it, because M12 leaves are extras-free and allocate no bucket at all. Accepted because it is bounded and proportional to elements that already allocate this object, versus +24 B on EVERY element (measured) for the inline-on-the-record alternative. ElementExtrasAllocationTests pins both halves.
 
 Read through `Element.CallSite`, which is the public shim; the bucket is an implementation detail.
 
@@ -104292,9 +104292,12 @@ not a position in a wrapper chain.
 
 Flat describes the API, not the memory layout. A cell that sets only
 `Padding` and `Foreground` shares empty storage for routed handlers,
-interactions, logical insets, transforms and border geometry. On x64, an
-empty `ElementModifiers` allocates 248 bytes, `LayoutModifiers` 248 bytes
-and `VisualModifiers` 72 bytes. Writing a grouped property copies its group,
+interactions, tooltips and flyouts, lifecycle callbacks, control options,
+logical insets, transforms and border geometry. On x64, an empty
+`ElementModifiers` allocates 168 bytes, `LayoutModifiers` 176 bytes and
+`VisualModifiers` 72 bytes. Common layout values stay inline, with their
+presence flags stored separately so `0` and `null` remain distinct without
+padding every nullable value. Writing a grouped property copies its group,
 leaving earlier records untouched. `Merge` combines a whole group at once,
 but each write in a record initializer can still allocate a copy. If the
 values are fixed across cells, hoist one `static readonly ElementModifiers`
@@ -105663,10 +105666,11 @@ never goes through the CLI (a benchmark host, a repro) can start with
 One cost is *not* zero, and the benchmark above cannot see it. `CallSite` lives in
 the shared `ElementExtras` bucket, and as a nullable struct it is stored inline, so
 it makes that bucket 24 bytes wider — 80 B/instance on x64, excluding the separate
-animation record shared by elements without animations. Any element carrying
-a behavioral extra (attached properties, theme bindings, animations, resource
-overrides, context values) allocates that bucket anyway and pays the 24 bytes whether
-or not source mapping is on. Elements with no extras, which is the common leaf and
+animation record shared by elements without animations. Theme bindings, animations,
+resource overrides and context values need that full bucket even when source mapping
+is off. An unstamped element with only attached properties (such as `.Grid(1, 2)`)
+uses a 32-byte holder instead. Reading `Attached` stays on that path; requesting
+`Extensions` materializes the full bucket. Elements with no extras, which is the common leaf and
 what M12 measures, allocate no bucket and pay nothing. The alternative — declaring
 `CallSite` inline on the record — measured +24 B on *every* element in every build,
 so this is the cheaper of the two.
