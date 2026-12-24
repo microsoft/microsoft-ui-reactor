@@ -17,9 +17,13 @@
           "tag": "unreleased"
         },
         {
-          "label": "0.1.0-preview.18",
+          "label": "0.1.0-preview.19",
           "path": "https://microsoft.github.io/microsoft-ui-reactor/latest/",
           "tag": "latest"
+        },
+        {
+          "label": "0.1.0-preview.18",
+          "path": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.18/"
         },
         {
           "label": "0.1.0-preview.17",
