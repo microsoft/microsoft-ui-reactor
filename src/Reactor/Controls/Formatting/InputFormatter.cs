@@ -138,12 +138,36 @@ public sealed class FormatterPipeline
 //  Formatter implementations
 // ════════════════════════════════════════════════════════════════
 
+internal static class InputDigits
+{
+    internal static ReadOnlySpan<char> Copy(string input, Span<char> buffer, bool keepDecimalPoint = false)
+    {
+        int written = 0;
+        foreach (char c in input)
+        {
+            if (char.IsDigit(c) || (keepDecimalPoint && c == '.'))
+            {
+                buffer[written++] = c;
+                if (written == buffer.Length) break;
+            }
+        }
+        return buffer[..written];
+    }
+
+    internal static string Extract(string input)
+    {
+        ArgumentNullException.ThrowIfNull(input, "source");
+        Span<char> buffer = input.Length <= 256 ? stackalloc char[input.Length] : new char[input.Length];
+        return new string(Copy(input, buffer));
+    }
+}
+
 internal sealed class PhoneUSFormatter : InputFormatter
 {
     public override FormatResult Format(string input, int cursorPos)
     {
-        var digits = new string(input.Where(char.IsDigit).ToArray());
-        if (digits.Length > 10) digits = digits[..10];
+        ArgumentNullException.ThrowIfNull(input, "source");
+        var digits = InputDigits.Copy(input, stackalloc char[10]);
 
         var formatted = digits.Length switch
         {
@@ -156,15 +180,16 @@ internal sealed class PhoneUSFormatter : InputFormatter
         return new FormatResult(formatted, formatted.Length);
     }
 
-    public override string Parse(string formatted) =>
-        new string(formatted.Where(char.IsDigit).ToArray());
+    public override string Parse(string formatted) => InputDigits.Extract(formatted);
 }
 
 internal sealed class PhoneIntlFormatter(string countryCode) : InputFormatter
 {
     public override FormatResult Format(string input, int cursorPos)
     {
-        var digits = new string(input.Where(char.IsDigit).ToArray());
+        ArgumentNullException.ThrowIfNull(input, "source");
+        Span<char> buffer = input.Length <= 256 ? stackalloc char[input.Length] : new char[input.Length];
+        var digits = InputDigits.Copy(input, buffer);
         if (digits.Length == 0) return new("", 0);
         var formatted = $"{countryCode} {digits}";
         return new(formatted, formatted.Length);
@@ -173,7 +198,7 @@ internal sealed class PhoneIntlFormatter(string countryCode) : InputFormatter
     public override string Parse(string formatted)
     {
         var stripped = formatted.Replace(countryCode, "").Trim();
-        return new string(stripped.Where(char.IsDigit).ToArray());
+        return InputDigits.Extract(stripped);
     }
 }
 
@@ -181,25 +206,19 @@ internal sealed class CurrencyFormatter(string symbol) : InputFormatter
 {
     public override FormatResult Format(string input, int cursorPos)
     {
-        // Extract digits and at most one decimal point
-        var clean = new string(input.Where(c => char.IsDigit(c) || c == '.').ToArray());
+        ArgumentNullException.ThrowIfNull(input, "source");
+        Span<char> buffer = input.Length <= 256 ? stackalloc char[input.Length] : new char[input.Length];
+        var clean = InputDigits.Copy(input, buffer, keepDecimalPoint: true);
+        int dot = clean.IndexOf('.');
+        var intPart = dot < 0 ? clean : clean[..dot];
+        // Keep the first dot (even while typing "1.") and at most two digits before the next.
+        var fraction = dot < 0 ? default : clean.Slice(dot, Math.Min(3, clean.Length - dot));
+        int nextDot = fraction.IsEmpty ? -1 : fraction[1..].IndexOf('.');
+        if (nextDot >= 0) fraction = fraction[..(nextDot + 1)];
 
-        // Handle multiple decimal points
-        var parts = clean.Split('.');
-        var intPart = parts[0];
-        var decPart = parts.Length > 1 ? parts[1] : null;
-
-        // Limit decimal to 2 places
-        if (decPart is not null && decPart.Length > 2)
-            decPart = decPart[..2];
-
-        // Add thousands separator
-        if (long.TryParse(intPart, out var intVal))
-            intPart = intVal.ToString("N0", CultureInfo.InvariantCulture);
-
-        var formatted = decPart is not null
-            ? $"{symbol}{intPart}.{decPart}"
-            : $"{symbol}{intPart}";
+        var formatted = long.TryParse(intPart, out var intVal)
+            ? string.Create(CultureInfo.InvariantCulture, $"{symbol}{intVal:N0}{fraction}")
+            : string.Concat(symbol, intPart, fraction);
 
         return new(formatted, formatted.Length);
     }

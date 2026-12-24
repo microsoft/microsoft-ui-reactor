@@ -1148,6 +1148,28 @@ public class ElementTests
     // a stale resolved brush in fe.Resources[key].
 
     [Fact]
+    public void ShallowEquals_RebuiltThemeContextAndResources_DoNotBoxEnumerators()
+    {
+        var context = new Context<string>("default");
+        Element Build(string value) => TextBlock("same").Foreground(Theme.Accent)
+            .Provide(context, value)
+            .Resources(r => r.Set("Size", 42.0).Set("Color", Theme.Accent));
+        var left = Build("a");
+        var right = Build("a");
+        Assert.False(Element.ShallowEquals(left, Build("b")));
+        for (int i = 0; i < 128; i++) Element.ShallowEquals(left, right);
+
+        const int iterations = 1024;
+        int equal = 0;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < iterations; i++)
+            if (Element.ShallowEquals(left, right)) equal++;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(iterations, equal);
+        Assert.InRange(allocated, 0, iterations);
+    }
+
+    [Fact]
     public void ShallowEquals_ResourceOverrides_TransitionAway_NotEqual()
     {
         // old carries a ThemeRef override; new drops it while otherwise identical.

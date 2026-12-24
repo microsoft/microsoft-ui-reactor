@@ -55,6 +55,8 @@ public static class BrushHelper
     /// </remarks>
     internal static bool TryParseColor(string color, out global::Windows.UI.Color parsed)
     {
+        if (color.StartsWith('#'))
+            return TryParseHex(color, out parsed);
         switch (color.ToLowerInvariant())
         {
             case "red": parsed = global::Windows.UI.Color.FromArgb(255, 255, 0, 0); return true;
@@ -66,8 +68,6 @@ public static class BrushHelper
             case "lightgray" or "lightgrey": parsed = global::Windows.UI.Color.FromArgb(255, 211, 211, 211); return true;
             case "transparent": parsed = global::Windows.UI.Color.FromArgb(0, 0, 0, 0); return true;
         }
-        if (color.StartsWith('#'))
-            return TryParseHex(color, out parsed);
         parsed = FallbackGray;
         return false;
     }
@@ -76,7 +76,7 @@ public static class BrushHelper
         // Fallback to gray for malformed hex, consistent with named color fallback
         TryParseHex(hex, out var parsed) ? parsed : FallbackGray;
 
-    private static bool TryParseHex(string hex, out global::Windows.UI.Color parsed)
+    private static bool TryParseHex(ReadOnlySpan<char> hex, out global::Windows.UI.Color parsed)
     {
         hex = hex.TrimStart('#');
         if (hex.Length == 6

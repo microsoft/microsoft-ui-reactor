@@ -98,6 +98,16 @@ public class MaskEngineTests
     // ════════════════════════════════════════════════════════════════
 
     [Fact]
+    public void LongMask_RoundTripsPartialInputWithCustomPlaceholder()
+    {
+        var engine = new MaskEngine(new string('0', 300) + "-00");
+        var raw = new string('7', 301);
+        var formatted = engine.Apply(raw, '#');
+        Assert.Equal(new string('7', 300) + "-7#", formatted);
+        Assert.Equal(raw, engine.GetRawValue(formatted, '#'));
+    }
+
+    [Fact]
     public void GetRawValue_Strips_Literals()
     {
         var engine = new MaskEngine("(000) 000-0000");

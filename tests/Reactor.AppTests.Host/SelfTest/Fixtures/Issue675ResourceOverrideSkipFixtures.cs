@@ -321,6 +321,14 @@ internal static class Issue675ResourceOverrideSkipFixtures
             H.Check("Issue675_Removal_KeyARemains", fe.Resources.ContainsKey("KeyA"));
             H.Check("Issue675_Removal_StaleKeyBRemoved", !fe.Resources.ContainsKey("KeyB"));
 
+            var recased = second with
+            {
+                Literals = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) { ["keya"] = brushB }
+            };
+            Reconciler.ApplyResourceOverrides(fe, second, recased);
+            H.Check("Issue675_Removal_MatchesWinUIKeyCasing",
+                !fe.Resources.ContainsKey("KeyA") && ReferenceEquals(fe.Resources["keya"], brushB));
+
             return Task.CompletedTask;
         }
     }

@@ -142,9 +142,9 @@ public sealed partial class Reconciler
         // Issue #1784: whether this element is a layer of a shared target (its parent on the control
         // published its layer state). What the layers above declare is read only for a layer, after the skip.
         bool sharedLayer = modifierParent is not null && ReferenceEquals(_sharedLayerHost, modifierParent);
+        // ShallowEquals already compares these modifier buckets, including WinUI brush values.
         bool shallowEqual = Element.ShallowEquals(oldEl, newEl);
         if (shallowEqual
-            && Element.ModifiersEqual(oldModifiers, modifiers)
             && oldEl.HasCallbacks == newEl.HasCallbacks
             && !ForceRenderThroughWrapper(newEl)
             && !IsOnDirtyAncestorPath(control)

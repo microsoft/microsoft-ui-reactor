@@ -25,7 +25,7 @@ namespace Microsoft.UI.Reactor.Core;
 internal static partial class ThemeBindingApplier
 {
     // ── Style cache: avoids redundant XamlReader.Load() for identical theme binding sets ──
-    private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<string, Style> _styleCache = new();
+    private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<string, Style> _styleCache = new(StringComparer.Ordinal);
 
     // Issue #522 — per-control marker holding the themed Style instance
     // Reactor most recently applied via ApplyThemeBindings. Used by
@@ -58,7 +58,7 @@ internal static partial class ThemeBindingApplier
     // Style created on every render gets a new id each time, so on reaching the cap the cache
     // starts over rather than staying full of entries no render asks for again.
     private const int BasedStyleCacheCap = 256;
-    private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<string, Style> _basedStyleCache = new();
+    private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<string, Style> _basedStyleCache = new(StringComparer.Ordinal);
 
     // Ids of app base Styles a themed Style could not be built on (a TargetType that is not a
     // base of the control's WinUI type, such as a Style for an app subclass). Remembered so later
@@ -74,13 +74,44 @@ internal static partial class ThemeBindingApplier
     /// </summary>
     internal static string BuildCacheKey(string targetType, IReadOnlyDictionary<string, ThemeRef> bindings)
     {
+        var key = FormatCacheKey(targetType, bindings, null, stackalloc char[256], out var owned);
+        return owned ?? key.ToString();
+    }
+
+    // Probe with a span on the common path. Only a cache miss needs an owned string.
+    internal static ReadOnlySpan<char> FormatCacheKey(string targetType, IReadOnlyDictionary<string, ThemeRef> bindings,
+        int? baseId, Span<char> buffer, out string? owned)
+    {
         // Format: "TargetType|Prop1=Key1|Prop2=Key2" with properties sorted by Ordinal. A resource
         // key may itself contain '|' or '=' (they are quoted in the setter), so those and the
         // escape character are backslash-escaped: otherwise { Background = "A|Foreground=B" }
         // and { Background = "A", Foreground = "B" } would share a key and a cached Style.
+        // The DSL's single-binding case needs neither sorting nor a builder.
+        if (bindings.Count == 1 && bindings.GetType() == typeof(Dictionary<string, ThemeRef>))
+        {
+            foreach (var (property, theme) in (Dictionary<string, ThemeRef>)bindings)
+            {
+                if (!NeedsEscaping(property) && !NeedsEscaping(theme.ResourceKey))
+                {
+                    owned = null;
+                    if (baseId is int id)
+                    {
+                        if (buffer.TryWrite(global::System.Globalization.CultureInfo.InvariantCulture,
+                            $"{id}#{targetType}|{property}={theme.ResourceKey}", out int written))
+                            return buffer[..written];
+                    }
+                    else if (buffer.TryWrite($"{targetType}|{property}={theme.ResourceKey}", out int written))
+                        return buffer[..written];
+                }
+            }
+        }
+
         var sortedKeys = bindings.Keys.ToArray();
         Array.Sort(sortedKeys, StringComparer.Ordinal);
-        var sb = new global::System.Text.StringBuilder(targetType);
+        var sb = new global::System.Text.StringBuilder();
+        if (baseId is int prefix)
+            sb.Append(global::System.Globalization.CultureInfo.InvariantCulture, $"{prefix}#");
+        sb.Append(targetType);
         foreach (var key in sortedKeys)
         {
             sb.Append('|');
@@ -88,13 +119,16 @@ internal static partial class ThemeBindingApplier
             sb.Append('=');
             AppendCacheKeyPart(sb, bindings[key].ResourceKey);
         }
-        return sb.ToString();
+        owned = sb.ToString();
+        return owned;
     }
+
+    private static bool NeedsEscaping(string? part) => part.AsSpan().IndexOfAny('\\', '|', '=') >= 0;
 
     private static void AppendCacheKeyPart(global::System.Text.StringBuilder sb, string? part)
     {
         if (part is null) return;
-        if (part.AsSpan().IndexOfAny('\\', '|', '=') < 0)
+        if (!NeedsEscaping(part))
         {
             sb.Append(part);
             return;
@@ -149,27 +183,25 @@ internal static partial class ThemeBindingApplier
         var targetType = baseStyle is null ? GetStyleTargetType(fe) : GetExactStyleTargetType(fe);
         if (targetType is null) return;
 
-        var cacheKey = BuildCacheKey(targetType, bindings);
-        string? basedCacheKey = baseId is { } id
-            ? id.ToString(global::System.Globalization.CultureInfo.InvariantCulture) + "#" + cacheKey
-            : null;
-
-        // Cache hit: reuse the previously compiled Style
-        if (baseStyle is null && _styleCache.TryGetValue(cacheKey, out var cachedStyle))
+        string? cacheKey = null;
+        if (baseStyle is null || baseId.HasValue)
         {
-            ApplyStyleToElement(fe, cachedStyle, null);
-            return;
-        }
-        if (basedCacheKey is not null && _basedStyleCache.TryGetValue(basedCacheKey, out var cachedBasedStyle))
-        {
-            if (!TryApplyBasedStyle(fe, cachedBasedStyle, baseStyle!))
-                RetryWithoutAuthorBase(fe, bindings, authorBase, authorBaseId);
-            return;
+            var cache = baseStyle is null ? _styleCache : _basedStyleCache;
+            var key = FormatCacheKey(targetType, bindings, baseId, stackalloc char[256], out cacheKey);
+            if (cache.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(key, out var cachedStyle))
+            {
+                if (baseStyle is null)
+                    ApplyStyleToElement(fe, cachedStyle, null);
+                else if (!TryApplyBasedStyle(fe, cachedStyle, baseStyle))
+                    RetryWithoutAuthorBase(fe, bindings, authorBase, authorBaseId);
+                return;
+            }
+            cacheKey ??= key.ToString();
         }
 
         // Cache miss: build XAML, parse, and cache
         var setters = new global::System.Text.StringBuilder();
-        foreach (var (property, themeRef) in bindings)
+        foreach (var (property, themeRef) in bindings.UnboxedEntries())
         {
             var dp = GetDependencyPropertyName(fe, property);
             if (dp is null) continue;
@@ -215,7 +247,7 @@ internal static partial class ThemeBindingApplier
 
         if (baseStyle is null)
         {
-            _styleCache.TryAdd(cacheKey, style);
+            _styleCache.TryAdd(cacheKey!, style);
             try
             {
                 ApplyStyleToElement(fe, style, null);
@@ -240,11 +272,11 @@ internal static partial class ThemeBindingApplier
         // render gets a new id each time, so on reaching the cap the cache starts over instead of
         // staying full of entries nothing asks for again. Without an id the Style is built per
         // apply, which is still correct.
-        if (basedCacheKey is not null)
+        if (cacheKey is not null)
         {
             if (_basedStyleCache.Count >= BasedStyleCacheCap)
                 _basedStyleCache.Clear();
-            _basedStyleCache.TryAdd(basedCacheKey, style);
+            _basedStyleCache.TryAdd(cacheKey, style);
         }
     }
 
@@ -604,12 +636,12 @@ internal static partial class ThemeBindingApplier
         // Removal only strips managed keys absent from newOverrides; the apply loop
         // below re-adds the current keys, so this never fights the apply path. At a
         // truly-fresh mount `managed` is empty and this is a no-op.
-        if (managed.Count > 0)
+        if (managed.Count > 0 && !AllManagedKeysRetained(managed, newOverrides))
         {
-            var newKeys = newOverrides?.AllKeys.ToHashSet() ?? new HashSet<string>();
+            var newKeys = newOverrides?.AllKeys.ToHashSet();
             foreach (var key in managed.ToArray())
             {
-                if (!newKeys.Contains(key))
+                if (newKeys is null || !newKeys.Contains(key))
                 {
                     fe.Resources?.Remove(key);
                     managed.Remove(key);
@@ -622,7 +654,7 @@ internal static partial class ThemeBindingApplier
         fe.Resources ??= new ResourceDictionary();
 
         // Apply literal resources
-        foreach (var (key, value) in newOverrides.Literals)
+        foreach (var (key, value) in newOverrides.Literals.UnboxedEntries())
         {
             fe.Resources[key] = value;
             managed.Add(key);
@@ -634,7 +666,7 @@ internal static partial class ThemeBindingApplier
         // walk cannot see an ancestor RequestedTheme and would otherwise fall back to
         // the app theme (the mount-theme bug). When no ambient theme is supplied
         // (Default — for example, direct public-API callers), keep the fe-based resolution.
-        foreach (var (key, themeRef) in newOverrides.ThemeRefs)
+        foreach (var (key, themeRef) in newOverrides.ThemeRefs.UnboxedEntries())
         {
             var resolved = effectiveTheme != ElementTheme.Default
                 ? ThemeRef.Resolve(themeRef.ResourceKey, effectiveTheme == ElementTheme.Dark)
@@ -652,5 +684,20 @@ internal static partial class ThemeBindingApplier
                 fe.Resources.Remove(key);
             }
         }
+    }
+
+    // ResourceBuilder uses ordinal keys. A caller's custom dictionary may consider "a" and
+    // "A" identical even though WinUI does not, so keep the ordinal snapshot for that case.
+    private static bool AllManagedKeysRetained(HashSet<string> managed, Elements.ResourceOverrides? overrides)
+    {
+        if (overrides is null || !IsOrdinal(overrides.Literals) || !IsOrdinal(overrides.ThemeRefs)) return false;
+        foreach (var key in managed)
+            if (!overrides.Literals.ContainsKey(key) && !overrides.ThemeRefs.ContainsKey(key))
+                return false;
+        return true;
+
+        static bool IsOrdinal<T>(IReadOnlyDictionary<string, T> values) =>
+            values.GetType() == typeof(Dictionary<string, T>) &&
+            ((Dictionary<string, T>)values).Comparer == EqualityComparer<string>.Default;
     }
 }

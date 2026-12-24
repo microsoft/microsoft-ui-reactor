@@ -487,11 +487,10 @@ internal sealed partial class Md4cParser
         return hash;
     }
 
-    private static uint Fnv1aCodepoints(uint hash, uint[] codepoints, int count)
+    private static uint Fnv1aCodepoints(uint hash, ReadOnlySpan<uint> codepoints)
     {
-        for (int i = 0; i < count; i++)
+        foreach (uint cp in codepoints)
         {
-            uint cp = codepoints[i];
             hash ^= (byte)(cp);
             hash *= FNV1A_PRIME;
             hash ^= (byte)(cp >> 8);
@@ -506,9 +505,10 @@ internal sealed partial class Md4cParser
 
     // ── Reference definition dictionary ─────────────────────────────────
 
-    private static uint LinkLabelHash(string label, int labelSize)
+    private static uint LinkLabelHash(ReadOnlySpan<char> label)
     {
         uint hash = FNV1A_BASE;
+        int labelSize = label.Length;
         int off;
         bool isWhitespace;
 
@@ -520,15 +520,14 @@ internal sealed partial class Md4cParser
 
             if (isWhitespace)
             {
-                uint spCp = ' ';
-                hash = Fnv1aCodepoints(hash, new[] { spCp }, 1);
+                hash = Fnv1aCodepoints(hash, [' ']);
                 off = SkipUnicodeWhitespaceStatic(label, off, labelSize);
             }
             else
             {
-                var foldInfo = new UnicodeFoldInfo { Codepoints = new uint[3] };
+                var foldInfo = new UnicodeFoldInfo();
                 Md4cUnicode.GetUnicodeFoldInfo(codepoint, ref foldInfo);
-                hash = Fnv1aCodepoints(hash, foldInfo.Codepoints, foldInfo.Count);
+                hash = Fnv1aCodepoints(hash, foldInfo.Codepoints[..foldInfo.Count]);
                 off += charSize;
             }
         }
@@ -536,7 +535,7 @@ internal sealed partial class Md4cParser
         return hash;
     }
 
-    private static int SkipUnicodeWhitespaceStatic(string label, int off, int labelSize)
+    private static int SkipUnicodeWhitespaceStatic(ReadOnlySpan<char> label, int off, int labelSize)
     {
         while (off < labelSize)
         {
@@ -548,7 +547,7 @@ internal sealed partial class Md4cParser
         return off;
     }
 
-    private static int LinkLabelCmpLoadFoldInfo(string label, int off, int labelSize,
+    private static int LinkLabelCmpLoadFoldInfo(ReadOnlySpan<char> label, int off, int labelSize,
                                                  ref UnicodeFoldInfo foldInfo)
     {
         if (off >= labelSize)
@@ -572,11 +571,12 @@ internal sealed partial class Md4cParser
         return off;
     }
 
-    private static int LinkLabelCmp(string aLabel, int aSize, string bLabel, int bSize)
+    private static int LinkLabelCmp(ReadOnlySpan<char> aLabel, ReadOnlySpan<char> bLabel)
     {
+        int aSize = aLabel.Length, bSize = bLabel.Length;
         int aOff, bOff;
-        var aFi = new UnicodeFoldInfo { Codepoints = new uint[3], Count = 0 };
-        var bFi = new UnicodeFoldInfo { Codepoints = new uint[3], Count = 0 };
+        var aFi = new UnicodeFoldInfo();
+        var bFi = new UnicodeFoldInfo();
         int aFiOff = 0;
         int bFiOff = 0;
 
@@ -618,7 +618,7 @@ internal sealed partial class Md4cParser
         for (int i = 0; i < refDefs.Count; i++)
         {
             var def = refDefs[i];
-            def.Hash = LinkLabelHash(def.Label, def.Label.Length);
+            def.Hash = LinkLabelHash(def.Label);
             refDefs[i] = def;
 
             if (!refDefHashtable.TryGetValue(def.Hash, out var bucket))
@@ -631,8 +631,7 @@ internal sealed partial class Md4cParser
             bool isDuplicate = false;
             for (int j = 0; j < bucket.Count; j++)
             {
-                if (LinkLabelCmp(def.Label, def.Label.Length,
-                                 bucket[j].Label, bucket[j].Label.Length) == 0)
+                if (LinkLabelCmp(def.Label, bucket[j].Label) == 0)
                 {
                     isDuplicate = true;
                     break;
@@ -648,23 +647,19 @@ internal sealed partial class Md4cParser
         {
             if (kv.Value.Count > 1)
             {
-                kv.Value.Sort((a, b) =>
-                {
-                    int cmp = LinkLabelCmp(a.Label, a.Label.Length, b.Label, b.Label.Length);
-                    return cmp;
-                });
+                kv.Value.Sort(static (a, b) => LinkLabelCmp(a.Label, b.Label));
             }
         }
 
         return 0;
     }
 
-    private RefDef? LookupRefDef(string label, int labelSize)
+    private RefDef? LookupRefDef(ReadOnlySpan<char> label)
     {
         if (refDefHashtable == null || refDefHashtable.Count == 0)
             return null;
 
-        uint hash = LinkLabelHash(label, labelSize);
+        uint hash = LinkLabelHash(label);
         if (!refDefHashtable.TryGetValue(hash, out var bucket))
             return null;
 
@@ -673,7 +668,7 @@ internal sealed partial class Md4cParser
         while (lo <= hi)
         {
             int mid = (lo + hi) / 2;
-            int cmp = LinkLabelCmp(bucket[mid].Label, bucket[mid].Label.Length, label, labelSize);
+            int cmp = LinkLabelCmp(bucket[mid].Label, label);
             if (cmp < 0)
                 lo = mid + 1;
             else if (cmp > 0)
@@ -685,7 +680,7 @@ internal sealed partial class Md4cParser
         // Linear fallback.
         for (int i = 0; i < bucket.Count; i++)
         {
-            if (LinkLabelCmp(bucket[i].Label, bucket[i].Label.Length, label, labelSize) == 0)
+            if (LinkLabelCmp(bucket[i].Label, label) == 0)
                 return bucket[i];
         }
 
@@ -1063,22 +1058,10 @@ internal sealed partial class Md4cParser
         int begLineIndex = LookupLineIndex(labelBeg, lines, nLines, lineOffset);
         bool isMultiline = begLineIndex >= 0 && (labelEnd > lines[lineOffset + begLineIndex].End);
 
-        string label;
-        int labelSize;
-
-        if (isMultiline)
-        {
-            label = MergeLinesAlloc(labelBeg, labelEnd, lines,
-                        nLines - begLineIndex, lineOffset + begLineIndex, ' ');
-            labelSize = label.Length;
-        }
-        else
-        {
-            label = text.Substring(labelBeg, labelEnd - labelBeg);
-            labelSize = label.Length;
-        }
-
-        var def = LookupRefDef(label, labelSize);
+        ReadOnlySpan<char> label = isMultiline
+            ? MergeLinesAlloc(labelBeg, labelEnd, lines, nLines - begLineIndex, lineOffset + begLineIndex, ' ')
+            : text.AsSpan(labelBeg, labelEnd - labelBeg);
+        var def = LookupRefDef(label);
         if (def != null)
         {
             attr.DestBeg = def.Value.DestBeg;
@@ -1207,7 +1190,7 @@ internal sealed partial class Md4cParser
 
     private bool IsCodeSpan(Line[] lines, int nLines, int lineOffset,
                             int beg, ref Mark opener, ref Mark closer,
-                            int[] lastPotentialClosers, ref int reachedParagraphEnd)
+                            Span<int> lastPotentialClosers, ref int reachedParagraphEnd)
     {
         int openerBeg = beg;
         int openerEnd;
@@ -1432,7 +1415,8 @@ internal sealed partial class Md4cParser
     private int CollectMarks(Line[] lines, int nLines, int lineOffset, bool tableMode)
     {
         int ret = 0;
-        int[] codespanLastPotentialClosers = new int[CODESPAN_MARK_MAXLEN];
+        Span<int> codespanLastPotentialClosers = stackalloc int[CODESPAN_MARK_MAXLEN];
+        codespanLastPotentialClosers.Clear();
         int codespanScannedTillParagraphEnd = 0;
 
         for (int lineIndex = 0; lineIndex < nLines; lineIndex++)
@@ -2169,7 +2153,7 @@ internal sealed partial class Md4cParser
         {
             int openerIndex = -1;
             int nOpenerStacks = 0;
-            int[] openerStackIndices = new int[6];
+            Span<int> openerStackIndices = stackalloc int[6];
             byte markFlags = mark.Flags;
 
             // Rule of 3.
