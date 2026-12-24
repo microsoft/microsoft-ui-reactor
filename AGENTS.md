@@ -347,8 +347,8 @@ point of return: stop and ship.
   `src/Reactor.Analyzers/Modifiers/ModifierSchema.cs` drives everything generated, and a set of
   hand-written frozen oracles checks it, so a schema mistake can't certify itself.
   1. Add the `ElementModifiers` bucket property, its root shim, and the fluent extension.
-     If `ModifierEmitter.ColdGroup` groups the slot (root `Behavior` family or `ReferenceEdge`
-     shape, `Layout` logical insets, `Visual` composition except `Opacity`, or `Visual` border),
+     If `ModifierEmitter.ColdGroup` groups the slot or `EmitInlineValues` packs its presence flag
+     (non-boolean inline `Layout` values),
      declare the bucket property as `public partial T? Name { get; init; }` in `Element.cs`.
      The generator supplies its storage, getter and `init` accessor.
   2. Declare the slot in `ModifierSchema.Slots` at its apply position: bucket, receivers, skip and

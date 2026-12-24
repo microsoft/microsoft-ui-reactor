@@ -1035,20 +1035,41 @@ internal static class ModifierEmitter
             slot.Name.Contains("Key", StringComparison.Ordinal) ? "KeyHandlers" : "Handlers",
         { Bucket: ModifierBucket.Root, Family: ModifierFamily.Behavior } => "Interactions",
         { Bucket: ModifierBucket.Root, Shape: ApplyShape.ReferenceEdge } => "Interactions",
+        { Bucket: ModifierBucket.Root, Family: ModifierFamily.ToolTip or ModifierFamily.Flyout } => "Overlays",
+        { Bucket: ModifierBucket.Root, Family: ModifierFamily.Lifecycle } => "Lifecycle",
+        { Bucket: ModifierBucket.Root, Name: "HeadingLevel" or "IsDragRegion" or "ElementSoundMode"
+            or "XYFocusKeyboardNavigation" } => "ControlOptions",
         { Bucket: ModifierBucket.Layout, Shape: ApplyShape.Composite } when !IsFamilyBase(slot) => "Insets",
         { Bucket: ModifierBucket.Visual, Family: ModifierFamily.Composition, Name: not "Opacity" } => "Transforms",
         { Bucket: ModifierBucket.Visual, Family: ModifierFamily.Border } => "Borders",
         _ => null,
     };
 
-    private static string ColdField(string name) => "_" + char.ToLowerInvariant(name[0]) + name[1..];
+    private static string StorageField(string name) => "_" + char.ToLowerInvariant(name[0]) + name[1..];
+
+    // Separate the presence flags from the values so the CLR can pack them together
+    // instead of padding every Nullable<double> to 16 bytes. Do not reserve a sentinel:
+    // even zero, NaN and the default enum values are distinct from an absent modifier.
+    private static void EmitInlineValues(StringBuilder sb, List<ModifierSlot> slots)
+    {
+        foreach (var slot in slots.Where(s => s.Bucket == ModifierBucket.Layout && ColdGroup(s) is null && s.ClrType != "bool"))
+        {
+            var field = StorageField(slot.Name);
+            var type = Global(slot.ClrType);
+            sb.Append($"    private readonly {type} {field};\n");
+            sb.Append($"    private readonly bool _has{slot.Name};\n");
+            sb.Append($"    public partial {type}? {slot.Name}\n    {{\n");
+            sb.Append($"        get => _has{slot.Name} ? {field} : null;\n");
+            sb.Append($"        init {{ {field} = value.GetValueOrDefault(); _has{slot.Name} = value.HasValue; }}\n    }}\n");
+        }
+    }
 
     private static void EmitColdStorage(StringBuilder sb, List<ModifierSlot> slots)
     {
         foreach (var group in slots.Where(s => ColdGroup(s) is not null).GroupBy(s => ColdGroup(s)!))
         {
             var name = group.Key;
-            var field = ColdField(name);
+            var field = StorageField(name);
             // Using a shared empty record rather than null means clearing the
             // last field restores ordinary record equality and hashing even
             // when a clone now holds a distinct, all-null storage record.
@@ -1064,7 +1085,8 @@ internal static class ModifierEmitter
             sb.Append("            };\n    }\n\n");
             foreach (var slot in group)
             {
-                sb.Append($"    public partial {Global(slot.ClrType)}? {slot.Name}\n    {{\n");
+                var access = slot.Name == "OnUpdateAction" ? "internal" : "public";
+                sb.Append($"    {access} partial {Global(slot.ClrType)}? {slot.Name}\n    {{\n");
                 sb.Append($"        get => {field}.{slot.Name};\n");
                 // Layering writes back null for every unset slot; don't turn
                 // one masked property into a copy per absent sibling.
@@ -1078,7 +1100,7 @@ internal static class ModifierEmitter
     {
         foreach (var slot in slots.Where(s => ColdGroup(s) is null))
             sb.Append(indent).Append(MergeLine(slot)).Append('\n');
-        foreach (var field in slots.Select(ColdGroup).OfType<string>().Distinct().Select(ColdField))
+        foreach (var field in slots.Select(ColdGroup).OfType<string>().Distinct().Select(StorageField))
             sb.Append($"{indent}{field} = {field}.Merge(other.{field}),\n");
     }
 
@@ -1086,6 +1108,7 @@ internal static class ModifierEmitter
     {
         sb.Append("\npublic partial record ").Append(record).Append("\n{\n");
         EmitColdStorage(sb, slots);
+        EmitInlineValues(sb, slots);
         sb.Append("    public partial ").Append(record).Append(" Merge(").Append(record).Append(" other) => this with\n    {\n");
         EmitMergeFields(sb, slots, "        ");
         sb.Append("    };\n}\n");

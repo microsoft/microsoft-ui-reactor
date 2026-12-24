@@ -52,6 +52,29 @@ public class ElementExtrasBucketTests
     }
 
     [Fact]
+    public void AttachedOnly_Expansion_Preserves_Identity_Equality_And_Other_Extras()
+    {
+        var dict = new Dictionary<Type, object> { [typeof(GridAttached)] = new GridAttached(2, 3) };
+        var compact = Base with { Attached = dict };
+        var clone = compact with { Content = "next" };
+        var site = new SourceLocation("Grid.cs", 7, 1);
+        var stamped = compact with { CallSite = site };
+        var themed = compact with { ThemeBindings = new Dictionary<string, ThemeRef> { ["Foreground"] = Theme.Accent } };
+        Assert.Same(dict, stamped.Attached);
+        Assert.Equal(site, stamped.CallSite);
+        Assert.Null(compact.CallSite);
+        Assert.Same(dict, themed.Attached);
+        Assert.NotEqual(compact, themed);
+        Assert.Null(compact.ThemeBindings);
+        Assert.Equal(compact, stamped);
+        Assert.Equal(compact.GetHashCode(), stamped.GetHashCode());
+        Assert.Same(compact.Extensions, clone.Extensions);
+        Assert.Same(dict, clone.Extensions!.Attached);
+        Assert.Equal(compact, themed with { ThemeBindings = null });
+        Assert.Null((compact with { Attached = null }).Extensions);
+    }
+
+    [Fact]
     public void Clearing_One_Of_Several_Fields_Keeps_The_Non_Empty_Bucket()
     {
         var dict = new Dictionary<Type, object> { [typeof(int)] = 1 };
