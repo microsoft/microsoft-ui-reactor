@@ -23,18 +23,34 @@
    devenv /RootSuffix Exp
    ```
 
+   A new hive first asks you to sign in. You can skip that.
+
+4. If **View > Other Windows > Reactor Preview** is missing, close the Experimental instance,
+   merge the menus, then start it again:
+
+   ```powershell
+   devenv /RootSuffix Exp /updateconfiguration
+   ```
+
+5. Item 6 needs a ComboBox, which Minesweeper doesn't have. Add one to a component temporarily,
+   or use another sample for that item.
+
 ## Checklist
 
+The times below are for a project that has already been built. The first start builds the project,
+and for an in-repo sample Reactor itself, so allow about two minutes (83 s at preview.19). The first
+hot reload and the first respawn in a session are slower too. Record the times you see.
+
 - [ ] 1. Launch Exp hive. Tool window opens. Placeholder visible.
-- [ ] 2. Open a Reactor sample project (`samples/apps/minesweeper`). Tool window auto-discovers it.
-- [ ] 3. Status reaches "Live" within 15s. Mouse click registers.
+- [ ] 2. Open a Reactor sample project (`samples/apps/minesweeper`) and one of its component files. Opening the tool window then starts the preview. If it was already open, choose **Preview Active File**.
+- [ ] 3. Status reaches "Live": within about two minutes the first time, then within 15s after **Stop Preview** and **Preview Active File**. Mouse click registers.
 - [ ] 4. Type into a TextBox. Backspace/arrow keys work.
 - [ ] 5. Tab traversal between focusable controls works.
 - [ ] 6. ComboBox opens a popup; the popup may extend outside the placeholder rect.
-- [ ] 7. Switch component via the dropdown. Auto-track active file follows.
-- [ ] 8. Edit a Render body, save → embedded UI refreshes in place (L1 hot reload).
-- [ ] 9. Edit a record/type shape, save → child respawns within ~10s, placeholder HWND survives (L2 respawn).
-- [ ] 10. Click ↻ → status returns to "Live" within ~10s.
+- [ ] 7. The dropdown shows the running component. Opening another component's file switches to it. Then pick a component in the dropdown: the preview switches, and stays on it when you open other files and after ↻.
+- [ ] 8. Edit a Render body, save → embedded UI refreshes in place (L1 hot reload). The first one can take over 15s.
+- [ ] 9. Change a type's shape (for example, add an interface to a component), save → child respawns within ~15s (the first one can take about 40s), placeholder HWND survives (L2 respawn).
+- [ ] 10. Click ↻ → status returns to "Live" within ~15s.
 - [ ] 11. Float the tool window. Drag across monitors at different DPIs. No blur, no input drop.
 - [ ] 12. Force-close VS (Task Manager). Within 1s, dotnet watch + child are gone (verify in Task Manager).
 - [ ] 13. UIA: open inspect.exe, walk to the tool window → the WinUI tree is visible. Narrator can hop between focusable elements.

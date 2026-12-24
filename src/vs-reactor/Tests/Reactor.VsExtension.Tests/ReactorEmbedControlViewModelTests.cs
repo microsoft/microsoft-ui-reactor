@@ -1,9 +1,13 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Media;
 using Microsoft.UI.Reactor.VsExtension.UI;
 using Microsoft.VisualStudio.Threading;
@@ -314,6 +318,54 @@ namespace Reactor.VsExtension.Tests
             });
         }
 
+        [Fact]
+        public void VM_SetComponents_KeepsBoundDropdownSelectionAndDoesNotPin()
+        {
+            // Clearing the list makes a bound ComboBox write null back through SelectedItem.
+            RunWithBoundDropdown((vm, dropdown) =>
+            {
+                vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Todo");
+                Assert.Equal("Todo", dropdown.SelectedItem);
+
+                vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Todo");
+
+                Assert.Equal("Todo", dropdown.SelectedItem);
+                Assert.Equal("Todo", vm.SelectedComponent);
+                Assert.False(vm.IsManuallyPinned);
+            });
+        }
+
+        [Fact]
+        public void VM_BoundDropdown_RaisesComponentPicked_OnlyForUserPicks()
+        {
+            RunWithBoundDropdown((vm, dropdown) =>
+            {
+                var picked = new List<string>();
+                vm.ComponentPicked += (_, component) => picked.Add(component);
+
+                vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Counter");
+                vm.OnActiveDocumentChanged("Todo.cs", new[] { "Todo" });
+                vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Todo");
+                Assert.Empty(picked);
+
+                dropdown.SelectedItem = "Counter";
+
+                Assert.Equal(new[] { "Counter" }, picked);
+                Assert.True(vm.IsManuallyPinned);
+            });
+        }
+
+        // Binds a ComboBox the way ReactorEmbedControl.xaml does.
+        private static void RunWithBoundDropdown(Action<ReactorEmbedControlViewModel, ComboBox> body)
+        {
+            RunWithDispatcher(vm => EnsureSharedDispatcher().Invoke(() =>
+            {
+                var dropdown = new ComboBox { DataContext = vm };
+                dropdown.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.Components)));
+                dropdown.SetBinding(Selector.SelectedItemProperty, new Binding(nameof(vm.SelectedComponent)));
+                body(vm, dropdown);
+            }));
+        }
         // Spins up a shared STA-thread WPF Application + Dispatcher and pumps
         // the test body onto it. WPF allows only one Application per AppDomain
         // and xunit runs all tests in the same AppDomain, so we keep one

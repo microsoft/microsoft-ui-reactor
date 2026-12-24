@@ -25,6 +25,7 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
             Placeholder.PlaceholderResized += OnPlaceholderResized;
             ViewModel.PlaceholderRectChanged += OnViewModelPlaceholderRectChanged;
             ViewModel.ForceReloadRequested += OnForceReloadRequested;
+            ViewModel.ComponentPicked += OnComponentPicked;
             TrySubscribeEditorTracker();
             TrySubscribeSolutionState();
         }
@@ -57,6 +58,8 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
                 _session = null;
             }
 
+            // An explicit start follows the active file again, even after an earlier dropdown pick.
+            ViewModel.ClearPin();
             var session = new EmbedSession(
                 csprojPath,
                 PlaceholderHwnd,
@@ -230,6 +233,18 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
         private void OnForceReloadRequested(object? sender, EventArgs e)
         {
             ForceReload();
+        }
+
+        private void OnComponentPicked(object? sender, string component)
+        {
+            var package = ReactorPackage.Instance;
+            var session = _session;
+            if (session == null || package == null)
+            {
+                return;
+            }
+
+            SafeAsync.Run(package.Jtf, () => session.PreviewPickedComponentAsync(component, CancellationToken.None), "ComponentPicked");
         }
 
         private void OnSolutionClosing(object? sender, EventArgs e)

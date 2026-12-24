@@ -278,6 +278,43 @@ namespace Reactor.VsExtension.Tests
         }
 
         [Fact]
+        public async Task EmbedSession_PickedComponent_SwitchesPreviewAndSurvivesAppRestart()
+        {
+            var first = new FakeEmbedClient();
+            var restarted = new FakeEmbedClient();
+            using var harness = new SessionHarness(clients: new[] { first, restarted });
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            Assert.Null(first.PreviewedComponent);
+
+            await harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            Assert.Equal("Todo", first.PreviewedComponent);
+
+            // dotnet watch restarts the app, which comes back up on "Counter".
+            harness.Launchers[0].EmitNewSession(2, 5001, "token2");
+            await EventuallyAsync(() => restarted.PreviewedComponent != null);
+
+            Assert.Equal("Todo", restarted.PreviewedComponent);
+            Assert.Equal("Todo", harness.ViewModel.SelectedComponent);
+        }
+
+        [Fact]
+        public async Task EmbedSession_ComponentPickedDuringStartup_IsPreviewedOnceConnected()
+        {
+            var client = new FakeEmbedClient();
+            using var harness = new SessionHarness(client: client, autoEmitLaunchers: new[] { false }, firstSessionTimeout: TimeSpan.FromSeconds(30));
+            var start = harness.Session.StartAsync("Counter", CancellationToken.None);
+            await EventuallyAsync(() => harness.Launchers.Count == 1);
+
+            await harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            Assert.Null(client.PreviewedComponent);
+            harness.Launchers[0].EmitNewSession();
+            await start;
+            await EventuallyAsync(() => client.PreviewedComponent != null);
+
+            Assert.Equal("Todo", client.PreviewedComponent);
+        }
+
+        [Fact]
         public async Task Lifecycle_SupervisorExits_NoRespawnWithin30s_TransitionsToBuildFailed_WithStderr()
         {
             var harness = new SessionHarness(autoEmitLaunchers: new[] { true, false }, firstSessionTimeout: TimeSpan.FromMilliseconds(50));
