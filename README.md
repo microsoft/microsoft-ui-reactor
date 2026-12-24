@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://microsoft.github.io/microsoft-ui-reactor/">
+  <a href="https://microsoft.github.io/microsoft-ui-reactor/latest/">
     <img src="docs/images/header.png" alt="Microsoft.UI.Reactor" />
   </a>
 </p>
@@ -13,15 +13,15 @@
 </p>
 
 <h3 align="center">
-  <a href="https://microsoft.github.io/microsoft-ui-reactor/get-started/first-app/">Get started</a>
+  <a href="https://microsoft.github.io/microsoft-ui-reactor/latest/get-started/first-app/">Get started</a>
   <span> · </span>
-  <a href="https://microsoft.github.io/microsoft-ui-reactor/">Documentation</a>
+  <a href="https://microsoft.github.io/microsoft-ui-reactor/latest/">Documentation</a>
   <span> · </span>
-  <a href="https://microsoft.github.io/microsoft-ui-reactor/showcase/">Showcase</a>
+  <a href="https://microsoft.github.io/microsoft-ui-reactor/latest/showcase/">Showcase</a>
   <span> · </span>
-  <a href="https://microsoft.github.io/microsoft-ui-reactor/reference/">API reference</a>
+  <a href="https://microsoft.github.io/microsoft-ui-reactor/latest/reference/">API reference</a>
   <span> · </span>
-  <a href="https://microsoft.github.io/microsoft-ui-reactor/changelog/">Changelog</a>
+  <a href="https://microsoft.github.io/microsoft-ui-reactor/latest/changelog/">Changelog</a>
 </h3>
 
 <br />
@@ -99,7 +99,7 @@ Windows App Runtime 2.2 or later. New apps are framework-dependent, so they
 load the runtime that is installed on the machine. If it is missing, install it
 with `winget install Microsoft.WindowsAppRuntime.2`. If an older 2.x runtime is
 installed, update it with `winget upgrade Microsoft.WindowsAppRuntime.2`.
-[Installation](https://microsoft.github.io/microsoft-ui-reactor/get-started/install/)
+[Installation](https://microsoft.github.io/microsoft-ui-reactor/latest/get-started/install/)
 has the full list. Create an app with the WinApp CLI:
 
 ```powershell
@@ -116,9 +116,9 @@ For a plain `.exe`, use `dotnet new reactor -n MyApp --packaging Unpackaged`
 instead. Run `winapp new --list` to see the other templates, such as
 `reactor-navview` and `reactor-singlefile`.
 
-Next, [Your first app](https://microsoft.github.io/microsoft-ui-reactor/get-started/first-app/)
+Next, [Your first app](https://microsoft.github.io/microsoft-ui-reactor/latest/get-started/first-app/)
 takes you from a counter to a working todo list. If you know XAML,
-[Coming from XAML](https://microsoft.github.io/microsoft-ui-reactor/get-started/xaml-developers/)
+[Coming from XAML](https://microsoft.github.io/microsoft-ui-reactor/latest/get-started/xaml-developers/)
 maps what you know to Reactor.
 
 ## 🤖 Build with AI agents
@@ -131,10 +131,10 @@ invents API names or falls back to XAML. These tools close that gap:
 | Agent plugin | The `reactor-dev` agent and the Reactor skills, for GitHub Copilot CLI and Claude Code | `copilot plugin install microsoft/microsoft-ui-reactor:plugins/reactor` |
 | Skill kit | [`SKILL.md`](SKILL.md), the topic files in [`skills/`](skills/) and an index of every public API, for agents without plugins | The `reactor-skill-kit` zip on the [releases page](https://github.com/microsoft/microsoft-ui-reactor/releases) |
 | `mur check` | Build output with one line per problem and a fix to try | Comes with the skill kit |
-| [WinUI DevTools](https://microsoft.github.io/microsoft-ui-reactor/tools/devtools/) | Eyes on the running app: the component tree, the C# line behind each element, hook state, clicks and typing | The [winapp CLI](https://github.com/microsoft/winappCli) 0.9.0 or later and its `winui-devtools` skill, then `winapp run . --devtools on` |
+| [WinUI DevTools](https://microsoft.github.io/microsoft-ui-reactor/latest/tools/devtools/) | Eyes on the running app: the component tree, the C# line behind each element, hook state, clicks and typing | The [winapp CLI](https://github.com/microsoft/winappCli) 0.9.0 or later and its `winui-devtools` skill, then `winapp run . --devtools on` |
 | Docs for AI tools | `llms.txt`, `llms-full.txt` and a Markdown copy of every docs page | [`llms.txt`](https://microsoft.github.io/microsoft-ui-reactor/latest/llms.txt) |
 
-[Build with AI](https://microsoft.github.io/microsoft-ui-reactor/tools/build-with-ai/)
+[Build with AI](https://microsoft.github.io/microsoft-ui-reactor/latest/tools/build-with-ai/)
 has the setup steps and example prompts. Working on Reactor itself with an
 agent? [`AGENTS.md`](AGENTS.md) has the build commands, test tiers and
 conventions for this repo.
@@ -143,11 +143,11 @@ conventions for this repo.
 
 | Tool | What it does |
 |---|---|
-| [Hot reload and live preview](https://microsoft.github.io/microsoft-ui-reactor/tools/hot-reload/) | Save a file and see the change without a restart. Preview one component at a time. |
-| [Devtools](https://microsoft.github.io/microsoft-ui-reactor/tools/devtools/) | Inspect the component tree, source lines and hook state of a running app with the WinUI DevTools in the winapp CLI. |
-| [Analyzers](https://microsoft.github.io/microsoft-ui-reactor/tools/analyzers/) | Catch hook-order, accessibility and theming mistakes as you type. |
-| [mur CLI](https://microsoft.github.io/microsoft-ui-reactor/tools/mur-cli/) | `mur check`, `mur doctor`, localization tools and more. |
-| [Editor extensions](https://microsoft.github.io/microsoft-ui-reactor/tools/vs-extension/) | Live preview in VS Code and Visual Studio. |
+| [Hot reload and live preview](https://microsoft.github.io/microsoft-ui-reactor/latest/tools/hot-reload/) | Save a file and see the change without a restart. Preview one component at a time. |
+| [Devtools](https://microsoft.github.io/microsoft-ui-reactor/latest/tools/devtools/) | Inspect the component tree, source lines and hook state of a running app with the WinUI DevTools in the winapp CLI. |
+| [Analyzers](https://microsoft.github.io/microsoft-ui-reactor/latest/tools/analyzers/) | Catch hook-order, accessibility and theming mistakes as you type. |
+| [mur CLI](https://microsoft.github.io/microsoft-ui-reactor/latest/tools/mur-cli/) | `mur check`, `mur doctor`, localization tools and more. |
+| [Editor extensions](https://microsoft.github.io/microsoft-ui-reactor/latest/tools/vs-extension/) | Live preview in VS Code and Visual Studio. |
 
 ## 📦 What's included
 
@@ -189,7 +189,7 @@ AOT, see the [AOT support matrix](docs/aot-support.md).
 
 ## 🎨 Samples
 
-The [Showcase](https://microsoft.github.io/microsoft-ui-reactor/showcase/) has
+The [Showcase](https://microsoft.github.io/microsoft-ui-reactor/latest/showcase/) has
 screenshots of apps built with Reactor. Their source is in this repo:
 
 | App | What it shows | Folder |
