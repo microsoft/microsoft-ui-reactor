@@ -107,7 +107,8 @@ internal static class AnimatedValueFixtures
             var probe = new Probe();
             var frames = new CountingFrames();
             var box = NewBox();
-            var host = MountBar(H, box, probe, frames, Options);
+            // Slow enough that a UI-thread stall of a second still leaves several widths to sample.
+            var host = MountBar(H, box, probe, frames, Options with { TimeConstant = TimeSpan.FromMilliseconds(500) });
 
             try
             {
@@ -119,7 +120,7 @@ internal static class AnimatedValueFixtures
 
                 var samples = new List<double>();
                 var sw = Stopwatch.StartNew();
-                while (sw.ElapsedMilliseconds < 5000)
+                while (sw.ElapsedMilliseconds < 15000)
                 {
                     await Harness.Render();
                     var w = FindBar(box)?.Width ?? double.NaN;

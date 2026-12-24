@@ -6,7 +6,7 @@ This runbook describes how to prepare and trigger a public Microsoft.UI.Reactor 
 
 Releases are **tag-driven**, but pushing a tag only *starts* the pipelines — it does **not** publish to NuGet.org. The two steps people most often miss (the approval gate and the two-person rule) are called out below.
 
-1. **Pre-flight** — pick the next `v0.1.0-preview.N` and confirm the tag, GitHub release, and the three NuGet packages don't already exist (`git tag --list`, `gh release view`, NuGet.org). Make sure whoever will run step 5 has the [GitHub release prerequisites](#create-the-github-release). If `build/pipelines/` changed since the last release, queue a manual run of the OneBranch official pipeline (1181) on `main`, with **publishNuGet** unchecked, and make sure it succeeds before you tag. The `vsix` job is in the same build stage as the packages, so a VSIX build failure also blocks the NuGet.org publish: the two ship together.
+1. **Pre-flight** — pick the next `v0.1.0-preview.N` and confirm the tag, GitHub release, and the three NuGet packages don't already exist (`git tag --list`, `gh release view`, NuGet.org). Make sure whoever will run step 5 has the [GitHub release prerequisites](#create-the-github-release). If `build/pipelines/` changed since the last release, queue a manual run of the OneBranch official pipeline (1181) on `main`, with **publishNuGet** unchecked, and make sure it succeeds before you tag. Ask the owner of the NuGet.org API key whether it's still valid (see [Check the NuGet.org API key](#check-the-nugetorg-api-key)). The `vsix` job is in the same build stage as the packages, so a VSIX build failure also blocks the NuGet.org publish: the two ship together.
 2. **Prep PR (bump one property + recompile docs)** — bump `<ReactorPublicVersion>` in the root `Directory.Build.props` to the version you're about to tag, run `dotnet run --project tools/Reactor.DocPipeline -- compile --skip-screenshots --skip-diagrams`, and commit the regenerated `docs/guide` pages. That single property is the source of truth: the guide's `{{reactorVersion}}` token derives from it, and `README.md` is version-agnostic (no sweep needed). CI's docs freshness gate fails the PR if you bump the property without recompiling. Run the [VSIX manual checklist](../../src/vs-reactor/TESTING.md) on a release-candidate VSIX and attach the results to the PR. Use the VSIX in that PR's `Package` workflow artifact (same source, unsigned). If the artifact has none, the runner's desktop VSIX build failed, so build it locally with `pwsh src/vs-reactor/Build-Vsix.ps1 -Configuration Release` instead. New `dotnet new reactor` projects float to the latest Reactor, so also check that the Windows App SDK templates build clean against the same artifact's packages (see [Validate the release PR](#validate-the-release-pr)). Land a PR, merge to `main`.
 3. **Tag `main`** — `git checkout main && git pull`, then `git tag -a v<version> -m "Release <version>"` and `git push origin v<version>`. This starts the GitHub `Package` workflow and the OneBranch official pipeline, and publishes the versioned docs site (see [Versioned documentation site](#versioned-documentation-site)).
 4. **Publish to NuGet.org (gated)** — the tag push does **not** publish to NuGet.org. Rerun the template check against the tag run's packages, then approve the OneBranch `Production_PublishNuGet` stage, wait for the run to succeed, then verify the packages appear on NuGet.org.
@@ -69,6 +69,18 @@ Also check NuGet.org for already-published packages:
   deprecated on NuGet.org (Manage package → Deprecation → "Legacy", alternate package: none,
   message: "Use the WinUI DevTools in the winapp CLI: `winapp run . --devtools on`."). NuGet
   deprecation metadata lives on the gallery, not in the `.nupkg`.
+
+### Check the NuGet.org API key
+
+`Production_PublishNuGet` pushes with an API key stored in the `nuget-org` service connection of
+the `github-private/microsoft` project. NuGet.org keys expire, and neither the pipeline nor the
+connection shows when. NuGet.org rejected the key at preview.17 and again at preview.19, both
+times only after the tag was pushed and the publish approved.
+
+Before you tag, ask whoever created the key to check it under
+[API Keys](https://www.nuget.org/account/apikeys) on NuGet.org. It needs to be unexpired and
+allowed to push new versions of `Microsoft.UI.Reactor*`. If it's close to expiring, have them
+replace it and update the service connection first.
 
 ## Prepare the release PR
 
@@ -228,7 +240,7 @@ After pushing the tag:
    - a green `publish` beside a red `deploy` means the environment refused the ref, and the site stays stale even though `gh-pages` is already correct — see [Which refs may deploy](#which-refs-may-deploy);
    - a green `deploy` beside a red `verify` means the deployment reported success but the live site did not confirm it. Read the annotation before concluding anything: `…is not serving the artifact this run published` means the deployment was stranded, while `Could not read … at all` means no probe reached known-good content and the run says nothing either way. The two call for different responses — see [Why a release tag hands its deployment to main](#why-a-release-tag-hands-its-deployment-to-main).
 4. When the run reaches `Production_PublishNuGet`, it waits for approval. Before you approve, run the template check from [Validate the release PR](#validate-the-release-pr) again against the tag's `Package` run, with `$candidate` set to the release version. The tag can include commits that landed after the release PR, and this approval is the last point before every new project picks the release up. Report that it's waiting and who can approve it (not the person who pushed the tag, see the two-person rule below), then approve it when ready to publish to NuGet.org.
-5. Wait for the OneBranch run to finish with result `succeeded`, then verify the packages appear on NuGet.org. If the run fails, stop and report the failing stage. Don't create the GitHub release from a failed or partial run.
+5. Wait for the OneBranch run to finish with result `succeeded`, then verify the packages appear on NuGet.org. If the run fails, stop and report the failing stage. If only `Production_PublishNuGet` failed, see [If the NuGet.org publish fails](#if-the-nugetorg-publish-fails). Don't create the GitHub release from any other failed or partial run.
 6. Create the GitHub release as described in [Create the GitHub release](#create-the-github-release).
 7. Confirm a default scaffold picks up the new version. The templates have no version to bump, so leave out `--reactor-version`. `--source` keeps other feeds out of the restore, such as the internal nightly feed, whose `0.2.0-nightly` versions would win over the release:
 
@@ -244,6 +256,37 @@ After pushing the tag:
    ```
 
 > **Two-person rule (submitter ≠ approver).** Publishing passes through two distinct gates, not one: the ADO Environment approval *and* the OneBranch ApprovalService / ServiceTree compliance check. The OneBranch approver **must be a different person than whoever pushed the release tag** — a self-approval by the tag pusher will be rejected by the compliance gate (and has bitten past release cycles). Line up a second approver before tagging so the publish is not blocked.
+
+### If the NuGet.org publish fails
+
+A rejected key fails the push with:
+
+```text
+Response status code does not indicate success: 403 (The specified API key is invalid, has expired, or does not have permission to access the specified package.).
+```
+
+The build and its signed packages are still good, so don't re-tag and don't start a new run.
+
+1. Have a package owner create a new key on NuGet.org that can push new versions of
+   `Microsoft.UI.Reactor*`, and have someone who can edit the `nuget-org` service connection
+   put it there.
+2. Open the failed run, choose **Rerun failed jobs** on `Production_PublishNuGet`, and approve it
+   again. Packages that already reached NuGet.org are skipped.
+
+If nobody can replace the key in time, a package owner can upload the packages by hand, with the
+release owner's agreement:
+
+1. Download the `drop_build_main` artifact from the failed OneBranch run. Never use the GitHub
+   `Package` workflow's packages: they're unsigned, and a NuGet.org version can't be replaced.
+2. Check the author signature of the three `.nupkg` files in its `nupkg` folder with
+   `dotnet nuget verify --all`.
+3. Upload them at <https://www.nuget.org/packages/manage/upload>, `Microsoft.UI.Reactor` first
+   because the other two depend on it, then the `.snupkg` files. They can take several minutes to appear.
+4. Create the GitHub release with `-BuildId <the failed run's id> -ManualNuGetUpload`. The script
+   then accepts that run if every other stage succeeded, and stops unless each file in
+   NuGet.org's packages matches the signed one.
+
+The key still has to be replaced before the next release.
 
 ## Create the GitHub release
 
@@ -270,7 +313,7 @@ Steps:
    pwsh tools/Publish-GitHubRelease.ps1 -Tag v<version>
    ```
 
-   The script finds the latest succeeded run of pipeline 1181 for the tag (pass `-BuildId` to pick one). It refuses a run that didn't build the tag's commit, was queued with a version other than `auto`, or whose `Production_PublishNuGet` stage didn't succeed, so a release can't get ahead of NuGet.org. It prints the run's URL and who queued it. It downloads `drop_build_main` and `drop_build_vsix` and stops if any file isn't Microsoft-signed: the NuGet author signature on each `.nupkg`, the package signature on the `.vsix` (it must cover every file in the VSIX, and its certificate must be a code-signing certificate that chains to a trusted root), and Authenticode on every `.dll`/`.exe` in the packages, the skill kit and the VSIX and on the kit's PowerShell scripts. A signer counts as Microsoft only when the certificate's organization is exactly `Microsoft Corporation`. It then creates a draft prerelease (always a draft) with the notes from `tools/release-notes.template.md` plus GitHub's generated list of changes.
+   The script finds the latest succeeded run of pipeline 1181 for the tag (pass `-BuildId` to pick one). It refuses a run that didn't build the tag's commit, was queued with a version other than `auto`, or whose `Production_PublishNuGet` stage didn't succeed, so a release can't get ahead of NuGet.org. The one exception is `-ManualNuGetUpload`, for a run whose packages were [uploaded by hand](#if-the-nugetorg-publish-fails). It prints the run's URL and who queued it. It downloads `drop_build_main` and `drop_build_vsix` and stops if any file isn't Microsoft-signed: the NuGet author signature on each `.nupkg`, the package signature on the `.vsix` (it must cover every file in the VSIX, and its certificate must be a code-signing certificate that chains to a trusted root), and Authenticode on every `.dll`/`.exe` in the packages, the skill kit and the VSIX and on the kit's PowerShell scripts. A signer counts as Microsoft only when the certificate's organization is exactly `Microsoft Corporation`. It then creates a draft prerelease (always a draft) with the notes from `tools/release-notes.template.md` plus GitHub's generated list of changes.
 
 3. Check the draft on GitHub. It should have `Microsoft.UI.Reactor`, `Microsoft.UI.Reactor.Advanced` and `Microsoft.UI.Reactor.Devtools` `.nupkg` files, `reactor-skill-kit-<version>.zip` and `Reactor.VsExtension.vsix`, no `.snupkg` files, and notes that render.
 

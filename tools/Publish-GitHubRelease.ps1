@@ -14,6 +14,8 @@
       1. Finds the succeeded Official run for the tag (or takes -BuildId). It checks the run was
          built from the tag's commit, with the version parameter left as 'auto', and that its
          Production_PublishNuGet stage succeeded, so nothing is released before nuget.org has it.
+         With -ManualNuGetUpload it instead requires that stage to be the only one that failed,
+         and compares nuget.org's packages with the run's signed ones after step 4.
       2. Downloads its drop_build_main and drop_build_vsix artifacts.
       3. Picks the release assets: the three .nupkg files, reactor-skill-kit-<version>.zip and
          Reactor.VsExtension.vsix.
@@ -37,6 +39,11 @@
     The Official pipeline run to take the files from. Defaults to the latest succeeded run for
     the tag. The same checks apply either way.
 
+.PARAMETER ManualNuGetUpload
+    For a run whose Production_PublishNuGet stage failed and whose signed packages a package
+    owner then uploaded to nuget.org by hand. Needs -BuildId. Every other stage must have
+    succeeded, and every file in nuget.org's packages must match the run's.
+
 .PARAMETER Repository
     The GitHub repository to create the release in.
 
@@ -58,6 +65,9 @@
 
 .EXAMPLE
     pwsh tools/Publish-GitHubRelease.ps1 -Tag v0.1.0-preview.19
+
+.EXAMPLE
+    pwsh tools/Publish-GitHubRelease.ps1 -Tag v0.1.0-preview.19 -BuildId 136813 -ManualNuGetUpload -WhatIf
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -66,6 +76,8 @@ param(
     [string] $Tag,
 
     [int] $BuildId,
+
+    [switch] $ManualNuGetUpload,
 
     [string] $Repository = 'microsoft/microsoft-ui-reactor',
     [string] $Organization = 'github-private',
@@ -102,6 +114,7 @@ function Get-AdoHeaders {
 }
 
 function Get-OfficialBuild($headers) {
+    if ($ManualNuGetUpload -and -not $BuildId) { throw '-ManualNuGetUpload needs -BuildId: name the run whose packages were uploaded.' }
     $base = "https://dev.azure.com/$Organization/$Project/_apis/build/builds"
     if ($BuildId) {
         $build = Invoke-RestMethod -Headers $headers "$base/$($BuildId)?api-version=7.1"
@@ -123,8 +136,10 @@ function Get-OfficialBuild($headers) {
 function Assert-OfficialBuild($build) {
     if ($build.definition.id -ne $DefinitionId) { throw "Build $($build.id) is from pipeline $($build.definition.id), not the Official pipeline $DefinitionId." }
     if ($build.sourceBranch -ne "refs/tags/$Tag") { throw "Build $($build.id) ran on $($build.sourceBranch), not refs/tags/$Tag." }
-    if ($build.status -ne 'completed' -or $build.result -ne 'succeeded') {
-        throw "Build $($build.id) is $($build.status)/$($build.result). Only a succeeded Official run may be released."
+    # A failed publish stage fails the whole run. Assert-PublishStageSucceeded checks the stages.
+    $accepted = if ($ManualNuGetUpload) { 'failed' } else { 'succeeded' }
+    if ($build.status -ne 'completed' -or $build.result -ne $accepted) {
+        throw "Build $($build.id) is $($build.status)/$($build.result). Only a succeeded Official run may be released, or with -ManualNuGetUpload one where only $publishStage failed."
     }
     # A queued run can override the version; a tag build must leave it as 'auto' so the packages
     # carry the tag's version (the build's own guard checks this too).
@@ -138,6 +153,17 @@ function Assert-OfficialBuild($build) {
 function Assert-PublishStageSucceeded($build, $timeline) {
     $stage = @($timeline.records | Where-Object { $_.type -eq 'Stage' -and $_.identifier -eq $publishStage })
     if ($stage.Count -ne 1) { throw "Build $($build.id) has no $publishStage stage, so nothing from it reached nuget.org." }
+    if ($ManualNuGetUpload) {
+        if ($stage[0].state -ne 'completed' -or $stage[0].result -ne 'failed') {
+            throw "Build $($build.id)'s $publishStage stage is $($stage[0].state)/$($stage[0].result). -ManualNuGetUpload is only for a failed one."
+        }
+        $others = @($timeline.records | Where-Object { $_.type -eq 'Stage' -and $_.identifier -ne $publishStage })
+        $bad = @($others | Where-Object { $_.state -ne 'completed' -or $_.result -ne 'succeeded' })
+        if ($others.Count -eq 0 -or $bad.Count -gt 0) {
+            throw "Build $($build.id) has other stages that didn't succeed: $(@($bad | ForEach-Object { "$($_.identifier) $($_.state)/$($_.result)" }) -join ', ')."
+        }
+        return
+    }
     if ($stage[0].state -ne 'completed' -or $stage[0].result -ne 'succeeded') {
         throw "Build $($build.id)'s $publishStage stage is $($stage[0].state)/$($stage[0].result). Release only after it succeeds."
     }
@@ -203,6 +229,53 @@ function Assert-ReleaseAssetsSigned([string[]] $assets, [string] $scratch) {
     }
 }
 
+# SHA-256 of every file in a package, by entry name. The signature is left out: nuget.org adds its
+# own countersignature, so its copy of a package never matches the uploaded one byte for byte.
+function Get-PackageFileHashes([string] $package) {
+    $hashes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($package)
+    try {
+        foreach ($entry in $zip.Entries) {
+            if ($entry.FullName -ceq '.signature.p7s') { continue }
+            $stream = $entry.Open()
+            try { $hashes.Add($entry.FullName, [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($stream))) }
+            finally { $stream.Dispose() }
+        }
+    } finally {
+        $zip.Dispose()
+    }
+    $hashes
+}
+
+function Assert-SamePackageContents([string] $signed, [string] $published, [string] $name) {
+    $expected = Get-PackageFileHashes $signed
+    $actual = Get-PackageFileHashes $published
+    if ($expected.Count -eq 0) { throw "$name from the build has no files." }
+    $different = @(@($expected.Keys) + @($actual.Keys) | Sort-Object -Unique -CaseSensitive |
+        Where-Object { -not $expected.ContainsKey($_) -or -not $actual.ContainsKey($_) -or $expected[$_] -ne $actual[$_] })
+    if ($different.Count -gt 0) {
+        throw "nuget.org's $name is not the package this build signed. Different files: $($different -join ', ')."
+    }
+    Write-Host "  $name on nuget.org matches the build ($($expected.Count) files compared)"
+}
+
+function Assert-PackagesOnNuGetOrg([string[]] $assets, [string] $scratch) {
+    $folder = Join-Path $scratch 'nuget.org'
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    foreach ($id in $packageIds) {
+        $name = "$id.$version.nupkg"
+        $signed = @($assets | Where-Object { [System.IO.Path]::GetFileName($_) -eq $name })
+        if ($signed.Count -ne 1) { throw "Expected one $name among the release assets, found $($signed.Count)." }
+        $published = Join-Path $folder $name
+        try {
+            Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/$id/$version" -OutFile $published
+        } catch {
+            throw "Could not download $name from nuget.org. It can take several minutes to appear after an upload. $($_.Exception.Message)"
+        }
+        Assert-SamePackageContents $signed[0] $published $name
+    }
+}
+
 # 'draft' or 'published' when a release for the tag exists, else $null.
 function Get-ExistingReleaseState {
     $json = & gh release view $Tag --repo $Repository --json isDraft 2>$null
@@ -227,7 +300,8 @@ function Invoke-PublishGitHubRelease([bool] $dryRun) {
         throw "Build $($build.id) built $($build.sourceVersion), but $Tag points at $tagCommit."
     }
     Write-Host "Using Official run $($build.id) ($($build._links.web.href)) for $Tag at $tagCommit."
-    Write-Host "  Queued by $($build.requestedFor.displayName) ($($build.reason)); $publishStage succeeded."
+    $publishState = if ($ManualNuGetUpload) { 'failed, packages uploaded by hand' } else { 'succeeded' }
+    Write-Host "  Queued by $($build.requestedFor.displayName) ($($build.reason)); $publishStage $publishState."
 
     $existing = Get-ExistingReleaseState
     if ($existing) {
@@ -246,6 +320,10 @@ function Invoke-PublishGitHubRelease([bool] $dryRun) {
     $assets = @(Get-ReleaseAssets $drop $vsixDrop)
     Write-Host 'Verifying signatures:'
     Assert-ReleaseAssetsSigned $assets $run
+    if ($ManualNuGetUpload) {
+        Write-Host 'Comparing with nuget.org:'
+        Assert-PackagesOnNuGetOrg $assets $run
+    }
 
     $template = Join-Path $PSScriptRoot 'release-notes.template.md'
     $notes = Join-Path $run 'release-notes.md'

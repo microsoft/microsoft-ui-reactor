@@ -91,6 +91,57 @@ Assert-True ($skipped -match 'stage is completed/skipped') "A run whose publish 
 $noStage = Get-Error { Assert-PublishStageSucceeded (New-Build) (New-Timeline -NoPublishStage) }
 Assert-True ($noStage -match 'has no Production_PublishNuGet stage') "A run without the publish stage must be refused. Got: [$noStage]"
 
+# --- -ManualNuGetUpload -----------------------------------------------------------------------
+
+$failedPublish = New-Timeline 'completed' 'failed'
+Assert-True ((Get-Error { Assert-OfficialBuild (New-Build @{ result = 'failed' }) }) -match 'is completed/failed') 'Without -ManualNuGetUpload a failed run must be refused.'
+Assert-True ((Get-Error { Assert-PublishStageSucceeded (New-Build) $failedPublish }) -match 'stage is completed/failed') 'Without -ManualNuGetUpload a failed publish stage must be refused.'
+
+$ManualNuGetUpload = $true
+$noBuildId = Get-Error { Get-OfficialBuild @{} }
+Assert-True ($noBuildId -match '-ManualNuGetUpload needs -BuildId') "-ManualNuGetUpload without -BuildId must be refused. Got: [$noBuildId]"
+Assert-True ((Get-Error { Assert-OfficialBuild (New-Build @{ result = 'failed' }) }) -eq '') 'With -ManualNuGetUpload a failed run must be accepted.'
+Assert-True ((Get-Error { Assert-PublishStageSucceeded (New-Build) $failedPublish }) -eq '') 'With -ManualNuGetUpload a run where only the publish stage failed must be accepted.'
+Assert-True ((Get-Error { Assert-OfficialBuild (New-Build @{ result = 'canceled' }) }) -match 'is completed/canceled') 'With -ManualNuGetUpload a canceled run must be refused.'
+Assert-True ((Get-Error { Assert-OfficialBuild (New-Build @{ result = 'failed'; sourceBranch = 'refs/heads/main' }) }) -match 'ran on refs/heads/main') 'With -ManualNuGetUpload a run of another ref must still be refused.'
+Assert-True ((Get-Error { Assert-PublishStageSucceeded (New-Build) (New-Timeline) }) -match 'is only for a failed one') 'With -ManualNuGetUpload a succeeded publish stage must be refused.'
+Assert-True ((Get-Error { Assert-PublishStageSucceeded (New-Build) (New-Timeline 'pending' '') }) -match 'is only for a failed one') 'With -ManualNuGetUpload a publish stage still waiting for approval must be refused.'
+$buildFailed = New-Timeline 'completed' 'failed'
+$buildFailed.records[0].result = 'failed'
+$otherStage = Get-Error { Assert-PublishStageSucceeded (New-Build) $buildFailed }
+Assert-True ($otherStage -match "other stages that didn't succeed: build completed/failed") "With -ManualNuGetUpload another failed stage must be refused. Got: [$otherStage]"
+$ManualNuGetUpload = $false
+
+# --- Assert-SamePackageContents ---------------------------------------------------------------
+
+$packages = Join-Path ([System.IO.Path]::GetTempPath()) "reactor-package-tests-$([guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory -Path $packages | Out-Null
+try {
+    function New-Package([string] $Name, [hashtable] $Files) {
+        $path = Join-Path $packages $Name
+        $zip = [System.IO.Compression.ZipFile]::Open($path, 'Create')
+        try {
+            foreach ($file in $Files.Keys) {
+                $writer = [System.IO.StreamWriter]::new($zip.CreateEntry($file).Open())
+                try { $writer.Write($Files[$file]) } finally { $writer.Dispose() }
+            }
+        } finally { $zip.Dispose() }
+        $path
+    }
+    $signed = New-Package 'signed.nupkg' @{ 'lib/a.dll' = 'a'; 'a.nuspec' = 'n'; '.signature.p7s' = 'author' }
+    $countersigned = New-Package 'countersigned.nupkg' @{ 'lib/a.dll' = 'a'; 'a.nuspec' = 'n'; '.signature.p7s' = 'author+nuget.org' }
+    $changed = New-Package 'changed.nupkg' @{ 'lib/a.dll' = 'b'; 'a.nuspec' = 'n'; '.signature.p7s' = 'author' }
+    $extra = New-Package 'extra.nupkg' @{ 'lib/a.dll' = 'a'; 'lib/b.dll' = 'b'; 'a.nuspec' = 'n' }
+    $missing = New-Package 'missing.nupkg' @{ 'a.nuspec' = 'n' }
+
+    Assert-True ((Get-Error { Assert-SamePackageContents $signed $countersigned 'p' }) -eq '') "nuget.org's added signature must not count as a difference."
+    Assert-True ((Get-Error { Assert-SamePackageContents $signed $changed 'p' }) -match 'Different files: lib/a\.dll\.') 'A changed file must be refused.'
+    Assert-True ((Get-Error { Assert-SamePackageContents $signed $extra 'p' }) -match 'Different files: lib/b\.dll\.') 'A file only nuget.org has must be refused.'
+    Assert-True ((Get-Error { Assert-SamePackageContents $signed $missing 'p' }) -match 'Different files: lib/a\.dll\.') 'A file only the build has must be refused.'
+} finally {
+    Remove-Item -Recurse -Force $packages
+}
+
 Write-Host "Publish-GitHubRelease tests: $script:Pass passed, $script:Fail failed."
 if ($script:Fail -gt 0) {
     $script:Failures | ForEach-Object { Write-Host "FAIL: $_" -ForegroundColor Red }

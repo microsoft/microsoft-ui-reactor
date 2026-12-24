@@ -67,6 +67,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
         private bool _ownerModeFallbackUsed;
         private int _unexpectedRestartAttempts;
         private string? _lastComponentName;
+        private string? _pickedComponent;
         private string? _lastFailureStderr;
         private int _launchGeneration;
         private TaskCompletionSource<NewSessionEventArgs>? _initialSessionTcs;
@@ -240,7 +241,49 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
 
             var response = await client.GetComponentsAsync(ct).ConfigureAwait(false);
             await SwitchToMainThreadAsync(ct).ConfigureAwait(true);
-            _vm.SetComponents(response.Components, response.Current ?? _vm.SelectedComponent);
+            var picked = _pickedComponent;
+            if (picked == null || !response.Components.Contains(picked, StringComparer.Ordinal))
+            {
+                _vm.SetComponents(response.Components, response.Current ?? _vm.SelectedComponent);
+                return;
+            }
+
+            _vm.SetComponents(response.Components, picked);
+            if (!string.Equals(picked, response.Current, StringComparison.Ordinal))
+            {
+                // dotnet watch restarts the app with its original arguments, and a pick made
+                // during startup had no client to go to.
+                await PreviewComponentAsync(client, picked, ct).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Switches the running preview to a component the user picked, and keeps it across restarts.</summary>
+        public async Task PreviewPickedComponentAsync(string componentName, CancellationToken ct)
+        {
+            _pickedComponent = componentName;
+            _lastComponentName = componentName;
+            var client = _client;
+            if (client == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await PreviewComponentAsync(client, componentName, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+            {
+                Log("Switching to " + componentName + " failed: " + ex.Message);
+            }
+        }
+
+        private async Task PreviewComponentAsync(IEmbedClient client, string componentName, CancellationToken ct)
+        {
+            if (!await client.PreviewAsync(componentName, ct).ConfigureAwait(false))
+            {
+                Log("The preview could not switch to " + componentName + ".");
+            }
         }
 
         public async Task OnActiveDocumentChangedAsync(string? path, CancellationToken ct = default)
