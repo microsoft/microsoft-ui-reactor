@@ -4,6 +4,13 @@ namespace Microsoft.UI.Reactor.Core;
 // that interface boxes once per non-empty dictionary on each diff, even on a skip.
 internal static class DictionaryIteration
 {
+    internal static bool HasOrdinalKeys<T>(this IReadOnlyDictionary<string, T> values)
+    {
+        if (values.GetType() != typeof(Dictionary<string, T>)) return false;
+        var comparer = ((Dictionary<string, T>)values).Comparer;
+        return comparer == EqualityComparer<string>.Default || comparer == StringComparer.Ordinal;
+    }
+
     internal static Entries<TKey, TValue> UnboxedEntries<TKey, TValue>(this IReadOnlyDictionary<TKey, TValue> source)
         where TKey : notnull => new(source);
 

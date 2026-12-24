@@ -1148,6 +1148,26 @@ public class ElementTests
     // a stale resolved brush in fe.Resources[key].
 
     [Fact]
+    public void ThemeBindingsEqual_UsesCustomEnumerationAndDisposesOnMismatch()
+    {
+        var left = new CustomBindings { ["Foreground"] = Theme.Accent };
+        var right = new Dictionary<string, ThemeRef> { ["Foreground"] = Theme.Accent };
+        Assert.False(Element.ThemeBindingsEqual(left, right));
+        Assert.True(left.Disposed);
+    }
+
+    private sealed class CustomBindings : Dictionary<string, ThemeRef>, IEnumerable<KeyValuePair<string, ThemeRef>>
+    {
+        public bool Disposed { get; private set; }
+
+        IEnumerator<KeyValuePair<string, ThemeRef>> IEnumerable<KeyValuePair<string, ThemeRef>>.GetEnumerator()
+        {
+            try { yield return new("Foreground", new ThemeRef("CustomBrush")); }
+            finally { Disposed = true; }
+        }
+    }
+
+    [Fact]
     public void ShallowEquals_RebuiltThemeContextAndResources_DoNotBoxEnumerators()
     {
         var context = new Context<string>("default");

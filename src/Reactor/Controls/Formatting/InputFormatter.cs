@@ -140,12 +140,29 @@ public sealed class FormatterPipeline
 
 internal static class InputDigits
 {
-    internal static ReadOnlySpan<char> Copy(string input, Span<char> buffer, bool keepDecimalPoint = false)
+    internal const int StackLimit = 256;
+
+    // Count first only on large pastes, so discarded text never sizes a heap buffer.
+    internal static int BufferLength(string source, bool keepDecimalPoint = false)
     {
+        ArgumentNullException.ThrowIfNull(source);
+        if (source.Length <= StackLimit) return source.Length;
+        int count = 0;
+        foreach (char c in source)
+            if (Accepts(c, keepDecimalPoint)) count++;
+        return count;
+    }
+
+    private static bool Accepts(char c, bool keepDecimalPoint) => char.IsDigit(c) || (keepDecimalPoint && c == '.');
+
+    internal static ReadOnlySpan<char> Copy(string source, Span<char> buffer, bool keepDecimalPoint = false)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (buffer.IsEmpty) return [];
         int written = 0;
-        foreach (char c in input)
+        foreach (char c in source)
         {
-            if (char.IsDigit(c) || (keepDecimalPoint && c == '.'))
+            if (Accepts(c, keepDecimalPoint))
             {
                 buffer[written++] = c;
                 if (written == buffer.Length) break;
@@ -156,9 +173,10 @@ internal static class InputDigits
 
     internal static string Extract(string input)
     {
-        ArgumentNullException.ThrowIfNull(input, "source");
-        Span<char> buffer = input.Length <= 256 ? stackalloc char[input.Length] : new char[input.Length];
-        return new string(Copy(input, buffer));
+        int length = BufferLength(input);
+        if (input.Length > StackLimit)
+            return string.Create(length, input, static (result, source) => Copy(source, result));
+        return new string(Copy(input, stackalloc char[length]));
     }
 }
 
@@ -166,7 +184,6 @@ internal sealed class PhoneUSFormatter : InputFormatter
 {
     public override FormatResult Format(string input, int cursorPos)
     {
-        ArgumentNullException.ThrowIfNull(input, "source");
         var digits = InputDigits.Copy(input, stackalloc char[10]);
 
         var formatted = digits.Length switch
@@ -187,8 +204,8 @@ internal sealed class PhoneIntlFormatter(string countryCode) : InputFormatter
 {
     public override FormatResult Format(string input, int cursorPos)
     {
-        ArgumentNullException.ThrowIfNull(input, "source");
-        Span<char> buffer = input.Length <= 256 ? stackalloc char[input.Length] : new char[input.Length];
+        int length = InputDigits.BufferLength(input);
+        Span<char> buffer = length <= InputDigits.StackLimit ? stackalloc char[length] : new char[length];
         var digits = InputDigits.Copy(input, buffer);
         if (digits.Length == 0) return new("", 0);
         var formatted = $"{countryCode} {digits}";
@@ -206,8 +223,8 @@ internal sealed class CurrencyFormatter(string symbol) : InputFormatter
 {
     public override FormatResult Format(string input, int cursorPos)
     {
-        ArgumentNullException.ThrowIfNull(input, "source");
-        Span<char> buffer = input.Length <= 256 ? stackalloc char[input.Length] : new char[input.Length];
+        int length = InputDigits.BufferLength(input, keepDecimalPoint: true);
+        Span<char> buffer = length <= InputDigits.StackLimit ? stackalloc char[length] : new char[length];
         var clean = InputDigits.Copy(input, buffer, keepDecimalPoint: true);
         int dot = clean.IndexOf('.');
         var intPart = dot < 0 ? clean : clean[..dot];

@@ -1058,10 +1058,16 @@ internal sealed partial class Md4cParser
         int begLineIndex = LookupLineIndex(labelBeg, lines, nLines, lineOffset);
         bool isMultiline = begLineIndex >= 0 && (labelEnd > lines[lineOffset + begLineIndex].End);
 
-        ReadOnlySpan<char> label = isMultiline
-            ? MergeLinesAlloc(labelBeg, labelEnd, lines, nLines - begLineIndex, lineOffset + begLineIndex, ' ')
-            : text.AsSpan(labelBeg, labelEnd - labelBeg);
-        var def = LookupRefDef(label);
+        RefDef? def;
+        if (isMultiline)
+        {
+            int length = labelEnd - labelBeg;
+            Span<char> label = length <= 256 ? stackalloc char[length] : new char[length];
+            int written = MergeLines(labelBeg, labelEnd, lines, nLines - begLineIndex, lineOffset + begLineIndex, ' ', label);
+            def = LookupRefDef(label[..written]);
+        }
+        else
+            def = LookupRefDef(text.AsSpan(labelBeg, labelEnd - labelBeg));
         if (def != null)
         {
             attr.DestBeg = def.Value.DestBeg;

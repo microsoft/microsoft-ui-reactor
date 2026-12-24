@@ -1331,9 +1331,8 @@ public abstract record Element
     internal static bool ThemeBindingsEqual(IReadOnlyDictionary<string, ThemeRef>? a, IReadOnlyDictionary<string, ThemeRef>? b)
     {
         if (ReferenceEquals(a, b)) return true;
-        if (a is null && b is null) return true;
         if (a is null || b is null) return false;
-        if (a.Count != b.Count) return false;
+        if (!ResourceKeysMatch(a, b)) return false;
 
         foreach (var (key, valA) in a.UnboxedEntries())
         {
@@ -1384,7 +1383,7 @@ public abstract record Element
         // not WinRT wrapper identity. The remaining literal kinds are value types.
         var la = a.Literals;
         var lb = b.Literals;
-        if (la.Count != lb.Count) return false;
+        if (!ResourceKeysMatch(la, lb)) return false;
         foreach (var (key, valA) in la.UnboxedEntries())
         {
             if (!lb.TryGetValue(key, out var valB)) return false;
@@ -1392,6 +1391,16 @@ public abstract record Element
         }
 
         return ThemeBindingsEqual(a.ThemeRefs, b.ThemeRefs);
+    }
+
+    // The value loops probe b by key. With a non-ordinal comparer a successful lookup
+    // does not prove that the exact WinUI key is still present.
+    private static bool ResourceKeysMatch<T>(IReadOnlyDictionary<string, T> a, IReadOnlyDictionary<string, T> b)
+    {
+        if (a.Count != b.Count) return false;
+        if (a.Count == 0 || (a.HasOrdinalKeys() && b.HasOrdinalKeys())) return true;
+        var keys = a.Keys.ToHashSet(StringComparer.Ordinal);
+        return keys.Count == a.Count && keys.SetEquals(b.Keys);
     }
 
     private static bool ResourceLiteralEqual(object? a, object? b)

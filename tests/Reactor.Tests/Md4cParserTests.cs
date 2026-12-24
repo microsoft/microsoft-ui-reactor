@@ -250,6 +250,13 @@ public class Md4cParserTests
     }
 
     [Fact]
+    public void ReferenceLabel_MultilineLookupUsesOnlyWrittenCharacters()
+    {
+        var spans = GetSpanTypes("[link][first\r\n  second]\n\n[first second]: https://example.com");
+        Assert.Equal(["A"], spans);
+    }
+
+    [Fact]
     public void Parse_FencedCodeWithLanguage()
     {
         var blocks = GetBlockTypes("```javascript\nvar x = 1;\n```");

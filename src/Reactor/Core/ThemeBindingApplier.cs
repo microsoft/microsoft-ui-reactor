@@ -690,14 +690,10 @@ internal static partial class ThemeBindingApplier
     // "A" identical even though WinUI does not, so keep the ordinal snapshot for that case.
     private static bool AllManagedKeysRetained(HashSet<string> managed, Elements.ResourceOverrides? overrides)
     {
-        if (overrides is null || !IsOrdinal(overrides.Literals) || !IsOrdinal(overrides.ThemeRefs)) return false;
+        if (overrides is null || !overrides.Literals.HasOrdinalKeys() || !overrides.ThemeRefs.HasOrdinalKeys()) return false;
         foreach (var key in managed)
             if (!overrides.Literals.ContainsKey(key) && !overrides.ThemeRefs.ContainsKey(key))
                 return false;
         return true;
-
-        static bool IsOrdinal<T>(IReadOnlyDictionary<string, T> values) =>
-            values.GetType() == typeof(Dictionary<string, T>) &&
-            ((Dictionary<string, T>)values).Comparer == EqualityComparer<string>.Default;
     }
 }

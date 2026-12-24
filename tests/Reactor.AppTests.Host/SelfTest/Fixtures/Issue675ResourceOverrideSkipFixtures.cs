@@ -321,13 +321,19 @@ internal static class Issue675ResourceOverrideSkipFixtures
             H.Check("Issue675_Removal_KeyARemains", fe.Resources.ContainsKey("KeyA"));
             H.Check("Issue675_Removal_StaleKeyBRemoved", !fe.Resources.ContainsKey("KeyB"));
 
+            var reconciler = new Reconciler();
+            var before = TextBlock("same") with { ResourceOverrides = second };
+            var mounted = (TextBlock)reconciler.Mount(before, static () => { })!;
             var recased = second with
             {
-                Literals = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) { ["keya"] = brushB }
+                Literals = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase) { ["keya"] = brushA }
             };
-            Reconciler.ApplyResourceOverrides(fe, second, recased);
+            var after = before with { ResourceOverrides = recased };
+            H.Check("Issue675_Removal_OriginalCasing", ReferenceEquals(mounted.Resources["KeyA"], brushA));
+            reconciler.Reconcile(before, after, mounted, static () => { });
             H.Check("Issue675_Removal_MatchesWinUIKeyCasing",
-                !fe.Resources.ContainsKey("KeyA") && ReferenceEquals(fe.Resources["keya"], brushB));
+                !mounted.Resources.ContainsKey("KeyA") && ReferenceEquals(mounted.Resources["keya"], brushA));
+            reconciler.UnmountChild(mounted);
 
             return Task.CompletedTask;
         }

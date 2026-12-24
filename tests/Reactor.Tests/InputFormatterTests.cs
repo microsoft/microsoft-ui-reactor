@@ -56,6 +56,26 @@ public class InputFormatterTests
     }
 
     [Fact]
+    public void SparsePaste_DiscardedCharactersDoNotSizeTemporaryBuffers()
+    {
+        var input = new string('x', 100_000) + "12";
+        var phone = InputFormatter.PhoneIntl("+44");
+        var currency = InputFormatter.Currency();
+        phone.Parse(input);
+        phone.Format("12", 0);
+        currency.Format("12", 0);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var parsed = phone.Parse(input);
+        var formatted = phone.Format(input, 0);
+        var amount = currency.Format(input, 0);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal("12", parsed);
+        Assert.Equal("+44 12", formatted.Output);
+        Assert.Equal("$12", amount.Output);
+        Assert.InRange(bytes, 0, 4096);
+    }
+
+    [Fact]
     public void PhoneIntl_Adds_Country_Code()
     {
         var f = InputFormatter.PhoneIntl("+44");
