@@ -367,20 +367,22 @@ Conventions for contributors:
   halved gen2 GCs. A subtree app code removes without Reactor unmounting it is
   collected at the next full GC rather than earlier.
 
-- **Fewer allocations when elements are built and compared (spec 034 Component A, spec 067 §7).**
-  Rarely used modifiers, such as event handlers, gestures, transforms, borders and inline insets,
-  now live in small shared groups that are allocated only when set, and an element without
-  animations shares one empty declaration. An element whose own properties changed is found to
-  differ before its modifiers and attached properties are compared, and an update without
-  gestures, drag and drop or reference modifiers no longer allocates for them. The check that
-  skips an unchanged element no longer allocates for its theme bindings, context values or
-  resource overrides, and a repeated single theme brush finds its cached style without building a
-  key string (PR #1972). `UseMemoCellsByIndex` no longer reads or copies the whole item list when
-  only some items changed. On the StocksGrid stress harness at 50% updates, the element-size and
-  the compare changes, measured separately, cut allocations per render by about 25% and 10%.
-  Components, `Memo` and error boundaries also skip an internal lock on every mount and update in
-  an app that hasn't used a templated list, a lazy stack, `ItemsRepeater` or `ItemsView` (issue
-  #1922).
+- **Fewer allocations when elements are built and compared (spec 034 Component A,
+  spec 067 §7).** Rarely used modifiers, such as event handlers, gestures, tooltips, flyouts,
+  transforms, borders and inline insets, now live in small shared groups that are allocated only
+  when set. Common layout and text properties take less space, an element whose only extra is an
+  attached property such as `.Grid(row, column)` uses a small holder, and an element without
+  animations shares one empty declaration (PRs #1900 and #1974). An element whose own properties
+  changed is found to differ before its modifiers and attached properties are compared, and an
+  update without gestures, drag and drop or reference modifiers no longer allocates for them (PR
+  #1899). The check that skips an unchanged element no longer allocates for its theme bindings,
+  context values or resource overrides, and a repeated single theme brush finds its cached style
+  without building a key string (PR #1972). `UseMemoCellsByIndex` no longer reads or copies the
+  whole item list when only some items changed. On the StocksGrid stress harness at 50% updates,
+  #1900, #1899 and #1974 cut allocations per render by about 25%, 10% and 17%, each measured
+  against the code just before it. Components, `Memo` and error boundaries also skip an internal
+  lock on every mount and update in an app that hasn't used a templated list, a lazy stack,
+  `ItemsRepeater` or `ItemsView` (issue #1922).
 
 - **Input formatting, Markdown and charts allocate less (PR #1972).** The phone and currency
   formatters, input masks, hex colors, padded grid track strings, Markdown link labels and D3 path
