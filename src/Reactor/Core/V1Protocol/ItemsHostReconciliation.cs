@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using Microsoft.UI.Xaml;
@@ -142,11 +143,30 @@ internal static class ItemsHostReconciliation
         }
 
         collection ??= strategy.GetCollection(control);
+        bool[]? rented = null;
+        Span<bool> used = previous.Count <= 128
+            ? stackalloc bool[previous.Count]
+            : (rented = ArrayPool<bool>.Shared.Rent(previous.Count)).AsSpan(0, previous.Count);
+        try
+        {
+            used.Clear();
+            ReconcileStructure(itemsState, source, collection, equals, reconciler, requestRerender, isMount, used);
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<bool>.Shared.Return(rented);
+        }
+    }
+
+    private static void ReconcileStructure(ItemsHostState itemsState, IReadOnlyList<object> source,
+        IList<object> collection, Func<object?, object?, bool> equals, Reconciler reconciler,
+        Action requestRerender, bool isMount, Span<bool> used)
+    {
+        var previous = itemsState.Items;
         // Edits to what the host shows that no mount or unmount counts (perf `changes`): a raw
         // value added, changed or removed, and a retained item moved. Element items count
         // themselves when they mount, update or unmount.
         uint perfEdits = 0;
-        var used = new bool[previous.Count];
         var next = new List<ItemsHostState.Item>(source.Count);
         Dictionary<string, Queue<int>>? keyed = null;
         for (int i = 0; i < previous.Count; i++)
@@ -261,8 +281,9 @@ internal static class ItemsHostReconciliation
         if (!Reconciler.TryGetReactorState(control, out var state)
             || state.ItemsHostState is not { HasElements: true } itemsState)
             return;
-        foreach (var child in itemsState.Items.Where(static item => item.Source is Element).Select(static item => item.Value).OfType<UIElement>())
-            visit(child);
+        foreach (var item in itemsState.Items)
+            if (item is { Source: Element, Value: UIElement child })
+                visit(child);
     }
 
     private static bool HasChangedItemContext(ItemsHostState state, Reconciler reconciler)

@@ -359,7 +359,10 @@ public abstract record Element
             return this with { Attached = new SingleAttachedDictionary(key, data) };
         }
         var dict = new Dictionary<Type, object>(existing.Count + 1);
-        foreach (var kv in existing) dict[kv.Key] = kv.Value;
+        if (existing is SingleAttachedDictionary single)
+            dict[single.SingleKey] = single.SingleValue;
+        else
+            foreach (var kv in existing.UnboxedEntries()) dict[kv.Key] = kv.Value;
         dict[key] = data;
         return this with { Attached = dict };
     }
@@ -1328,11 +1331,10 @@ public abstract record Element
     internal static bool ThemeBindingsEqual(IReadOnlyDictionary<string, ThemeRef>? a, IReadOnlyDictionary<string, ThemeRef>? b)
     {
         if (ReferenceEquals(a, b)) return true;
-        if (a is null && b is null) return true;
         if (a is null || b is null) return false;
-        if (a.Count != b.Count) return false;
+        if (!ResourceKeysMatch(a, b)) return false;
 
-        foreach (var (key, valA) in a)
+        foreach (var (key, valA) in a.UnboxedEntries())
         {
             if (!b.TryGetValue(key, out var valB)) return false;
             if (valA.ResourceKey != valB.ResourceKey) return false;
@@ -1347,7 +1349,7 @@ public abstract record Element
         if (a is null || b is null) return false;
         if (a.Count != b.Count) return false;
 
-        foreach (var (key, valA) in a)
+        foreach (var (key, valA) in a.UnboxedEntries())
         {
             if (!b.TryGetValue(key, out var valB)) return false;
             if (!Equals(valA, valB)) return false;
@@ -1381,23 +1383,24 @@ public abstract record Element
         // not WinRT wrapper identity. The remaining literal kinds are value types.
         var la = a.Literals;
         var lb = b.Literals;
-        if (la.Count != lb.Count) return false;
-        foreach (var (key, valA) in la)
+        if (!ResourceKeysMatch(la, lb)) return false;
+        foreach (var (key, valA) in la.UnboxedEntries())
         {
             if (!lb.TryGetValue(key, out var valB)) return false;
             if (!ResourceLiteralEqual(valA, valB)) return false;
         }
 
-        // ThemeRefs: compare by key + ResourceKey (same semantics as ThemeBindingsEqual).
-        var ta = a.ThemeRefs;
-        var tb = b.ThemeRefs;
-        if (ta.Count != tb.Count) return false;
-        foreach (var (key, valA) in ta)
-        {
-            if (!tb.TryGetValue(key, out var valB)) return false;
-            if (valA.ResourceKey != valB.ResourceKey) return false;
-        }
-        return true;
+        return ThemeBindingsEqual(a.ThemeRefs, b.ThemeRefs);
+    }
+
+    // The value loops probe b by key. With a non-ordinal comparer a successful lookup
+    // does not prove that the exact WinUI key is still present.
+    private static bool ResourceKeysMatch<T>(IReadOnlyDictionary<string, T> a, IReadOnlyDictionary<string, T> b)
+    {
+        if (a.Count != b.Count) return false;
+        if (a.Count == 0 || (a.HasOrdinalKeys() && b.HasOrdinalKeys())) return true;
+        var keys = a.Keys.ToHashSet(StringComparer.Ordinal);
+        return keys.Count == a.Count && keys.SetEquals(b.Keys);
     }
 
     private static bool ResourceLiteralEqual(object? a, object? b)

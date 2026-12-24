@@ -105,7 +105,7 @@ internal static class ComponentNames
 
         var name = type.Name;
         var tick = name.IndexOf('`');
-        sb.Append(tick >= 0 ? name.Substring(0, tick) : name);
+        sb.Append(name, 0, tick >= 0 ? tick : name.Length);
 
         if (!type.IsGenericType) return;
 

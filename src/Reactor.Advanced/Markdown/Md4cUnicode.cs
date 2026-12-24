@@ -7,13 +7,20 @@
 // encoding (high bits = range markers) searched via UnicodeBsearch().
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Microsoft.UI.Reactor.Markdown
 {
+    [InlineArray(3)]
+    internal struct FoldCodepoints
+    {
+        private uint _first;
+    }
+
     internal struct UnicodeFoldInfo
     {
-        public uint[] Codepoints; // length 3
+        public FoldCodepoints Codepoints;
         public int Count;
     }
 
@@ -293,9 +300,6 @@ namespace Microsoft.UI.Reactor.Markdown
 
         public static void GetUnicodeFoldInfo(uint codepoint, ref UnicodeFoldInfo info)
         {
-            if (info.Codepoints == null)
-                info.Codepoints = new uint[3];
-
             // Fast path for ASCII characters.
             if (codepoint <= 0x7f)
             {
@@ -394,6 +398,9 @@ namespace Microsoft.UI.Reactor.Markdown
         /// to the number of chars consumed (1 or 2).
         /// </summary>
         public static uint DecodeUnicode(string str, int off, int size, out int charSize)
+            => DecodeUnicode(str.AsSpan(), off, size, out charSize);
+
+        internal static uint DecodeUnicode(ReadOnlySpan<char> str, int off, int size, out int charSize)
         {
             if (off < size && char.IsHighSurrogate(str[off]))
             {

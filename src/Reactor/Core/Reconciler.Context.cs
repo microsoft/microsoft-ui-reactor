@@ -36,7 +36,7 @@ public sealed partial class Reconciler
     /// </summary>
     internal IDisposable PushContextDisposable<T>(Context<T> context, T value)
     {
-        var dict = new Dictionary<ContextBase, object?>(1) { [context] = value };
+        ArgumentNullException.ThrowIfNull(context, "key");
         // A handler push has no previous value to compare against, so it never enters a
         // provider change; skip checks below it stay on for as long as it is pushed, and it
         // counts as a change for subtrees that compare stamps (ContextStamp).
@@ -44,8 +44,8 @@ public sealed partial class Reconciler
         _dispatchPushedContext = true;
         _hasHandlerPushes = true;
         _contextScope.BumpProviderGeneration();
-        _contextScope.Push(dict);
-        return new PopOnDispose(this, 1);
+        _contextScope.Push(context, value);
+        return new PopOnDispose(this);
     }
 
     // Whether the V1 handler dispatch currently open (see BeginHandlerDispatch) pushed a value.
@@ -507,14 +507,13 @@ public sealed partial class Reconciler
     private sealed class PopOnDispose : IDisposable
     {
         private Reconciler? _owner;
-        private readonly int _count;
-        public PopOnDispose(Reconciler owner, int count) { _owner = owner; _count = count; }
+        public PopOnDispose(Reconciler owner) => _owner = owner;
         public void Dispose()
         {
             var owner = _owner;
             if (owner is null) return;
             _owner = null;
-            owner._contextScope.Pop(_count);
+            owner._contextScope.Pop(1);
             owner._untrackedPushDepth--;
         }
     }
