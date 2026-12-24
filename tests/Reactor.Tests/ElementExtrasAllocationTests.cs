@@ -11,10 +11,8 @@ namespace Microsoft.UI.Reactor.Tests;
 /// <para><b>Why this exists.</b> The M12 control-model benchmark shows flag-off as
 /// byte-identical to baseline, and that measurement is real but narrow: M12's leaves are
 /// extras-free, so their bucket is <c>null</c> and the new field costs nothing. An
-/// element that already carries a behavioral extra — attached properties, theme
-/// bindings, animations, resource overrides, context values — allocates the bucket
-/// regardless, and that bucket is now 24 bytes wider whether or not source mapping is
-/// enabled and whether or not the consumer has the generator at all.</para>
+/// element carrying theme bindings, animations, resource overrides or context values
+/// allocates the full bucket. An attached-only element defers it until explicitly read.</para>
 ///
 /// <para>That cost is accepted rather than hidden: it is bounded (one field on an object
 /// that already exists), proportional to elements carrying extras rather than to all
@@ -67,8 +65,7 @@ public class ElementExtrasAllocationTests
         Assert.True(
             Math.Abs(perInstance - ExpectedBytes) < 0.5,
             $"ElementExtras is {perInstance:F2} B/instance, expected {ExpectedBytes:F2}. " +
-            "Spec 010 bucketed CallSite here, which cost 24 of those bytes and is paid by " +
-            "every element carrying a behavioral extra even when source mapping is off. " +
+            "Spec 010 bucketed CallSite here, which costs 24 of those bytes even when source mapping is off. " +
             "If this grew, another bucketed field was added: measure the new tax and update " +
             "both this number and the cost note in docs/guide/source-mapping.md, rather than " +
             "just relaxing the assertion.");
@@ -133,6 +130,43 @@ public class ElementExtrasAllocationTests
         Assert.Null(a.Attached);
         Assert.Null(b.Attached);
         Assert.Same(a.Extensions, b.Extensions);
+    }
+
+    [Fact]
+    public void GridOnly_DiffEqualityHashAndTagChecks_DoNotMaterializeFullExtras()
+    {
+        var attached = new Dictionary<Type, object> { [typeof(GridAttached)] = new GridAttached(2, 3) };
+        var stamped = new TextBlockElement("cell") { Attached = attached, CallSite = new SourceLocation("Grid.cs", 7, 1) };
+        var previous = new TextBlockElement[1024];
+        var current = new TextBlockElement[previous.Length];
+        long Measure()
+        {
+            // A projection is cached per holder. Neither side may reuse a warmed holder.
+            for (int i = 0; i < previous.Length; i++)
+                previous[i] = new TextBlockElement("cell") { Attached = attached };
+
+            int skipped = 0;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < current.Length; i++)
+            {
+                var cell = current[i] = new TextBlockElement("cell") { Attached = attached };
+                if (Reconciler.NeedsTag(cell) && Element.HasBehavioralExtras(cell)
+                    && Element.CanSkipUpdate(previous[i], cell) && Element.ExtrasEqual(previous[i], cell)
+                    && cell.GetAttached<GridAttached>()?.Column == 3
+                    && cell == stamped && stamped == cell && cell.GetHashCode() == stamped.GetHashCode())
+                    skipped++;
+            }
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(current.Length, skipped);
+            return bytes;
+        }
+
+        Measure();
+        long minimum = long.MaxValue;
+        for (int pass = 0; pass < 5; pass++)
+            minimum = Math.Min(minimum, Measure());
+        GC.KeepAlive(current);
+        Assert.InRange(minimum, 1, 161L * current.Length);
     }
 
     [Fact]

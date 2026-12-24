@@ -194,6 +194,13 @@ when comparing.
 
 ## Allocation: `Alloc/render` + Gen0/1/2 (C# variants)
 
+`/perf` builds each revision's own workload source. When a change touches
+both the framework and the workload, measure the framework first with
+identical harness sources on both sides, then measure the workload change
+against that framework revision. For example, removing an extra
+`StockDataSource.Snapshot()` saves a 4,900-item array even at the skip floor.
+That saving belongs to the sample, not the reconciler.
+
 Each C# `PerfTracker` also brackets the measured render loop with
 `GC.GetTotalAllocatedBytes()` and `GC.CollectionCount(0/1/2)`, snapshotted on the
 first render (so process-startup allocations are excluded) and read again at

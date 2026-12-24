@@ -488,7 +488,7 @@ public sealed partial class Reconciler
     /// </summary>
     internal static void SetElementTagIfNeeded(FrameworkElement control, Element element, bool ownsTeardown)
     {
-        if (ownsTeardown && SkipsCallSiteOnlyTags && element.Extensions is not null
+        if (ownsTeardown && SkipsCallSiteOnlyTags && element.HasExtras
             && control.GetValue(ReactorAttached.StateProperty) is not ReactorState)
         {
             control.SetValue(ReactorAttached.StateProperty, new ReactorState(control) { Element = element });
@@ -525,7 +525,7 @@ public sealed partial class Reconciler
     internal static bool NeedsTag(Element element) =>
         element.HasCallbacks
         || element.Key is not null
-        || (element.Extensions is { } extras && (!SkipsCallSiteOnlyTags || !extras.IsBehaviorallyEmpty))
+        || (element.HasExtras && (!SkipsCallSiteOnlyTags || Element.HasBehavioralExtras(element)))
         || HasReferenceModifiers(element)
         || (IsComponentBoundary(element) && global::Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.Enabled);
 
