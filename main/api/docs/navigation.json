@@ -2824,6 +2824,13 @@
     {
       "children": [
         {
+          "description": "25 added, 43 changed, 1 deprecated, 17 removed, 97 fixed and 3 security fixes.",
+          "kind": "page",
+          "label": "0.1.0-preview.19",
+          "pageId": "filesystem:changelog/v0-1-0-preview-19.md",
+          "route": "/changelog/v0-1-0-preview-19"
+        },
+        {
           "description": "7 added, 9 changed and 15 fixed.",
           "kind": "page",
           "label": "0.1.0-preview.18",

@@ -4,6 +4,7 @@
 
 ## Changelog
 
+- [0.1.0-preview.19](https://microsoft.github.io/microsoft-ui-reactor/main/changelog/v0-1-0-preview-19): 25 added, 43 changed, 1 deprecated, 17 removed, 97 fixed and 3 security fixes.
 - [0.1.0-preview.18](https://microsoft.github.io/microsoft-ui-reactor/main/changelog/v0-1-0-preview-18): 7 added, 9 changed and 15 fixed.
 - [0.1.0-preview.17](https://microsoft.github.io/microsoft-ui-reactor/main/changelog/v0-1-0-preview-17): 21 added, 9 changed, 2 deprecated, 2 removed and 54 fixed.
 - [0.1.0-preview.16](https://microsoft.github.io/microsoft-ui-reactor/main/changelog/v0-1-0-preview-16): 2 added, 49 changed, 1 removed and 7 fixed.

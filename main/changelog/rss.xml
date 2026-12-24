@@ -6,6 +6,13 @@
   <description>Declarative UI framework for native Windows desktop apps in pure C#.</description>
   <atom:link href="https://microsoft.github.io/microsoft-ui-reactor/main/changelog/rss.xml" rel="self" type="application/rss+xml" />
   <item>
+    <title>0.1.0-preview.19</title>
+    <link>https://microsoft.github.io/microsoft-ui-reactor/main/changelog/v0-1-0-preview-19</link>
+    <guid isPermaLink="true">https://microsoft.github.io/microsoft-ui-reactor/main/changelog/v0-1-0-preview-19</guid>
+    <description>25 added, 43 changed, 1 deprecated, 17 removed, 97 fixed and 3 security fixes.</description>
+    <pubDate>Wed, 23 Dec 2026 00:00:00 GMT</pubDate>
+  </item>
+  <item>
     <title>0.1.0-preview.18</title>
     <link>https://microsoft.github.io/microsoft-ui-reactor/main/changelog/v0-1-0-preview-18</link>
     <guid isPermaLink="true">https://microsoft.github.io/microsoft-ui-reactor/main/changelog/v0-1-0-preview-18</guid>

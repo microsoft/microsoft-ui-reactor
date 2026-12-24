@@ -59,7 +59,7 @@ yourself, in a Debug-only `ItemGroup`:
 
 ```xml
 <ItemGroup Condition="'$(Configuration)' == 'Debug'">
-  <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="0.1.0-preview.18" />
+  <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="0.1.0-preview.19" />
   <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport" Value="true" Trim="true" />
 </ItemGroup>
 ```

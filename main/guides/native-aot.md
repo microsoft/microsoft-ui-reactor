@@ -383,7 +383,7 @@ The project file of `hello-world-aot-devtools-on` adds the first two:
 </ItemGroup>
 
 <ItemGroup>
-  <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="0.1.0-preview.18" />
+  <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="0.1.0-preview.19" />
 </ItemGroup>
 ```
 
@@ -413,7 +413,7 @@ code 2:
 
 ```text
 [reactor] The in-app preview host (--devtools run) is off in this build: it needs the Reactor.DevtoolsSupport switch, which is on in Debug unless ReactorDiagnostics or Reactor.DevtoolsSupport is set to false. Run a Debug build instead, for example `winapp run . --devtools on -- --devtools run <Name>` (Debug is winapp's default). It also needs the Microsoft.UI.Reactor.Devtools package, referenced for Debug:
-  <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="0.1.0-preview.18" Condition="'$(Configuration)' == 'Debug'" />
+  <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="0.1.0-preview.19" Condition="'$(Configuration)' == 'Debug'" />
 ```
 
 The WinUI DevTools in the winapp CLI need none of this: they attach to an AOT
