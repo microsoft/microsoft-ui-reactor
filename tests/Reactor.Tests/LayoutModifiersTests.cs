@@ -262,12 +262,18 @@ public class LayoutModifiersTests
         };
         Assert.NotEqual(plain, plain with { FontSize = 0 });
         Assert.NotEqual(plain, plain with { TextTrimming = default(TextTrimming) });
+        var defaults = styled with { FontSize = 0, TextTrimming = default(TextTrimming) };
+        var copy = defaults with { Content = "copy" };
+        Assert.Equal(0d, copy.FontSize);
+        Assert.Equal(default(TextTrimming), copy.TextTrimming);
         var cleared = styled with
         {
             FontSize = null, LineHeight = null, TextTrimming = null, HorizontalAlignment = null,
             FontStyle = null, TextWrapping = null, TextAlignment = null,
         };
         Assert.Equal(plain, cleared);
+        Assert.Null(cleared.FontSize);
+        Assert.Null(cleared.TextTrimming);
         Assert.Equal(plain.GetHashCode(), cleared.GetHashCode());
         Assert.Equal(TextTrimming.WordEllipsis, styled.TextTrimming);
         Assert.Equal(20, styled.LineHeight);

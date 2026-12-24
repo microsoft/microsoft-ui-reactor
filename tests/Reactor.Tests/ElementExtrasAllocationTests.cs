@@ -133,30 +133,40 @@ public class ElementExtrasAllocationTests
     }
 
     [Fact]
-    public void GridOnly_SkipAndTagChecks_DoNotMaterializeFullExtras()
+    public void GridOnly_DiffEqualityHashAndTagChecks_DoNotMaterializeFullExtras()
     {
         var attached = new Dictionary<Type, object> { [typeof(GridAttached)] = new GridAttached(2, 3) };
-        var previous = new TextBlockElement("cell") { Attached = attached };
-        var sink = new TextBlockElement[1024];
-        int Visit()
+        var stamped = new TextBlockElement("cell") { Attached = attached, CallSite = new SourceLocation("Grid.cs", 7, 1) };
+        var previous = new TextBlockElement[1024];
+        var current = new TextBlockElement[previous.Length];
+        long Measure()
         {
+            // A projection is cached per holder. Neither side may reuse a warmed holder.
+            for (int i = 0; i < previous.Length; i++)
+                previous[i] = new TextBlockElement("cell") { Attached = attached };
+
             int skipped = 0;
-            for (int i = 0; i < sink.Length; i++)
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < current.Length; i++)
             {
-                var cell = sink[i] = new TextBlockElement("cell") { Attached = attached };
+                var cell = current[i] = new TextBlockElement("cell") { Attached = attached };
                 if (Reconciler.NeedsTag(cell) && Element.HasBehavioralExtras(cell)
-                    && Element.CanSkipUpdate(previous, cell) && cell.GetAttached<GridAttached>()?.Column == 3)
+                    && Element.CanSkipUpdate(previous[i], cell) && Element.ExtrasEqual(previous[i], cell)
+                    && cell.GetAttached<GridAttached>()?.Column == 3
+                    && cell == stamped && stamped == cell && cell.GetHashCode() == stamped.GetHashCode())
                     skipped++;
             }
-            return skipped;
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(current.Length, skipped);
+            return bytes;
         }
-        Visit();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        int hits = Visit();
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        GC.KeepAlive(sink);
-        Assert.Equal(sink.Length, hits);
-        Assert.InRange(bytes, 1, 161L * sink.Length);
+
+        Measure();
+        long minimum = long.MaxValue;
+        for (int pass = 0; pass < 5; pass++)
+            minimum = Math.Min(minimum, Measure());
+        GC.KeepAlive(current);
+        Assert.InRange(minimum, 1, 161L * current.Length);
     }
 
     [Fact]

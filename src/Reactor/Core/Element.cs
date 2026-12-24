@@ -1709,25 +1709,30 @@ internal readonly struct ExtrasSlot : global::System.IEquatable<ExtrasSlot>
         }
     }
 
-    /// <summary>
-    /// The bucket if it carries behavior, otherwise null — collapsing "no bucket" and
-    /// "diagnostic-metadata-only bucket" onto the same value.
-    /// </summary>
-    private ElementExtras? Behavioral => Value is { IsBehaviorallyEmpty: false } extras ? extras : null;
+    // Stamping a compact element or clearing its last other extra can leave the
+    // same dictionary in a full bucket. Don't project the compact side just to
+    // compare or hash it. Derived records must retain their own equality contract.
+    private IReadOnlyDictionary<Type, object>? AttachedForEquality => _storage switch
+    {
+        AttachedOnly compact => compact.Items,
+        ElementExtras { Attached: { } items, HasOtherBehavior: false } extras
+            when extras.GetType() == typeof(ElementExtras) => items,
+        _ => null,
+    };
+
+    private ElementExtras? Behavioral => Full is { IsBehaviorallyEmpty: false } extras ? extras : null;
 
     public bool Equals(ExtrasSlot other)
     {
         if (ReferenceEquals(_storage, other._storage)) return true;
-        if (_storage is null || other._storage is null)
-            return (_storage ?? other._storage) is ElementExtras { IsBehaviorallyEmpty: true };
-        if (_storage is AttachedOnly a && other._storage is AttachedOnly b)
-            return EqualityComparer<IReadOnlyDictionary<Type, object>>.Default.Equals(a.Items, b.Items);
+        if (_storage is AttachedOnly || other._storage is AttachedOnly)
+            return EqualityComparer<IReadOnlyDictionary<Type, object>>.Default.Equals(AttachedForEquality, other.AttachedForEquality);
         return global::System.Collections.Generic.EqualityComparer<ElementExtras?>.Default.Equals(Behavioral, other.Behavioral);
     }
 
     public override bool Equals(object? obj) => obj is ExtrasSlot other && Equals(other);
 
-    public override int GetHashCode() => Behavioral?.GetHashCode() ?? 0;
+    public override int GetHashCode() => AttachedForEquality?.GetHashCode() ?? Behavioral?.GetHashCode() ?? 0;
 
     public static bool operator ==(ExtrasSlot left, ExtrasSlot right) => left.Equals(right);
 
@@ -1770,16 +1775,13 @@ internal sealed record AnimationExtras
 /// <c>with</c>-writers behave exactly as before. Unlike
 /// <see cref="ElementModifiers"/> nothing merges Extras, so there is no Merge.
 ///
-/// <para><b>Construction-cost tradeoff (spec 047 §4.4 / §11.6):</b> the common
-/// no-extras leaf now saves a reference slot (the §4.4 win), but each
-/// extra-setting fluent call (<c>.Grid()</c>, <c>.Background(Theme…)</c>,
-/// <c>.Animate()</c>, <c>.Provide()</c>, …) clones this sub-record <em>in
-/// addition to</em> the <see cref="Element"/> clone — so an element that sets
-/// several extras does N small <c>ElementExtras</c> allocations during
-/// construction where the inline layout did zero. Net win for the common case;
-/// watch the §11.6 byte-gate M2/M3 (callback/modifier-heavy leaves) when it is
-/// measured on the baseline box, as those are the construction-cost-sensitive
-/// scenarios.</para>
+/// <para><b>Construction cost (spec 047 §4.4 / §11.6):</b> a leaf without
+/// extras needs no bucket. Adding only attached properties, for example with
+/// <c>.Grid()</c>, uses a compact holder. Reading <see cref="Element.Attached"/>,
+/// comparing elements and hashing them do not need the full bucket. Reading
+/// <see cref="Element.Extensions"/> materializes it on demand. Adding another
+/// extra such as <c>.Provide()</c> builds a full bucket on the new element;
+/// subsequent extra-setting calls copy that bucket along with the element.</para>
 /// </summary>
 /// <remarks>Spec 047 §4.4.</remarks>
 public record ElementExtras
@@ -2013,12 +2015,13 @@ public record ElementExtras
     /// would drop or mis-key. A source location installs no runtime bookkeeping
     /// and is safe to drop, so they test this instead of raw nullness.</para>
     /// </summary>
-    internal bool IsBehaviorallyEmpty =>
-        Attached is null
-        && Animations == AnimationExtras.Empty
-        && ThemeBindings is null
-        && ResourceOverrides is null
-        && ContextValues is null;
+    internal bool IsBehaviorallyEmpty => Attached is null && !HasOtherBehavior;
+
+    internal bool HasOtherBehavior =>
+        Animations != AnimationExtras.Empty
+        || ThemeBindings is not null
+        || ResourceOverrides is not null
+        || ContextValues is not null;
 }
 
 public partial record ElementModifiers

@@ -52,6 +52,24 @@ public class ElementExtrasBucketTests
     }
 
     [Fact]
+    public void IndependentCompactHolders_CompareByDictionaryBeforeAndAfterProjection()
+    {
+        var dict = new Dictionary<Type, object> { [typeof(GridAttached)] = new GridAttached(2, 3) };
+        var a = Base with { Attached = dict };
+        var b = Base with { Attached = dict };
+        Assert.Equal(a, b);
+        int hash = a.GetHashCode();
+        Assert.Equal(hash, b.GetHashCode());
+        Assert.Same(dict, a.Extensions!.Attached);
+        Assert.Equal(a, b);
+        Assert.Equal(hash, a.GetHashCode());
+        Assert.Equal(hash, b.GetHashCode());
+        Assert.NotEqual(a, b with { Extensions = new DerivedExtras { Attached = dict } });
+    }
+
+    private sealed record DerivedExtras : ElementExtras;
+
+    [Fact]
     public void AttachedOnly_Expansion_Preserves_Identity_Equality_And_Other_Extras()
     {
         var dict = new Dictionary<Type, object> { [typeof(GridAttached)] = new GridAttached(2, 3) };
