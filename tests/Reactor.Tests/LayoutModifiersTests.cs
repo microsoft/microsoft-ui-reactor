@@ -203,15 +203,15 @@ public class LayoutModifiersTests
             },
         });
 
-        // Include the leaf as well as all three records. Previously 1,080 B on x64.
-        Assert.InRange(bytes, 1, 672);
+        // Include the leaf as well as all three records.
+        Assert.InRange(bytes, 1, 480);
     }
 
     [Fact]
     public void Empty_Modifier_Records_Stay_At_Their_Measured_Sizes()
     {
-        Check(static () => new ElementModifiers(), 248);
-        Check(static () => new LayoutModifiers(), 248);
+        Check(static () => new ElementModifiers(), 168);
+        Check(static () => new LayoutModifiers(), 176);
         Check(static () => new VisualModifiers(), 72);
 
         static void Check<T>(Func<T> build, int expected) where T : class
@@ -222,6 +222,64 @@ public class LayoutModifiersTests
                 "If the size change is intentional, update the measured number here and in " +
                 "docs/_pipeline/templates/modifier-system.md.dt and regenerate the guide.");
         }
+    }
+
+    [Fact]
+    public void Packed_Values_Distinguish_Unset_From_Default_And_Clear_The_Previous_Payload()
+    {
+        var empty = new LayoutModifiers();
+        var sized = empty with
+        {
+            Width = double.NaN, Height = 0, MinWidth = 1, MaxWidth = double.PositiveInfinity,
+            Padding = default(Thickness), RequestedTheme = ElementTheme.Default,
+        };
+        Assert.NotEqual(empty, empty with { Height = 0 });
+        Assert.NotEqual(empty, empty with { Padding = default(Thickness) });
+        Assert.NotEqual(empty, empty with { RequestedTheme = ElementTheme.Default });
+        Assert.Equal(sized, sized.Merge(empty));
+        Assert.True(double.IsNaN(sized.Width!.Value));
+        var cleared = sized with
+        {
+            Width = null, Height = null, MinWidth = null, MaxWidth = null, Padding = null, RequestedTheme = null,
+        };
+        Assert.Equal(empty, cleared);
+        Assert.Equal(empty.GetHashCode(), cleared.GetHashCode());
+        Assert.Equal(Measure(() => new LayoutModifiers()), Measure(() => new LayoutModifiers
+        {
+            MinWidth = 1, MinHeight = 2, MaxWidth = 3, MaxHeight = 4,
+        }));
+    }
+
+    [Fact]
+    public void TextBlock_Clone_RoundTrips_Explicit_Defaults_Without_Allocating_Options()
+    {
+        var plain = new TextBlockElement("label");
+        var styled = plain with
+        {
+            FontSize = 16, LineHeight = 20, TextTrimming = TextTrimming.WordEllipsis,
+            HorizontalAlignment = HorizontalAlignment.Right, FontStyle = global::Windows.UI.Text.FontStyle.Italic,
+            TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
+        };
+        Assert.NotEqual(plain, plain with { FontSize = 0 });
+        Assert.NotEqual(plain, plain with { TextTrimming = default(TextTrimming) });
+        var defaults = styled with { FontSize = 0, TextTrimming = default(TextTrimming) };
+        var copy = defaults with { Content = "copy" };
+        Assert.Equal(0d, copy.FontSize);
+        Assert.Equal(default(TextTrimming), copy.TextTrimming);
+        var cleared = styled with
+        {
+            FontSize = null, LineHeight = null, TextTrimming = null, HorizontalAlignment = null,
+            FontStyle = null, TextWrapping = null, TextAlignment = null,
+        };
+        Assert.Equal(plain, cleared);
+        Assert.Null(cleared.FontSize);
+        Assert.Null(cleared.TextTrimming);
+        Assert.Equal(plain.GetHashCode(), cleared.GetHashCode());
+        Assert.Equal(TextTrimming.WordEllipsis, styled.TextTrimming);
+        Assert.Equal(20, styled.LineHeight);
+        var bytes = Measure(() => plain with { Content = "next" });
+        Assert.InRange(bytes, 1, 128);
+        Assert.Equal(bytes, Measure(() => plain with { MaxLines = 3, TextTrimming = TextTrimming.WordEllipsis }));
     }
 
     [Fact]
@@ -241,6 +299,9 @@ public class LayoutModifiersTests
         var first = empty with
         {
             OnTapped = static (_, _) => { },
+            OnMountAction = static _ => { },
+            ToolTip = "hint",
+            IsDragRegion = false,
             MarginInlineStart = 0,
             Rotation = 0,
             BorderThickness = new Thickness(4),
@@ -248,6 +309,9 @@ public class LayoutModifiersTests
         var second = empty with
         {
             OnLostFocus = static (_, _) => { },
+            OnUpdateAction = static _ => { },
+            ToolTipPlacement = Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Top,
+            ElementSoundMode = ElementSoundMode.Off,
             PaddingInlineEnd = 12,
             Scale = new(2),
             CornerRadius = new CornerRadius(3),
@@ -256,6 +320,9 @@ public class LayoutModifiersTests
         Assert.Equal(first with
         {
             OnLostFocus = second.OnLostFocus,
+            OnUpdateAction = second.OnUpdateAction,
+            ToolTipPlacement = second.ToolTipPlacement,
+            ElementSoundMode = second.ElementSoundMode,
             PaddingInlineEnd = 12,
             Scale = new(2),
             CornerRadius = new CornerRadius(3),
@@ -266,6 +333,8 @@ public class LayoutModifiersTests
         var cleared = merged with
         {
             OnTapped = null, OnLostFocus = null,
+            OnMountAction = null, OnUpdateAction = null,
+            ToolTip = null, ToolTipPlacement = null, IsDragRegion = null, ElementSoundMode = null,
             MarginInlineStart = null, PaddingInlineEnd = null,
             Rotation = null, Scale = null, BorderThickness = null, CornerRadius = null,
         };

@@ -96,6 +96,9 @@ table compares the optimized variant against.
 Same workload, same UI, same `Component`/`Render()` shape, but the
 inner-loop cell construction follows the spec-034 §B/§C idioms:
 
+- As in the Rust grid, the component takes one initial stock snapshot and
+  one per update. It does not copy the full array again just to supply
+  an already initialized `UseState` slot.
 - Cells are built via direct `new TextBlockElement { … }` initializer
   with `Modifiers = new ElementModifiers { Layout = …, Visual = … }`
   buckets — bypasses the `with`-clone steps the fluent chain produces.

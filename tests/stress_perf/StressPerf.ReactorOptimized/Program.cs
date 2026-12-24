@@ -66,11 +66,16 @@ class StockGridApp : Component
     public override Element Render()
     {
         var sourceRef = UseRef<StockDataSource?>(null);
-        if (sourceRef.Current == null)
-            sourceRef.Current = new StockDataSource();
-        var source = sourceRef.Current;
-
-        var (data, setData) = UseState(source.Snapshot());
+        // Like the Rust grid, snapshot once at creation and once per tick. UseState
+        // ignores its initial value on subsequent renders, but C# still evaluates it.
+        var initialData = Array.Empty<StockItem>();
+        if (sourceRef.Current is null)
+        {
+            var source = new StockDataSource();
+            initialData = source.Snapshot();
+            sourceRef.Current = source;
+        }
+        var (data, setData) = UseState(initialData);
         // Track which indices changed in the most recent Update() call so
         // UseMemoCellsByIndex (below) only re-runs the builder for those.
         // First render sees an empty list, which means "full reuse" — but

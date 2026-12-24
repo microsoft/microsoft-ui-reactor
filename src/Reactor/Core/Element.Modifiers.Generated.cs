@@ -102,6 +102,95 @@ internal static partial class ModifierEquality
 
 public partial record ElementModifiers
 {
+    private Overlays _overlays = Overlays.Empty;
+    private sealed record Overlays
+    {
+        internal static readonly Overlays Empty = new();
+        internal global::Microsoft.UI.Reactor.Core.Element? RichToolTip { get; init; }
+        internal string? ToolTip { get; init; }
+        internal global::Microsoft.UI.Xaml.Controls.Primitives.PlacementMode? ToolTipPlacement { get; init; }
+        internal global::Microsoft.UI.Reactor.Core.Element? AttachedFlyout { get; init; }
+        internal global::Microsoft.UI.Reactor.Core.Element? ContextFlyout { get; init; }
+
+        internal Overlays Merge(Overlays other) =>
+            ReferenceEquals(other, Empty) || ReferenceEquals(this, other) ? this :
+            ReferenceEquals(this, Empty) ? other : this with
+            {
+                RichToolTip = other.RichToolTip ?? RichToolTip,
+                ToolTip = other.ToolTip ?? ToolTip,
+                ToolTipPlacement = other.ToolTipPlacement ?? ToolTipPlacement,
+                AttachedFlyout = other.AttachedFlyout ?? AttachedFlyout,
+                ContextFlyout = other.ContextFlyout ?? ContextFlyout,
+            };
+    }
+
+    public partial global::Microsoft.UI.Reactor.Core.Element? RichToolTip
+    {
+        get => _overlays.RichToolTip;
+        init { if (value is not null || _overlays.RichToolTip is not null) _overlays = _overlays with { RichToolTip = value }; }
+    }
+    public partial string? ToolTip
+    {
+        get => _overlays.ToolTip;
+        init { if (value is not null || _overlays.ToolTip is not null) _overlays = _overlays with { ToolTip = value }; }
+    }
+    public partial global::Microsoft.UI.Xaml.Controls.Primitives.PlacementMode? ToolTipPlacement
+    {
+        get => _overlays.ToolTipPlacement;
+        init { if (value is not null || _overlays.ToolTipPlacement is not null) _overlays = _overlays with { ToolTipPlacement = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Core.Element? AttachedFlyout
+    {
+        get => _overlays.AttachedFlyout;
+        init { if (value is not null || _overlays.AttachedFlyout is not null) _overlays = _overlays with { AttachedFlyout = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Core.Element? ContextFlyout
+    {
+        get => _overlays.ContextFlyout;
+        init { if (value is not null || _overlays.ContextFlyout is not null) _overlays = _overlays with { ContextFlyout = value }; }
+    }
+
+    private ControlOptions _controlOptions = ControlOptions.Empty;
+    private sealed record ControlOptions
+    {
+        internal static readonly ControlOptions Empty = new();
+        internal bool? IsDragRegion { get; init; }
+        internal global::Microsoft.UI.Xaml.ElementSoundMode? ElementSoundMode { get; init; }
+        internal global::Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel? HeadingLevel { get; init; }
+        internal global::Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode? XYFocusKeyboardNavigation { get; init; }
+
+        internal ControlOptions Merge(ControlOptions other) =>
+            ReferenceEquals(other, Empty) || ReferenceEquals(this, other) ? this :
+            ReferenceEquals(this, Empty) ? other : this with
+            {
+                IsDragRegion = other.IsDragRegion ?? IsDragRegion,
+                ElementSoundMode = other.ElementSoundMode ?? ElementSoundMode,
+                HeadingLevel = other.HeadingLevel ?? HeadingLevel,
+                XYFocusKeyboardNavigation = other.XYFocusKeyboardNavigation ?? XYFocusKeyboardNavigation,
+            };
+    }
+
+    public partial bool? IsDragRegion
+    {
+        get => _controlOptions.IsDragRegion;
+        init { if (value is not null || _controlOptions.IsDragRegion is not null) _controlOptions = _controlOptions with { IsDragRegion = value }; }
+    }
+    public partial global::Microsoft.UI.Xaml.ElementSoundMode? ElementSoundMode
+    {
+        get => _controlOptions.ElementSoundMode;
+        init { if (value is not null || _controlOptions.ElementSoundMode is not null) _controlOptions = _controlOptions with { ElementSoundMode = value }; }
+    }
+    public partial global::Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel? HeadingLevel
+    {
+        get => _controlOptions.HeadingLevel;
+        init { if (value is not null || _controlOptions.HeadingLevel is not null) _controlOptions = _controlOptions with { HeadingLevel = value }; }
+    }
+    public partial global::Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode? XYFocusKeyboardNavigation
+    {
+        get => _controlOptions.XYFocusKeyboardNavigation;
+        init { if (value is not null || _controlOptions.XYFocusKeyboardNavigation is not null) _controlOptions = _controlOptions with { XYFocusKeyboardNavigation = value }; }
+    }
+
     private Handlers _handlers = Handlers.Empty;
     private sealed record Handlers
     {
@@ -385,6 +474,47 @@ public partial record ElementModifiers
         init { if (value is not null || _interactions.Backdrop is not null) _interactions = _interactions with { Backdrop = value }; }
     }
 
+    private Lifecycle _lifecycle = Lifecycle.Empty;
+    private sealed record Lifecycle
+    {
+        internal static readonly Lifecycle Empty = new();
+        internal global::System.Action<Microsoft.UI.Xaml.FrameworkElement>? OnMountAction { get; init; }
+        internal global::System.Action<Microsoft.UI.Xaml.FrameworkElement>? OnUpdateAction { get; init; }
+        internal global::System.Action<Microsoft.UI.Xaml.FrameworkElement>? OnUnmountAction { get; init; }
+        internal global::Microsoft.UI.Reactor.Input.ElementRef? Ref { get; init; }
+
+        internal Lifecycle Merge(Lifecycle other) =>
+            ReferenceEquals(other, Empty) || ReferenceEquals(this, other) ? this :
+            ReferenceEquals(this, Empty) ? other : this with
+            {
+                OnMountAction = other.OnMountAction ?? OnMountAction,
+                OnUpdateAction = other.OnUpdateAction ?? OnUpdateAction,
+                OnUnmountAction = other.OnUnmountAction ?? OnUnmountAction,
+                Ref = other.Ref ?? Ref,
+            };
+    }
+
+    public partial global::System.Action<Microsoft.UI.Xaml.FrameworkElement>? OnMountAction
+    {
+        get => _lifecycle.OnMountAction;
+        init { if (value is not null || _lifecycle.OnMountAction is not null) _lifecycle = _lifecycle with { OnMountAction = value }; }
+    }
+    internal partial global::System.Action<Microsoft.UI.Xaml.FrameworkElement>? OnUpdateAction
+    {
+        get => _lifecycle.OnUpdateAction;
+        init { if (value is not null || _lifecycle.OnUpdateAction is not null) _lifecycle = _lifecycle with { OnUpdateAction = value }; }
+    }
+    public partial global::System.Action<Microsoft.UI.Xaml.FrameworkElement>? OnUnmountAction
+    {
+        get => _lifecycle.OnUnmountAction;
+        init { if (value is not null || _lifecycle.OnUnmountAction is not null) _lifecycle = _lifecycle with { OnUnmountAction = value }; }
+    }
+    public partial global::Microsoft.UI.Reactor.Input.ElementRef? Ref
+    {
+        get => _lifecycle.Ref;
+        init { if (value is not null || _lifecycle.Ref is not null) _lifecycle = _lifecycle with { Ref = value }; }
+    }
+
     public partial ElementModifiers Merge(ElementModifiers other)
     {
         // Merge buckets at sub-record level. Naming a shim'd property inside the with { } here
@@ -400,33 +530,23 @@ public partial record ElementModifiers
         {
             Layout = mergedLayout,
             Visual = mergedVisual,
-            RichToolTip = other.RichToolTip ?? RichToolTip,
-            ToolTip = other.ToolTip ?? ToolTip,
-            ToolTipPlacement = other.ToolTipPlacement ?? ToolTipPlacement,
-            AttachedFlyout = other.AttachedFlyout ?? AttachedFlyout,
-            ContextFlyout = other.ContextFlyout ?? ContextFlyout,
             IsEnabled = other.IsEnabled ?? IsEnabled,
             AutomationName = other.AutomationName ?? AutomationName,
             AutomationId = other.AutomationId ?? AutomationId,
-            IsDragRegion = other.IsDragRegion ?? IsDragRegion,
-            ElementSoundMode = other.ElementSoundMode ?? ElementSoundMode,
-            HeadingLevel = other.HeadingLevel ?? HeadingLevel,
             IsTabStop = other.IsTabStop ?? IsTabStop,
             IsHitTestVisible = other.IsHitTestVisible ?? IsHitTestVisible,
             TabIndex = other.TabIndex ?? TabIndex,
             AccessKey = other.AccessKey ?? AccessKey,
-            XYFocusKeyboardNavigation = other.XYFocusKeyboardNavigation ?? XYFocusKeyboardNavigation,
             FontFamily = other.FontFamily ?? FontFamily,
             FontSize = other.FontSize ?? FontSize,
             FontWeight = other.FontWeight ?? FontWeight,
-            OnMountAction = other.OnMountAction ?? OnMountAction,
-            OnUpdateAction = other.OnUpdateAction ?? OnUpdateAction,
-            OnUnmountAction = other.OnUnmountAction ?? OnUnmountAction,
-            Ref = other.Ref ?? Ref,
+            _overlays = _overlays.Merge(other._overlays),
+            _controlOptions = _controlOptions.Merge(other._controlOptions),
             _handlers = _handlers.Merge(other._handlers),
             _pointerHandlers = _pointerHandlers.Merge(other._pointerHandlers),
             _keyHandlers = _keyHandlers.Merge(other._keyHandlers),
             _interactions = _interactions.Merge(other._interactions),
+            _lifecycle = _lifecycle.Merge(other._lifecycle),
             Accessibility = other.Accessibility is not null
                 ? (Accessibility is not null ? Accessibility.Merge(other.Accessibility) : other.Accessibility)
                 : Accessibility,
@@ -484,6 +604,97 @@ public partial record LayoutModifiers
         init { if (value is not null || _insets.BorderInlineStart is not null) _insets = _insets with { BorderInlineStart = value }; }
     }
 
+    private readonly global::Microsoft.UI.Xaml.ElementTheme _requestedTheme;
+    private readonly bool _hasRequestedTheme;
+    public partial global::Microsoft.UI.Xaml.ElementTheme? RequestedTheme
+    {
+        get => _hasRequestedTheme ? _requestedTheme : null;
+        init { _requestedTheme = value.GetValueOrDefault(); _hasRequestedTheme = value.HasValue; }
+    }
+    private readonly global::Microsoft.UI.Xaml.Thickness _margin;
+    private readonly bool _hasMargin;
+    public partial global::Microsoft.UI.Xaml.Thickness? Margin
+    {
+        get => _hasMargin ? _margin : null;
+        init { _margin = value.GetValueOrDefault(); _hasMargin = value.HasValue; }
+    }
+    private readonly global::Microsoft.UI.Xaml.Thickness _padding;
+    private readonly bool _hasPadding;
+    public partial global::Microsoft.UI.Xaml.Thickness? Padding
+    {
+        get => _hasPadding ? _padding : null;
+        init { _padding = value.GetValueOrDefault(); _hasPadding = value.HasValue; }
+    }
+    private readonly double _width;
+    private readonly bool _hasWidth;
+    public partial double? Width
+    {
+        get => _hasWidth ? _width : null;
+        init { _width = value.GetValueOrDefault(); _hasWidth = value.HasValue; }
+    }
+    private readonly double _height;
+    private readonly bool _hasHeight;
+    public partial double? Height
+    {
+        get => _hasHeight ? _height : null;
+        init { _height = value.GetValueOrDefault(); _hasHeight = value.HasValue; }
+    }
+    private readonly double _minWidth;
+    private readonly bool _hasMinWidth;
+    public partial double? MinWidth
+    {
+        get => _hasMinWidth ? _minWidth : null;
+        init { _minWidth = value.GetValueOrDefault(); _hasMinWidth = value.HasValue; }
+    }
+    private readonly double _minHeight;
+    private readonly bool _hasMinHeight;
+    public partial double? MinHeight
+    {
+        get => _hasMinHeight ? _minHeight : null;
+        init { _minHeight = value.GetValueOrDefault(); _hasMinHeight = value.HasValue; }
+    }
+    private readonly double _maxWidth;
+    private readonly bool _hasMaxWidth;
+    public partial double? MaxWidth
+    {
+        get => _hasMaxWidth ? _maxWidth : null;
+        init { _maxWidth = value.GetValueOrDefault(); _hasMaxWidth = value.HasValue; }
+    }
+    private readonly double _maxHeight;
+    private readonly bool _hasMaxHeight;
+    public partial double? MaxHeight
+    {
+        get => _hasMaxHeight ? _maxHeight : null;
+        init { _maxHeight = value.GetValueOrDefault(); _hasMaxHeight = value.HasValue; }
+    }
+    private readonly global::Microsoft.UI.Xaml.HorizontalAlignment _horizontalAlignment;
+    private readonly bool _hasHorizontalAlignment;
+    public partial global::Microsoft.UI.Xaml.HorizontalAlignment? HorizontalAlignment
+    {
+        get => _hasHorizontalAlignment ? _horizontalAlignment : null;
+        init { _horizontalAlignment = value.GetValueOrDefault(); _hasHorizontalAlignment = value.HasValue; }
+    }
+    private readonly global::Microsoft.UI.Xaml.VerticalAlignment _verticalAlignment;
+    private readonly bool _hasVerticalAlignment;
+    public partial global::Microsoft.UI.Xaml.VerticalAlignment? VerticalAlignment
+    {
+        get => _hasVerticalAlignment ? _verticalAlignment : null;
+        init { _verticalAlignment = value.GetValueOrDefault(); _hasVerticalAlignment = value.HasValue; }
+    }
+    private readonly global::Microsoft.UI.Xaml.HorizontalAlignment _horizontalContentAlignment;
+    private readonly bool _hasHorizontalContentAlignment;
+    public partial global::Microsoft.UI.Xaml.HorizontalAlignment? HorizontalContentAlignment
+    {
+        get => _hasHorizontalContentAlignment ? _horizontalContentAlignment : null;
+        init { _horizontalContentAlignment = value.GetValueOrDefault(); _hasHorizontalContentAlignment = value.HasValue; }
+    }
+    private readonly global::Microsoft.UI.Xaml.VerticalAlignment _verticalContentAlignment;
+    private readonly bool _hasVerticalContentAlignment;
+    public partial global::Microsoft.UI.Xaml.VerticalAlignment? VerticalContentAlignment
+    {
+        get => _hasVerticalContentAlignment ? _verticalContentAlignment : null;
+        init { _verticalContentAlignment = value.GetValueOrDefault(); _hasVerticalContentAlignment = value.HasValue; }
+    }
     public partial LayoutModifiers Merge(LayoutModifiers other) => this with
     {
         RequestedTheme = other.RequestedTheme ?? RequestedTheme,
