@@ -577,28 +577,6 @@ Declared in `ElementExtensions`.
 | --- | --- | --- |
 | `handler` | `Action<bool>?` |  |
 
-## `IsReadOnly`
-
-```csharp
-RatingControlElement IsReadOnly(this RatingControlElement el, bool readOnly = true)
-TextBoxElement IsReadOnly(this TextBoxElement el, bool readOnly = true)
-```
-
-Declared in `ElementExtensions`.
-
-| Overload | Description |
-| --- | --- |
-| `IsReadOnly(RatingControlElement, bool)` | Sets whether the RatingControl is read-only. |
-| `IsReadOnly(TextBoxElement, bool)` | Sets whether the text field is read-only. |
-
-**Applies to:** [`RatingControlElement`](../elements/input.md#ratingcontrolelement), [`TextBoxElement`](../elements/input.md#textboxelement).
-
-**Parameters**
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `readOnly` | `bool` | `true` |  |
-
 ## `IsSpellCheckEnabled`
 
 Enable or disable built-in spell-check.
