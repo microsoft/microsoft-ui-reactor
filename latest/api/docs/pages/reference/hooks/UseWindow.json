@@ -1,0 +1,11 @@
+{
+  "contentType": "doc",
+  "json": "https://microsoft.github.io/microsoft-ui-reactor/latest/api/docs/pages/reference/hooks/UseWindow.json",
+  "lastModified": null,
+  "locale": "",
+  "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/latest/reference/hooks/UseWindow.md",
+  "route": "/reference/hooks/UseWindow",
+  "title": "UseWindow",
+  "url": "https://microsoft.github.io/microsoft-ui-reactor/latest/reference/hooks/UseWindow",
+  "markdown": "---\ntitle: \"UseWindow\"\nseo:\n  description: \"Resolves the ReactorWindow whose host renders this component — including nested components and virtualized rows realized outside the host's render pass — or null when it has no owning window (tray-flyout content, ReactorHostControl embeds). O(1) field read; no subscription, no re-render trigger. (spec 036 §7 / §7.1)\"\n---\n\nResolves the [`ReactorWindow`](/microsoft-ui-reactor/latest/reference/hosting/ReactorWindow) whose host renders this component — including nested components and virtualized rows realized outside the host's render pass — or `null` when it has no owning window (tray-flyout content, `ReactorHostControl` embeds). O(1) field read; no subscription, no re-render trigger. (spec 036 §7 / §7.1)\n\n```csharp\npublic ReactorWindow? UseWindow()\n```\n\nDeclared on [`RenderContext`](/microsoft-ui-reactor/latest/reference/components/RenderContext).\n\n**Learn more:** [Windows](/microsoft-ui-reactor/latest/guides/windows), [Advanced Windowing](/microsoft-ui-reactor/latest/guides/windowing-advanced), [Hooks](/microsoft-ui-reactor/latest/guides/hooks)\n\n## Use from a class component [#use-from-a-class-component]\n\nClass components can call the same hook directly. These overloads forward to the ones above:\n\n```csharp\nprotected ReactorWindow? UseWindow()\n```\n"
+}

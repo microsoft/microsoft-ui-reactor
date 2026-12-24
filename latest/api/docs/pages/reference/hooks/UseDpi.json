@@ -1,0 +1,11 @@
+{
+  "contentType": "doc",
+  "json": "https://microsoft.github.io/microsoft-ui-reactor/latest/api/docs/pages/reference/hooks/UseDpi.json",
+  "lastModified": null,
+  "locale": "",
+  "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/latest/reference/hooks/UseDpi.md",
+  "route": "/reference/hooks/UseDpi",
+  "title": "UseDpi",
+  "url": "https://microsoft.github.io/microsoft-ui-reactor/latest/reference/hooks/UseDpi",
+  "markdown": "---\ntitle: \"UseDpi\"\nseo:\n  description: \"Returns the current per-window DPI (ReactorWindow.Dpi) and re-renders on DPI change. Returns the system primary-monitor DPI when called outside a window. (spec 036 §5.2)\"\n---\n\nReturns the current per-window DPI ([`ReactorWindow.Dpi`](/microsoft-ui-reactor/latest/reference/hosting/ReactorWindow#dpi)) and re-renders on DPI change. Returns the system primary-monitor DPI when called outside a window. (spec 036 §5.2)\n\n```csharp\npublic uint UseDpi()\n```\n\nDeclared on [`RenderContext`](/microsoft-ui-reactor/latest/reference/components/RenderContext).\n\n**Learn more:** [Advanced Windowing](/microsoft-ui-reactor/latest/guides/windowing-advanced), [Hooks](/microsoft-ui-reactor/latest/guides/hooks)\n\n## Use from a class component [#use-from-a-class-component]\n\nClass components can call the same hook directly. These overloads forward to the ones above:\n\n```csharp\nprotected uint UseDpi()\n```\n"
+}

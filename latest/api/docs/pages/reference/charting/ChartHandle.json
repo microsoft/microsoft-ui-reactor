@@ -1,0 +1,12 @@
+{
+  "contentType": "doc",
+  "json": "https://microsoft.github.io/microsoft-ui-reactor/latest/api/docs/pages/reference/charting/ChartHandle.json",
+  "lastModified": null,
+  "locale": "",
+  "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/latest/reference/charting/ChartHandle.md",
+  "route": "/reference/charting/ChartHandle",
+  "title": "ChartHandle<T>",
+  "url": "https://microsoft.github.io/microsoft-ui-reactor/latest/reference/charting/ChartHandle",
+  "description": "Handle returned by OnReady — exposes the underlying Canvas for escape-hatch scenarios.",
+  "markdown": "---\ntitle: \"ChartHandle<T>\"\ndescription: \"Handle returned by OnReady — exposes the underlying Canvas for escape-hatch scenarios.\"\nsidebar:\n  label: \"ChartHandle\"\n---\n\n```csharp\npublic sealed class ChartHandle<T>\n```\n\nNamespace: `Microsoft.UI.Reactor.Charting`. Package: `Microsoft.UI.Reactor.Advanced`.\n\n**Learn more:** [Charting](/microsoft-ui-reactor/latest/controls/charting)\n\n## Properties [#properties]\n\n### `Canvas` [#canvas]\n\n```csharp\npublic Canvas Canvas  // get\n```\n"
+}

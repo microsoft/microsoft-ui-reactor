@@ -1,0 +1,12 @@
+{
+  "contentType": "doc",
+  "json": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/api/docs/pages/reference/hooks/UseFocusTrap.json",
+  "lastModified": null,
+  "locale": "",
+  "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocusTrap.md",
+  "route": "/reference/hooks/UseFocusTrap",
+  "title": "UseFocusTrap",
+  "url": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocusTrap",
+  "description": "Creates a focus trap handle that traps keyboard focus within a container when active. Use with the .FocusTrap() element modifier.",
+  "markdown": "---\ntitle: \"UseFocusTrap\"\ndescription: \"Creates a focus trap handle that traps keyboard focus within a container when active. Use with the .FocusTrap() element modifier.\"\n---\n\n```csharp\n// UseFocusTrap is an extension on Component / RenderContext, so it needs\n// an explicit receiver — there is no unqualified Component wrapper.\nvar trap = this.UseFocusTrap(isDialogOpen);\nreturn Border(\n    VStack(\n        TextBlock(\"Confirm delete?\"),\n        Button(\"Cancel\", () => setOpen(false)),\n        Button(\"Delete\", onDelete)\n    )\n).FocusTrap(trap);\n```\n\n```csharp\npublic static FocusTrapHandle UseFocusTrap(this RenderContext ctx, bool isActive)\n```\n\nAn extension method on [`RenderContext`](/microsoft-ui-reactor/0.1.0-preview.19/reference/components/RenderContext), declared in `UseFocusTrapExtensions`.\n\n**Learn more:** [Input and gestures](/microsoft-ui-reactor/0.1.0-preview.19/guides/input-and-gestures), [Accessibility](/microsoft-ui-reactor/0.1.0-preview.19/guides/accessibility), [Hooks](/microsoft-ui-reactor/0.1.0-preview.19/guides/hooks)\n\n## Parameters [#parameters]\n\n| Name | Type | Description |\n| --- | --- | --- |\n| `isActive` | `bool` |  |\n\n## Use from a class component [#use-from-a-class-component]\n\nClass components can call the same hook directly. These overloads forward to the ones above:\n\n```csharp\npublic static FocusTrapHandle UseFocusTrap(this Component component, bool isActive)\n```\n"
+}

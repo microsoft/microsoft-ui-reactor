@@ -1,0 +1,54 @@
+{
+  "code": "PAGE_NOT_FOUND",
+  "detail": "We couldn't find the page you're looking for.",
+  "resolution": "Where to look next: https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19, https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19, https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/get-started, https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/guides/components, https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/controls, https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/tools, https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/reference, https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/architecture-overview, https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/sitemap.xml, https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/llms.txt, https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/openapi.json",
+  "status": 404,
+  "title": "Page not found",
+  "type": "about:blank",
+  "links": [
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19",
+      "label": "Back to home"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19",
+      "label": "Home"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/get-started",
+      "label": "Get started"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/guides/components",
+      "label": "Guides"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/controls",
+      "label": "Controls"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/tools",
+      "label": "Tools"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/reference",
+      "label": "API reference"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/architecture-overview",
+      "label": "How it works"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/sitemap.xml",
+      "label": "Sitemap"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/llms.txt",
+      "label": "Docs index for AI agents (llms.txt)"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/openapi.json",
+      "label": "JSON API description (openapi.json)"
+    }
+  ]
+}

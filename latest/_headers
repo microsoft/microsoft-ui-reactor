@@ -1,0 +1,30 @@
+/microsoft-ui-reactor/latest/*.md
+  Content-Type: text/markdown; charset=utf-8
+/microsoft-ui-reactor/latest/*.mdx
+  Content-Type: text/markdown; charset=utf-8
+/microsoft-ui-reactor/latest/*.txt
+  Content-Type: text/plain; charset=utf-8
+/microsoft-ui-reactor/latest/*.md
+  X-Robots-Tag: noindex
+/microsoft-ui-reactor/latest/*.mdx
+  X-Robots-Tag: noindex
+/microsoft-ui-reactor/latest/*
+  X-Powered-By: Blume
+/microsoft-ui-reactor/latest/
+  Link: </microsoft-ui-reactor/latest/.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json; profile=\"https://www.rfc-editor.org/info/rfc9727\"", </microsoft-ui-reactor/latest/.well-known/ai-catalog.json>; rel="ai-catalog"; type="application/ai-catalog+json", </microsoft-ui-reactor/latest/openapi.json>; rel="service-desc"; type="application/json", </microsoft-ui-reactor/latest/agent-readability.json>; rel="describedby"; type="application/json", </microsoft-ui-reactor/latest/llms.txt>; rel="describedby"; type="text/plain", </microsoft-ui-reactor/latest/index.md>; rel="alternate"; type="text/markdown"
+/microsoft-ui-reactor/latest/.well-known/api-catalog
+  Content-Type: application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"
+/microsoft-ui-reactor/latest/.well-known/ai-catalog.json
+  Access-Control-Allow-Origin: *
+/microsoft-ui-reactor/latest/.well-known/ard.json
+  Access-Control-Allow-Origin: *
+/microsoft-ui-reactor/latest/.well-known/api-catalog
+  Access-Control-Allow-Origin: *
+/microsoft-ui-reactor/latest/.well-known/agent-skills/*.md
+  Content-Type: text/markdown; charset=utf-8
+/microsoft-ui-reactor/latest/.well-known/agent-skills/*.tar.gz
+  Content-Type: application/gzip
+/microsoft-ui-reactor/latest/blume-assets/*.svg
+  Content-Security-Policy: sandbox
+/microsoft-ui-reactor/latest/blume-assets/*.svg
+  X-Content-Type-Options: nosniff

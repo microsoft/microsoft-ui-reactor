@@ -1,0 +1,54 @@
+{
+  "code": "PAGE_NOT_FOUND",
+  "detail": "We couldn't find the page you're looking for.",
+  "resolution": "Where to look next: https://microsoft.github.io/microsoft-ui-reactor/latest, https://microsoft.github.io/microsoft-ui-reactor/latest, https://microsoft.github.io/microsoft-ui-reactor/latest/get-started, https://microsoft.github.io/microsoft-ui-reactor/latest/guides/components, https://microsoft.github.io/microsoft-ui-reactor/latest/controls, https://microsoft.github.io/microsoft-ui-reactor/latest/tools, https://microsoft.github.io/microsoft-ui-reactor/latest/reference, https://microsoft.github.io/microsoft-ui-reactor/latest/how-it-works/architecture-overview, https://microsoft.github.io/microsoft-ui-reactor/latest/sitemap.xml, https://microsoft.github.io/microsoft-ui-reactor/latest/llms.txt, https://microsoft.github.io/microsoft-ui-reactor/latest/openapi.json",
+  "status": 404,
+  "title": "Page not found",
+  "type": "about:blank",
+  "links": [
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/latest",
+      "label": "Back to home"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/latest",
+      "label": "Home"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/latest/get-started",
+      "label": "Get started"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/latest/guides/components",
+      "label": "Guides"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/latest/controls",
+      "label": "Controls"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/latest/tools",
+      "label": "Tools"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/latest/reference",
+      "label": "API reference"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/latest/how-it-works/architecture-overview",
+      "label": "How it works"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/latest/sitemap.xml",
+      "label": "Sitemap"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/latest/llms.txt",
+      "label": "Docs index for AI agents (llms.txt)"
+    },
+    {
+      "href": "https://microsoft.github.io/microsoft-ui-reactor/latest/openapi.json",
+      "label": "JSON API description (openapi.json)"
+    }
+  ]
+}

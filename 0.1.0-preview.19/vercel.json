@@ -1,0 +1,1896 @@
+{
+  "redirects": [
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/accessibility",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/accessibility",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/accessibility.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/accessibility.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/accessibility.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/accessibility.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/advanced",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/advanced",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/advanced.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/advanced.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/advanced.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/advanced.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/analyzer-architecture",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/analyzer-architecture",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/analyzer-architecture.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/analyzer-architecture.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/analyzer-architecture.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/analyzer-architecture.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/analyzers",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/analyzers",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/analyzers.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/analyzers.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/analyzers.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/analyzers.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/animation",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/animation",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/animation.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/animation.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/animation.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/animation.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/animation-pipeline",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/animation-pipeline",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/animation-pipeline.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/animation-pipeline.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/animation-pipeline.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/animation-pipeline.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/architecture-overview",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/architecture-overview",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/architecture-overview.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/architecture-overview.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/architecture-overview.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/architecture-overview.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/async-resources",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/async-resources",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/async-resources.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/async-resources.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/async-resources.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/async-resources.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/build-with-ai",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/build-with-ai",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/build-with-ai.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/build-with-ai.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/build-with-ai.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/build-with-ai.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/charting",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/charting",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/charting.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/charting.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/charting.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/charting.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/cheat-sheet",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/cheat-sheet",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/cheat-sheet.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/cheat-sheet.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/cheat-sheet.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/cheat-sheet.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/collections",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/collections",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/collections.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/collections.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/collections.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/collections.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/commanding",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/commanding",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/commanding.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/commanding.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/commanding.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/commanding.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/components",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/components",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/components.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/components.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/components.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/components.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/context",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/context",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/context.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/context.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/context.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/context.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/control-reconciler-protocol",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/control-reconciler-protocol",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/control-reconciler-protocol.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/control-reconciler-protocol.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/control-reconciler-protocol.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/control-reconciler-protocol.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/data-system",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/data-system",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/data-system.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/data-system.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/data-system.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/data-system.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/desktop-integration",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/desktop-integration",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/desktop-integration.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/desktop-integration.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/desktop-integration.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/desktop-integration.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/dev-tooling",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/dev-tooling.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/dev-tooling.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/devtools",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/devtools",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/devtools.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/devtools.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/devtools.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/devtools.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/devtools-internals",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/devtools-internals",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/devtools-internals.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/devtools-internals.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/devtools-internals.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/devtools-internals.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/diagnostics",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/diagnostics",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/diagnostics.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/diagnostics.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/diagnostics.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/diagnostics.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/dialogs-and-flyouts",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/dialogs-and-flyouts",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/dialogs-and-flyouts.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/dialogs-and-flyouts.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/dialogs-and-flyouts.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/dialogs-and-flyouts.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/docking",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/docking",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/docking.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/docking.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/docking.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/docking.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/effects",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/effects",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/effects.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/effects.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/effects.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/effects.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/effects-scheduling",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/effects-scheduling",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/effects-scheduling.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/effects-scheduling.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/effects-scheduling.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/effects-scheduling.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/element-pool",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/element-pool",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/element-pool.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/element-pool.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/element-pool.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/element-pool.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/extending-reactor-controls",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/extending-reactor-controls",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/extending-reactor-controls.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/extending-reactor-controls.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/extending-reactor-controls.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/extending-reactor-controls.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/flex-layout",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/flex-layout",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/flex-layout.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/flex-layout.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/flex-layout.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/flex-layout.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/focus-and-input-internals",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/focus-and-input-internals",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/focus-and-input-internals.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/focus-and-input-internals.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/focus-and-input-internals.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/focus-and-input-internals.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/forms",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/forms",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/forms.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/forms.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/forms.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/forms.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/first-app",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/getting-started",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/first-app.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/getting-started.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/first-app.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/getting-started.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/hooks",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/hooks",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/hooks.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/hooks.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/hooks.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/hooks.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/hooks-internals",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/hooks-internals",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/hooks-internals.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/hooks-internals.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/hooks-internals.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/hooks-internals.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/hot-reload",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/hot-reload",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/hot-reload.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/hot-reload.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/hot-reload.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/hot-reload.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/input-and-gestures",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/input-and-gestures",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/input-and-gestures.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/input-and-gestures.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/input-and-gestures.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/input-and-gestures.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/install",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/install",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/install.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/install.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/install.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/install.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/layout",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/layout",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/layout.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/layout.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/layout.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/layout.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/localization",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/localization",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/localization.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/localization.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/localization.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/localization.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/optional-t",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/migration/050-optional-t",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/optional-t.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/migration/050-optional-t.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/optional-t.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/migration/050-optional-t.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/windowing-evolution",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/migration/054-windowing-evolution",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/windowing-evolution.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/migration/054-windowing-evolution.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/windowing-evolution.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/migration/054-windowing-evolution.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/modifier-system",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/modifier-system",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/modifier-system.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/modifier-system.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/modifier-system.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/modifier-system.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/mur-cli",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/mur-cli",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/mur-cli.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/mur-cli.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/mur-cli.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/mur-cli.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/native-aot",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/native-aot",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/native-aot.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/native-aot.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/native-aot.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/native-aot.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/navigation",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/navigation",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/navigation.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/navigation.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/navigation.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/navigation.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/packaging",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/packaging",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/packaging.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/packaging.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/packaging.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/packaging.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/perf-instrumentation",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/perf-instrumentation",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/perf-instrumentation.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/perf-instrumentation.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/perf-instrumentation.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/perf-instrumentation.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/performance",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/performance",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/performance.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/performance.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/performance.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/performance.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/persistence",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/persistence",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/persistence.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/persistence.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/persistence.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/persistence.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/reactivity-model",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reactivity-model",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/reactivity-model.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reactivity-model.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/reactivity-model.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reactivity-model.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/xaml-developers",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reactor-vs-xaml",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/xaml-developers.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reactor-vs-xaml.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/xaml-developers.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reactor-vs-xaml.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/command-palette",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/command-palette",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/command-palette.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/command-palette.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/command-palette.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/command-palette.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/drag-reorder",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/drag-reorder",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/drag-reorder.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/drag-reorder.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/drag-reorder.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/drag-reorder.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/login",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/login",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/login.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/login.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/login.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/login.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/master-detail",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/master-detail",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/master-detail.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/master-detail.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/master-detail.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/master-detail.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/modal-dialog",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/modal-dialog",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/modal-dialog.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/modal-dialog.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/modal-dialog.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/modal-dialog.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/multi-step-form",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/multi-step-form",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/multi-step-form.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/multi-step-form.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/multi-step-form.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/multi-step-form.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/paginated-list",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/paginated-list",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/paginated-list.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/paginated-list.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/paginated-list.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/paginated-list.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/search-with-suggestions",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/search-with-suggestions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/search-with-suggestions.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/search-with-suggestions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/search-with-suggestions.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/search-with-suggestions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/settings-page",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/settings-page",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/settings-page.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/settings-page.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/recipes/settings-page.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/recipes/settings-page.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/reconciliation",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reconciliation",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/reconciliation.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reconciliation.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/reconciliation.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reconciliation.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#announcehandle",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Announce",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#announcehandle",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/AnnounceHandle",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#announcehandle",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/AnnounceRegionElement",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/pending#pendingscope",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/AnyLoading",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#resourceoptions",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/CacheKey",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#resourceoptions",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/CacheTime",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/pending#pendingscope",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Changed",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusmanager",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Clear",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMemoCells",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/ComponentUseMemoCellsExtensions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMemoCells.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/ComponentUseMemoCellsExtensions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMemoCells.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/ComponentUseMemoCellsExtensions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/pending#pendingscope",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Count",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResource",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/CursorFromPageIndex",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResource.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/CursorFromPageIndex.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResource.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/CursorFromPageIndex.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#announcehandle",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Customize",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#announcehandle",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Descriptor",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#mutationtinput-tresult",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Error",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusmanager",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Fields",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/modifiers/input#focus",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Focus",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusattached",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusAttached",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/modifiers/focus-and-keyboard",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusExtensions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/modifiers/focus-and-keyboard.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusExtensions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/modifiers/focus-and-keyboard.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusExtensions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusmanager",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusField",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusmanager",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusFirst",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusmanager",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusManager",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/modifiers/focus-and-keyboard#focusmeta",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusMeta",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusmanager",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusNext",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusmanager",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusPrevious",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/modifiers/focus-and-keyboard#focustrap",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusTrap",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/modifiers/focus-and-keyboard",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusTrapElementExtensions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/modifiers/focus-and-keyboard.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusTrapElementExtensions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/modifiers/focus-and-keyboard.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusTrapElementExtensions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#focustraphandle",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/FocusTrapHandle",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#getfocus",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/GetFocus",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#ihookdispatcher",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/IHookDispatcher",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResource",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/InfiniteHookState",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResource.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/InfiniteHookState.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResource.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/InfiniteHookState.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#focustraphandle",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/IsActive",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusmanager",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/IsFirstField",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusmanager",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/IsLastField",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#mutationtinput-tresult",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/IsPending",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#mutationtinput-tresult",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/LastResult",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#mutationtinput-tresult",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Mutation",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMutation",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/MutationHookState",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMutation.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/MutationHookState.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMutation.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/MutationHookState.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#mutationoptionstinput-tresult",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/MutationOptions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResource",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/NotifyPending",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResource.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/NotifyPending.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResource.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/NotifyPending.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/pending#pendingcomponent",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/PendingComponent",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/pending#pendingfactory",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/PendingFactory",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/pending#pendingprops",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/PendingProps",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/pending#pendingscope",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/PendingScope",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#ihookdispatcher",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Post",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#resourceoptions",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/RefetchOnMount",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#resourceoptions",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/RefetchOnWindowFocus",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#announcehandle",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Region",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusmanager",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Register",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#mutationtinput-tresult",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Reset",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseResource",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/ResourceHookState",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseResource.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/ResourceHookState.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseResource.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/ResourceHookState.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#resourceoptions",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/ResourceOptions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#resourceoptions",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/RetryCount",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#mutationtinput-tresult",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/RunAsync",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusmanager",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/SetControl",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/pending#pendingscope",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/SetLoading",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/focus-helpers#focusmanager",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/SetSubmitHandler",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#resourceoptions",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/StaleTime",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/pending#pendingscope",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/Unregister",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseAnnounce",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseAnnounceExtensions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseAnnounce.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseAnnounceExtensions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseAnnounce.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseAnnounceExtensions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/components/RenderContext",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseCommandState",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/components/RenderContext.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseCommandState.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/components/RenderContext.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseCommandState.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementFocus",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementFocusExtensions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementFocus.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementFocusExtensions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementFocus.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementFocusExtensions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementRef",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementRefExtensions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementRef.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementRefExtensions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementRef.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementRefExtensions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocus",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocusExtensions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocus.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocusExtensions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocus.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocusExtensions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocusTrap",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocusTrapExtensions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocusTrap.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocusTrapExtensions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocusTrap.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseFocusTrapExtensions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResource",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResourceExtensions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResource.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResourceExtensions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResource.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseInfiniteResourceExtensions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMemoCells",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMemoCellsExtensions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMemoCells.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMemoCellsExtensions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMemoCells.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMemoCellsExtensions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMutation",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMutationExtensions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMutation.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMutationExtensions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMutation.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseMutationExtensions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseResource",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseResourceExtensions",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseResource.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseResourceExtensions.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseResource.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseResourceExtensions.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/components/RenderContext",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseStateSetterByIndex",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/components/RenderContext.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseStateSetterByIndex.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/components/RenderContext.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseStateSetterByIndex.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/hook-types#ihookdispatcher",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/WindowsDispatcherHookDispatcher",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/rules-of-reactor",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/rules-of-reactor",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/rules-of-reactor.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/rules-of-reactor.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/rules-of-reactor.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/rules-of-reactor.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/samples",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/samples",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/samples.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/samples.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/samples.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/samples.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/security",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/security",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/security.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/security.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/security.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/security.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/services",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/services",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/services.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/services.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/services.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/services.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/source-mapping",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/source-mapping",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/source-mapping.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/source-mapping.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/source-mapping.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/source-mapping.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/status-and-info",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/status-and-info",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/status-and-info.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/status-and-info.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/status-and-info.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/status-and-info.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/styling",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/styling",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/styling.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/styling.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/styling.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/styling.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/testing",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/testing",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/testing.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/testing.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/testing.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/testing.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/text-and-media",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/text-and-media",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/text-and-media.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/text-and-media.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/text-and-media.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/text-and-media.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/theming-tokens",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/theming-tokens",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/theming-tokens.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/theming-tokens.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/theming-tokens.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/theming-tokens.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/thinking-in-reactor",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/thinking-in-reactor",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/thinking-in-reactor.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/thinking-in-reactor.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/thinking-in-reactor.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/thinking-in-reactor.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/threading-and-dispatch",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/threading-and-dispatch",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/threading-and-dispatch.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/threading-and-dispatch.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/how-it-works/threading-and-dispatch.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/threading-and-dispatch.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/vs-extension",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/vs-extension",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/vs-extension.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/vs-extension.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/tools/vs-extension.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/vs-extension.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/win2d-canvas",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/win2d-canvas",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/win2d-canvas.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/win2d-canvas.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/controls/win2d-canvas.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/win2d-canvas.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/windowing-advanced",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/windowing-advanced",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/windowing-advanced.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/windowing-advanced.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/windowing-advanced.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/windowing-advanced.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/windows",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/windows",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/windows.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/windows.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/windows.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/windows.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/winforms-interop",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/winforms-interop",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/winforms-interop.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/winforms-interop.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/winforms-interop.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/winforms-interop.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/wpf-interop",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/wpf-interop",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/wpf-interop.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/wpf-interop.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/guides/wpf-interop.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/wpf-interop.mdx",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/xaml-developers",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/xaml-developers",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/xaml-developers.md",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/xaml-developers.md",
+      "statusCode": 301
+    },
+    {
+      "destination": "/microsoft-ui-reactor/0.1.0-preview.19/get-started/xaml-developers.mdx",
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/xaml-developers.mdx",
+      "statusCode": 301
+    }
+  ],
+  "headers": [
+    {
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/markdown; charset=utf-8"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/(.*).md"
+    },
+    {
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/markdown; charset=utf-8"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/(.*).mdx"
+    },
+    {
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/(.*).txt"
+    },
+    {
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/(.*).md"
+    },
+    {
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/(.*).mdx"
+    },
+    {
+      "headers": [
+        {
+          "key": "X-Powered-By",
+          "value": "Blume"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/:path(.*)?"
+    },
+    {
+      "headers": [
+        {
+          "key": "Link",
+          "value": "</microsoft-ui-reactor/0.1.0-preview.19/.well-known/api-catalog>; rel=\"api-catalog\"; type=\"application/linkset+json; profile=\\\"https://www.rfc-editor.org/info/rfc9727\\\"\", </microsoft-ui-reactor/0.1.0-preview.19/.well-known/ai-catalog.json>; rel=\"ai-catalog\"; type=\"application/ai-catalog+json\", </microsoft-ui-reactor/0.1.0-preview.19/openapi.json>; rel=\"service-desc\"; type=\"application/json\", </microsoft-ui-reactor/0.1.0-preview.19/agent-readability.json>; rel=\"describedby\"; type=\"application/json\", </microsoft-ui-reactor/0.1.0-preview.19/llms.txt>; rel=\"describedby\"; type=\"text/plain\", </microsoft-ui-reactor/0.1.0-preview.19/index.md>; rel=\"alternate\"; type=\"text/markdown\""
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19"
+    },
+    {
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/linkset+json; profile=\"https://www.rfc-editor.org/info/rfc9727\""
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/.well-known/api-catalog"
+    },
+    {
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/.well-known/ai-catalog.json"
+    },
+    {
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/.well-known/ard.json"
+    },
+    {
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/.well-known/api-catalog"
+    },
+    {
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/markdown; charset=utf-8"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/.well-known/agent-skills/(.*).md"
+    },
+    {
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/gzip"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/.well-known/agent-skills/(.*).tar.gz"
+    },
+    {
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "sandbox"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/blume-assets/(.*).svg"
+    },
+    {
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        }
+      ],
+      "source": "/microsoft-ui-reactor/0.1.0-preview.19/blume-assets/(.*).svg"
+    }
+  ]
+}

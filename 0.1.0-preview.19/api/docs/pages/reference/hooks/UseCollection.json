@@ -1,0 +1,12 @@
+{
+  "contentType": "doc",
+  "json": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/api/docs/pages/reference/hooks/UseCollection.json",
+  "lastModified": null,
+  "locale": "",
+  "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseCollection.md",
+  "route": "/reference/hooks/UseCollection",
+  "title": "UseCollection",
+  "url": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseCollection",
+  "description": "Subscribes to an ObservableCollection and re-renders on Add/Remove/Reset. Returns the collection as IReadOnlyList.",
+  "markdown": "---\ntitle: \"UseCollection\"\ndescription: \"Subscribes to an ObservableCollection and re-renders on Add/Remove/Reset. Returns the collection as IReadOnlyList.\"\n---\n\n```csharp\npublic IReadOnlyList<T> UseCollection<T>(ObservableCollection<T> collection)\n```\n\nDeclared on [`RenderContext`](/microsoft-ui-reactor/0.1.0-preview.19/reference/components/RenderContext).\n\n**Learn more:** [Collections](/microsoft-ui-reactor/0.1.0-preview.19/controls/collections), [Hooks](/microsoft-ui-reactor/0.1.0-preview.19/guides/hooks)\n\n## Parameters [#parameters]\n\n| Name | Type | Description |\n| --- | --- | --- |\n| `collection` | `ObservableCollection<T>` |  |\n\n## Use from a class component [#use-from-a-class-component]\n\nClass components can call the same hook directly. These overloads forward to the ones above:\n\n```csharp\nprotected IReadOnlyList<T> UseCollection<T>(ObservableCollection<T> collection)\n```\n"
+}

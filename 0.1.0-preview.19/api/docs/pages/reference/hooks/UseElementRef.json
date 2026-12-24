@@ -1,0 +1,11 @@
+{
+  "contentType": "doc",
+  "json": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/api/docs/pages/reference/hooks/UseElementRef.json",
+  "lastModified": null,
+  "locale": "",
+  "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementRef.md",
+  "route": "/reference/hooks/UseElementRef",
+  "title": "UseElementRef",
+  "url": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseElementRef",
+  "markdown": "---\ntitle: \"UseElementRef\"\nseo:\n  description: \"Returns a stable ElementRef<T> for the current component scope.\"\n---\n\nReturns a stable [`ElementRef<T>`](/microsoft-ui-reactor/0.1.0-preview.19/reference/input/element-refs#elementreft) for the current component scope.\n\n```csharp\npublic static ElementRef<T> UseElementRef<T>(this RenderContext ctx) where T : FrameworkElement\n```\n\nAn extension method on [`RenderContext`](/microsoft-ui-reactor/0.1.0-preview.19/reference/components/RenderContext), declared in `UseElementRefExtensions`.\n\n**Learn more:** [Input and gestures](/microsoft-ui-reactor/0.1.0-preview.19/guides/input-and-gestures), [Hooks](/microsoft-ui-reactor/0.1.0-preview.19/guides/hooks)\n\n## Type parameters [#type-parameters]\n\n| Name | Description |\n| --- | --- |\n| `T` | The concrete control type the ref will attach to. |\n\n## Use from a class component [#use-from-a-class-component]\n\nClass components can call the same hook directly. These overloads forward to the ones above:\n\n```csharp\npublic static ElementRef<T> UseElementRef<T>(this Component component) where T : FrameworkElement\n```\n"
+}

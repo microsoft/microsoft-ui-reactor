@@ -1,0 +1,12 @@
+{
+  "contentType": "doc",
+  "json": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/api/docs/pages/reference/hooks/UseIsCovered.json",
+  "lastModified": null,
+  "locale": "",
+  "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseIsCovered.md",
+  "route": "/reference/hooks/UseIsCovered",
+  "title": "UseIsCovered",
+  "url": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseIsCovered",
+  "description": "Returns a covered hint from the host window's z-order transitions and re-renders on change. The value is not pixel-accurate occlusion state.",
+  "markdown": "---\ntitle: \"UseIsCovered\"\ndescription: \"Returns a covered hint from the host window's z-order transitions and re-renders on change. The value is not pixel-accurate occlusion state.\"\n---\n\n```csharp\npublic bool UseIsCovered()\n```\n\nDeclared on [`RenderContext`](/microsoft-ui-reactor/0.1.0-preview.19/reference/components/RenderContext).\n\n**Learn more:** [Advanced Windowing](/microsoft-ui-reactor/0.1.0-preview.19/guides/windowing-advanced), [Hooks](/microsoft-ui-reactor/0.1.0-preview.19/guides/hooks)\n\n## Use from a class component [#use-from-a-class-component]\n\nClass components can call the same hook directly. These overloads forward to the ones above:\n\n```csharp\nprotected bool UseIsCovered()\n```\n"
+}

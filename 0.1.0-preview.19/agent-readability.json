@@ -1,0 +1,30 @@
+{
+  "artifacts": {
+    "markdown": {
+      "pattern": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/{route}.md"
+    },
+    "api": {
+      "openapi": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/openapi.json",
+      "pages": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/api/docs/pages.json"
+    },
+    "llmsFullTxt": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/llms-full.txt",
+    "llmsTxt": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/llms.txt",
+    "aiCatalog": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/.well-known/ai-catalog.json",
+    "apiCatalog": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/.well-known/api-catalog",
+    "agentSkills": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/.well-known/agent-skills/index.json",
+    "sitemap": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/sitemap.xml",
+    "feeds": [
+      "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/changelog/rss.xml"
+    ]
+  },
+  "description": "Declarative UI framework for native Windows desktop apps in pure C#.",
+  "generator": "blume@2.3.1",
+  "name": "Reactor",
+  "site": "https://microsoft.github.io",
+  "contentUsage": {
+    "search": true,
+    "ai-input": true,
+    "ai-train": true
+  },
+  "repository": "https://github.com/microsoft/microsoft-ui-reactor"
+}

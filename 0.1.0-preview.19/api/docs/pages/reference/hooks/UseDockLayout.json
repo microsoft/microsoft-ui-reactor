@@ -1,0 +1,12 @@
+{
+  "contentType": "doc",
+  "json": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/api/docs/pages/reference/hooks/UseDockLayout.json",
+  "lastModified": null,
+  "locale": "",
+  "markdownUrl": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseDockLayout.md",
+  "route": "/reference/hooks/UseDockLayout",
+  "title": "UseDockLayout",
+  "url": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.19/reference/hooks/UseDockLayout",
+  "description": "Returns a wide snapshot of the dock layout — re-renders the consumer on any structural change. Documented as \"used sparingly — devtools, not pane content.\"",
+  "markdown": "---\ntitle: \"UseDockLayout\"\ndescription: \"Returns a wide snapshot of the dock layout — re-renders the consumer on any structural change. Documented as \\\"used sparingly — devtools, not pane content.\\\"\"\n---\n\n```csharp\npublic static DockLayoutSnapshot? UseDockLayout(this RenderContext ctx)\n```\n\nAn extension method on [`RenderContext`](/microsoft-ui-reactor/0.1.0-preview.19/reference/components/RenderContext), declared in `DockHooks`. Package: `Microsoft.UI.Reactor.Advanced`. Add `using Microsoft.UI.Reactor.Docking;`.\n\n**Learn more:** [Docking Windows](/microsoft-ui-reactor/0.1.0-preview.19/guides/docking)\n\n## Remarks [#remarks]\n\nSpec 045 §5.3.11. Returns null outside any host.\n"
+}

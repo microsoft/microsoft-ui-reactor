@@ -1,0 +1,3647 @@
+{
+  "actions": [
+    {
+      "href": "/changelog",
+      "label": "Changelog"
+    }
+  ],
+  "cta": null,
+  "featured": [],
+  "root": "/",
+  "selectors": [
+    {
+      "items": [
+        {
+          "label": "main",
+          "path": "https://microsoft.github.io/microsoft-ui-reactor/main/",
+          "tag": "unreleased"
+        },
+        {
+          "label": "0.1.0-preview.19",
+          "path": "/",
+          "tag": "latest"
+        },
+        {
+          "label": "0.1.0-preview.18",
+          "path": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.18/"
+        },
+        {
+          "label": "0.1.0-preview.17",
+          "path": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.17/"
+        },
+        {
+          "label": "0.1.0-preview.16",
+          "path": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.16/"
+        },
+        {
+          "label": "0.1.0-preview.15",
+          "path": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.15/"
+        },
+        {
+          "label": "0.1.0-preview.14",
+          "path": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.14/"
+        },
+        {
+          "label": "0.1.0-preview.13",
+          "path": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.13/"
+        },
+        {
+          "label": "0.1.0-preview.12",
+          "path": "https://microsoft.github.io/microsoft-ui-reactor/0.1.0-preview.12/"
+        }
+      ],
+      "kind": "version",
+      "label": "Version"
+    }
+  ],
+  "sidebar": [
+    {
+      "children": [
+        {
+          "description": "The API reference lists every public type, hook, factory method and modifier in Reactor. It is generated from the XML doc comments in the source code.",
+          "kind": "page",
+          "label": "Overview",
+          "pageId": "filesystem:reference/index.md",
+          "route": "/reference"
+        },
+        {
+          "children": [
+            {
+              "description": "State, effects, context and the other hooks a component calls from Render.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/01-hooks/index.md",
+              "route": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "description": "Subscribes to an ObservableCollection and re-renders on Add/Remove/Reset. Returns the collection as IReadOnlyList.",
+                  "kind": "page",
+                  "label": "UseCollection",
+                  "pageId": "filesystem:reference/01-hooks/01-(state)/UseCollection.md",
+                  "route": "/reference/hooks/UseCollection"
+                },
+                {
+                  "description": "Subscribes to an external store that exposes a current snapshot getter. Re-renders only when a change notification yields a different snapshot.",
+                  "kind": "page",
+                  "label": "UseExternalStore",
+                  "pageId": "filesystem:reference/01-hooks/01-(state)/UseExternalStore.md",
+                  "route": "/reference/hooks/UseExternalStore"
+                },
+                {
+                  "description": "Subscribes to an INotifyPropertyChanged source and re-renders when any property changes. Returns the same source object.",
+                  "kind": "page",
+                  "label": "UseObservable",
+                  "pageId": "filesystem:reference/01-hooks/01-(state)/UseObservable.md",
+                  "route": "/reference/hooks/UseObservable"
+                },
+                {
+                  "description": "Subscribes to a specific property on an INotifyPropertyChanged source. Re-renders only when that property changes.",
+                  "kind": "page",
+                  "label": "UseObservableProperty",
+                  "pageId": "filesystem:reference/01-hooks/01-(state)/UseObservableProperty.md",
+                  "route": "/reference/hooks/UseObservableProperty"
+                },
+                {
+                  "description": "Observes an object and all nested INotifyPropertyChanged values reachable through its properties. Re-renders when any property at any depth changes. Automatically subscribes/unsubscribes as property values change.",
+                  "kind": "page",
+                  "label": "UseObservableTree",
+                  "pageId": "filesystem:reference/01-hooks/01-(state)/UseObservableTree.md",
+                  "route": "/reference/hooks/UseObservableTree"
+                },
+                {
+                  "description": "Like UseState, but the value survives unmount/remount via an in-memory cache. On first mount, uses cached value if available, otherwise uses initialValue. Value is saved to cache on unmount.",
+                  "kind": "page",
+                  "label": "UsePersisted",
+                  "pageId": "filesystem:reference/01-hooks/01-(state)/UsePersisted.md",
+                  "route": "/reference/hooks/UsePersisted"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseReducer",
+                  "pageId": "filesystem:reference/01-hooks/01-(state)/UseReducer.md",
+                  "route": "/reference/hooks/UseReducer"
+                },
+                {
+                  "description": "Returns a mutable ref object that persists across renders.",
+                  "kind": "page",
+                  "label": "UseRef",
+                  "pageId": "filesystem:reference/01-hooks/01-(state)/UseRef.md",
+                  "route": "/reference/hooks/UseRef"
+                },
+                {
+                  "description": "Declares a piece of state. Returns (currentValue, setter). Must be called in the same order every render (just like React hooks).",
+                  "kind": "page",
+                  "label": "UseState",
+                  "pageId": "filesystem:reference/01-hooks/01-(state)/UseState.md",
+                  "route": "/reference/hooks/UseState"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "State",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "description": "Returns a stable callback reference that doesn't change between renders.",
+                  "kind": "page",
+                  "label": "UseCallback",
+                  "pageId": "filesystem:reference/01-hooks/02-(effects-and-memo)/UseCallback.md",
+                  "route": "/reference/hooks/UseCallback"
+                },
+                {
+                  "description": "Runs a side effect after render, once the whole render pass is applied to WinUI. The effect re-runs when any dependency changes. Pass no dependencies for \"run once on mount\" semantics.",
+                  "kind": "page",
+                  "label": "UseEffect",
+                  "pageId": "filesystem:reference/01-hooks/02-(effects-and-memo)/UseEffect.md",
+                  "route": "/reference/hooks/UseEffect"
+                },
+                {
+                  "description": "Memoizes a computed value, recomputing only when dependencies change.",
+                  "kind": "page",
+                  "label": "UseMemo",
+                  "pageId": "filesystem:reference/01-hooks/02-(effects-and-memo)/UseMemo.md",
+                  "route": "/reference/hooks/UseMemo"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseMemoCells",
+                  "pageId": "filesystem:reference/01-hooks/02-(effects-and-memo)/UseMemoCells.md",
+                  "route": "/reference/hooks/UseMemoCells"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseMemoCellsByIndex",
+                  "pageId": "filesystem:reference/01-hooks/02-(effects-and-memo)/UseMemoCellsByIndex.md",
+                  "route": "/reference/hooks/UseMemoCellsByIndex"
+                },
+                {
+                  "description": "Memoize cell construction keyed by keySelector. Cells are reused when both the item's key and value match the previous render. Keys that recur with mutated content rebuild that cell only. Reordered keys reuse cells (the reconciler's keyed- children path keeps the underlying control without unmount/remount).",
+                  "kind": "page",
+                  "label": "UseMemoCellsByKey",
+                  "pageId": "filesystem:reference/01-hooks/02-(effects-and-memo)/UseMemoCellsByKey.md",
+                  "route": "/reference/hooks/UseMemoCellsByKey"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Effects and memoization",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "description": "Reads the nearest ancestor's provided value for the given context. Returns the context's DefaultValue if no provider exists in the ancestor chain. Follows hook rules — must be called in the same order every render.",
+                  "kind": "page",
+                  "label": "UseContext",
+                  "pageId": "filesystem:reference/01-hooks/03-(context)/UseContext.md",
+                  "route": "/reference/hooks/UseContext"
+                },
+                {
+                  "description": "Returns an IntlAccessor for the current locale. Re-renders this component when the locale changes via a parent LocaleProvider. If no LocaleProvider is present, returns a default accessor using the OS locale. Uses Context internally — the context system handles re-renders automatically.",
+                  "kind": "page",
+                  "label": "UseIntl",
+                  "pageId": "filesystem:reference/01-hooks/03-(context)/UseIntl.md",
+                  "route": "/reference/hooks/UseIntl"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Context",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "kind": "page",
+                  "label": "UseCommand",
+                  "pageId": "filesystem:reference/01-hooks/04-(data)/UseCommand.md",
+                  "route": "/reference/hooks/UseCommand"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseDataSource",
+                  "pageId": "filesystem:reference/01-hooks/04-(data)/UseDataSource.md",
+                  "route": "/reference/hooks/UseDataSource"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseInfiniteResource",
+                  "pageId": "filesystem:reference/01-hooks/04-(data)/UseInfiniteResource.md",
+                  "route": "/reference/hooks/UseInfiniteResource"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseMutation",
+                  "pageId": "filesystem:reference/01-hooks/04-(data)/UseMutation.md",
+                  "route": "/reference/hooks/UseMutation"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseResource",
+                  "pageId": "filesystem:reference/01-hooks/04-(data)/UseResource.md",
+                  "route": "/reference/hooks/UseResource"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Data and commands",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "description": "Creates a child validation context independent from any parent. Returns both the child context and the parent (if one exists). The child collects its own messages; use the parent reference to bubble manually.",
+                  "kind": "page",
+                  "label": "UseChildValidationContext",
+                  "pageId": "filesystem:reference/01-hooks/05-(forms)/UseChildValidationContext.md",
+                  "route": "/reference/hooks/UseChildValidationContext"
+                },
+                {
+                  "description": "Returns the nearest ancestor's ValidationContext, or creates a new one scoped to this component. The created context persists across re-renders.",
+                  "kind": "page",
+                  "label": "UseValidationContext",
+                  "pageId": "filesystem:reference/01-hooks/05-(forms)/UseValidationContext.md",
+                  "route": "/reference/hooks/UseValidationContext"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Forms and validation",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "description": "Returns true when the given window's width is >= minWidth. Re-renders when the window resizes across the breakpoint.",
+                  "kind": "page",
+                  "label": "UseBreakpoint",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseBreakpoint.md",
+                  "route": "/reference/hooks/UseBreakpoint"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseClosingGuard",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseClosingGuard.md",
+                  "route": "/reference/hooks/UseClosingGuard"
+                },
+                {
+                  "description": "Returns the current display snapshot and re-renders when the display layout changes.",
+                  "kind": "page",
+                  "label": "UseDisplays",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseDisplays.md",
+                  "route": "/reference/hooks/UseDisplays"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseDpi",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseDpi.md",
+                  "route": "/reference/hooks/UseDpi"
+                },
+                {
+                  "description": "Subscribes to the host window's activation events and re-renders on change. Returns true outside a window (the surface is \"active\" while shown). (spec 036 §7)",
+                  "kind": "page",
+                  "label": "UseIsActive",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseIsActive.md",
+                  "route": "/reference/hooks/UseIsActive"
+                },
+                {
+                  "description": "Returns a covered hint from the host window's z-order transitions and re-renders on change. The value is not pixel-accurate occlusion state.",
+                  "kind": "page",
+                  "label": "UseIsCovered",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseIsCovered.md",
+                  "route": "/reference/hooks/UseIsCovered"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseOpenWindow",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseOpenWindow.md",
+                  "route": "/reference/hooks/UseOpenWindow"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseTrayIcon",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseTrayIcon.md",
+                  "route": "/reference/hooks/UseTrayIcon"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseWindow",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseWindow.md",
+                  "route": "/reference/hooks/UseWindow"
+                },
+                {
+                  "description": "Applies a lifetime-bound width/height aspect lock to the owning window. Last mounted hook wins; unmounting restores the previous writer.",
+                  "kind": "page",
+                  "label": "UseWindowAspectRatio",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseWindowAspectRatio.md",
+                  "route": "/reference/hooks/UseWindowAspectRatio"
+                },
+                {
+                  "description": "Returns a stable callback that starts a framework-managed window drag/move loop (cursor polling + AppWindow.Move at ~60Hz until the left mouse button is released).",
+                  "kind": "page",
+                  "label": "UseWindowDragMove",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseWindowDragMove.md",
+                  "route": "/reference/hooks/UseWindowDragMove"
+                },
+                {
+                  "description": "Subscribes to the host window's PositionChanged event and re-renders on change. Returns (0, 0) outside a window. (spec 054 §5.5)",
+                  "kind": "page",
+                  "label": "UseWindowPosition",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseWindowPosition.md",
+                  "route": "/reference/hooks/UseWindowPosition"
+                },
+                {
+                  "description": "Returns (width, height) of the given window and re-renders when the window resizes.",
+                  "kind": "page",
+                  "label": "UseWindowSize",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseWindowSize.md",
+                  "route": "/reference/hooks/UseWindowSize"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseWindowState",
+                  "pageId": "filesystem:reference/01-hooks/06-(windows)/UseWindowState.md",
+                  "route": "/reference/hooks/UseWindowState"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Windows and display",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "kind": "page",
+                  "label": "UseAnnounce",
+                  "pageId": "filesystem:reference/01-hooks/07-(theme-and-accessibility)/UseAnnounce.md",
+                  "route": "/reference/hooks/UseAnnounce"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseColorScheme",
+                  "pageId": "filesystem:reference/01-hooks/07-(theme-and-accessibility)/UseColorScheme.md",
+                  "route": "/reference/hooks/UseColorScheme"
+                },
+                {
+                  "description": "Returns true when the system is in a High Contrast (forced colors) theme. Automatically re-renders the component when high contrast is toggled.",
+                  "kind": "page",
+                  "label": "UseHighContrast",
+                  "pageId": "filesystem:reference/01-hooks/07-(theme-and-accessibility)/UseHighContrast.md",
+                  "route": "/reference/hooks/UseHighContrast"
+                },
+                {
+                  "description": "Returns the high contrast scheme name (e.g., \"High Contrast Black\", \"High Contrast White\") or null if not in high contrast mode. Automatically re-renders the component when the scheme changes.",
+                  "kind": "page",
+                  "label": "UseHighContrastScheme",
+                  "pageId": "filesystem:reference/01-hooks/07-(theme-and-accessibility)/UseHighContrastScheme.md",
+                  "route": "/reference/hooks/UseHighContrastScheme"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseIsDarkTheme",
+                  "pageId": "filesystem:reference/01-hooks/07-(theme-and-accessibility)/UseIsDarkTheme.md",
+                  "route": "/reference/hooks/UseIsDarkTheme"
+                },
+                {
+                  "description": "Returns true when the user or system prefers reduced motion (e.g., Windows \"Show animations\" is off, or SPI_GETCLIENTAREAANIMATION returns false). Automatically re-renders the component when the preference changes.",
+                  "kind": "page",
+                  "label": "UseReducedMotion",
+                  "pageId": "filesystem:reference/01-hooks/07-(theme-and-accessibility)/UseReducedMotion.md",
+                  "route": "/reference/hooks/UseReducedMotion"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Theme and accessibility",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "description": "Returns a value that eases toward target once per rendered frame, and re-renders the component on each step until the value lands on the target.",
+                  "kind": "page",
+                  "label": "UseAnimatedValue",
+                  "pageId": "filesystem:reference/01-hooks/08-(animation)/UseAnimatedValue.md",
+                  "route": "/reference/hooks/UseAnimatedValue"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Animation",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "kind": "page",
+                  "label": "UseElementFocus",
+                  "pageId": "filesystem:reference/01-hooks/09-(focus)/UseElementFocus.md",
+                  "route": "/reference/hooks/UseElementFocus"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseElementRef",
+                  "pageId": "filesystem:reference/01-hooks/09-(focus)/UseElementRef.md",
+                  "route": "/reference/hooks/UseElementRef"
+                },
+                {
+                  "description": "Creates and returns a FocusManager scoped to this component. The manager persists across re-renders.",
+                  "kind": "page",
+                  "label": "UseFocus",
+                  "pageId": "filesystem:reference/01-hooks/09-(focus)/UseFocus.md",
+                  "route": "/reference/hooks/UseFocus"
+                },
+                {
+                  "description": "Creates a focus trap handle that traps keyboard focus within a container when active. Use with the .FocusTrap() element modifier.",
+                  "kind": "page",
+                  "label": "UseFocusTrap",
+                  "pageId": "filesystem:reference/01-hooks/09-(focus)/UseFocusTrap.md",
+                  "route": "/reference/hooks/UseFocusTrap"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Focus and element refs",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "kind": "page",
+                  "label": "UseNavigation",
+                  "pageId": "filesystem:reference/01-hooks/10-(navigation)/UseNavigation.md",
+                  "route": "/reference/hooks/UseNavigation"
+                },
+                {
+                  "description": "Registers lifecycle callbacks that fire during navigation events.",
+                  "kind": "page",
+                  "label": "UseNavigationLifecycle",
+                  "pageId": "filesystem:reference/01-hooks/10-(navigation)/UseNavigationLifecycle.md",
+                  "route": "/reference/hooks/UseNavigationLifecycle"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseSystemBackButton",
+                  "pageId": "filesystem:reference/01-hooks/10-(navigation)/UseSystemBackButton.md",
+                  "route": "/reference/hooks/UseSystemBackButton"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Navigation",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "kind": "page",
+                  "label": "UseActivePaneKey",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseActivePaneKey.md",
+                  "route": "/reference/hooks/UseActivePaneKey"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseDockHost",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseDockHost.md",
+                  "route": "/reference/hooks/UseDockHost"
+                },
+                {
+                  "description": "Returns a wide snapshot of the dock layout — re-renders the consumer on any structural change. Documented as \"used sparingly — devtools, not pane content.\"",
+                  "kind": "page",
+                  "label": "UseDockLayout",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseDockLayout.md",
+                  "route": "/reference/hooks/UseDockLayout"
+                },
+                {
+                  "kind": "page",
+                  "label": "UseDockPanePersisted",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseDockPanePersisted.md",
+                  "route": "/reference/hooks/UseDockPanePersisted"
+                },
+                {
+                  "description": "Returns the enclosing pane's current dock state (Docked / Floating / AutoHidden / AutoHiddenExpanded / Hidden). Re-renders the consumer only on transitions.",
+                  "kind": "page",
+                  "label": "UseDockState",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseDockState.md",
+                  "route": "/reference/hooks/UseDockState"
+                },
+                {
+                  "description": "Returns true when the \\enclosing pane\\ is the host's currently-active pane. Re-renders the consumer only on the false ↔ true transition.",
+                  "kind": "page",
+                  "label": "UseIsActivePane",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UseIsActivePane.md",
+                  "route": "/reference/hooks/UseIsActivePane"
+                },
+                {
+                  "kind": "page",
+                  "label": "UsePane",
+                  "pageId": "filesystem:reference/01-hooks/11-(docking)/UsePane.md",
+                  "route": "/reference/hooks/UsePane"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Docking",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "description": "Creates resources for the current Win2D shared device, recreates them after CanvasDevice.DeviceLost, and disposes them on unmount.",
+                  "kind": "page",
+                  "label": "UseCanvasResources",
+                  "pageId": "filesystem:reference/01-hooks/12-(win2d)/UseCanvasResources.md",
+                  "route": "/reference/hooks/UseCanvasResources"
+                },
+                {
+                  "description": "Memoizes a Win2D draw callback and rebuilds it only when deps change.",
+                  "kind": "page",
+                  "label": "UseDrawCommand",
+                  "pageId": "filesystem:reference/01-hooks/12-(win2d)/UseDrawCommand.md",
+                  "route": "/reference/hooks/UseDrawCommand"
+                },
+                {
+                  "description": "Creates a stable mutable draw-state reference for Win2D callbacks.",
+                  "kind": "page",
+                  "label": "UseDrawState",
+                  "pageId": "filesystem:reference/01-hooks/12-(win2d)/UseDrawState.md",
+                  "route": "/reference/hooks/UseDrawState"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Win2D drawing",
+              "path": "/reference/hooks"
+            },
+            {
+              "children": [
+                {
+                  "description": "The focus manager and the modifiers that the UseFocus hooks work with.",
+                  "kind": "page",
+                  "label": "Focus helpers",
+                  "pageId": "filesystem:reference/01-hooks/13-(types)/focus-helpers.md",
+                  "route": "/reference/hooks/focus-helpers"
+                },
+                {
+                  "description": "Small types that hooks return or take as options.",
+                  "kind": "page",
+                  "label": "Hook results and options",
+                  "pageId": "filesystem:reference/01-hooks/13-(types)/hook-types.md",
+                  "route": "/reference/hooks/hook-types"
+                },
+                {
+                  "description": "The Pending element that shows a fallback while resources below it load.",
+                  "kind": "page",
+                  "label": "Pending",
+                  "pageId": "filesystem:reference/01-hooks/13-(types)/pending.md",
+                  "route": "/reference/hooks/pending"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Types and options",
+              "path": "/reference/hooks"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Hooks",
+          "path": "/reference/hooks",
+          "route": "/reference/hooks"
+        },
+        {
+          "children": [
+            {
+              "description": "Component base classes, the render context, refs, context and error types.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/02-components/index.md",
+              "route": "/reference/components"
+            },
+            {
+              "description": "Types that describe an error thrown while a component renders.",
+              "kind": "page",
+              "label": "Render errors",
+              "pageId": "filesystem:reference/02-components/render-errors.md",
+              "route": "/reference/components/render-errors"
+            },
+            {
+              "description": "Base class for components that receive typed props (e.g., navigation parameters). Props are set by the host before rendering.",
+              "kind": "page",
+              "label": "Component<TProps>",
+              "pageId": "filesystem:reference/02-components/Component-1.md",
+              "route": "/reference/components/Component-1"
+            },
+            {
+              "description": "Static context registrations shared across the Reactor core. Install the cache via ReactorHost bootstrap (or override per test).",
+              "kind": "page",
+              "label": "AppContexts",
+              "pageId": "filesystem:reference/02-components/AppContexts.md",
+              "route": "/reference/components/AppContexts"
+            },
+            {
+              "description": "An opt-in, always-equal wrapper for the delegate (callback) portion of a component's props, so callback identity never forces a re-render.",
+              "kind": "page",
+              "label": "Callbacks",
+              "pageId": "filesystem:reference/02-components/Callbacks.md",
+              "route": "/reference/components/Callbacks"
+            },
+            {
+              "description": "Base class for stateful components (like React class components, but using hooks). Components hold a RenderContext that tracks their hook state across re-renders.",
+              "kind": "page",
+              "label": "Component",
+              "pageId": "filesystem:reference/02-components/Component.md",
+              "route": "/reference/components/Component"
+            },
+            {
+              "description": "A typed, named context that can be provided to a subtree and consumed by any descendant. Define as a static field. Provide via .Provide() modifier. Consume via UseContext() hook.",
+              "kind": "page",
+              "label": "Context",
+              "pageId": "filesystem:reference/02-components/Context.md",
+              "route": "/reference/components/Context"
+            },
+            {
+              "description": "Non-generic base for type-erased storage in the context scope stack.",
+              "kind": "page",
+              "label": "ContextBase",
+              "pageId": "filesystem:reference/02-components/ContextBase.md",
+              "route": "/reference/components/ContextBase"
+            },
+            {
+              "description": "Bridges WinUI's ItemsRepeater/IElementFactory to Reactor's Reconciler. GetElement calls the view builder then mounts; RecycleElement unmounts.",
+              "kind": "page",
+              "label": "ElementFactory",
+              "pageId": "filesystem:reference/02-components/ElementFactory.md",
+              "route": "/reference/components/ElementFactory"
+            },
+            {
+              "kind": "page",
+              "label": "IReactorKeyed",
+              "pageId": "filesystem:reference/02-components/IReactorKeyed.md",
+              "route": "/reference/components/IReactorKeyed"
+            },
+            {
+              "kind": "page",
+              "label": "Observable",
+              "pageId": "filesystem:reference/02-components/Observable.md",
+              "route": "/reference/components/Observable"
+            },
+            {
+              "description": "Represents either an explicit value or an unset state.",
+              "kind": "page",
+              "label": "Optional",
+              "pageId": "filesystem:reference/02-components/Optional.md",
+              "route": "/reference/components/Optional"
+            },
+            {
+              "description": "A mutable reference that persists across renders (like React's useRef).",
+              "kind": "page",
+              "label": "Ref",
+              "pageId": "filesystem:reference/02-components/Ref.md",
+              "route": "/reference/components/Ref"
+            },
+            {
+              "description": "Passed to function components and provides access to hooks. Each component instance gets its own RenderContext which tracks hook call order.",
+              "kind": "page",
+              "label": "RenderContext",
+              "pageId": "filesystem:reference/02-components/RenderContext.md",
+              "route": "/reference/components/RenderContext"
+            },
+            {
+              "kind": "page",
+              "label": "SourceLocation",
+              "pageId": "filesystem:reference/02-components/SourceLocation.md",
+              "route": "/reference/components/SourceLocation"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Components",
+          "path": "/reference/components",
+          "route": "/reference/components"
+        },
+        {
+          "children": [
+            {
+              "description": "The immutable element records that describe each control.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/03-elements/index.md",
+              "route": "/reference/elements"
+            },
+            {
+              "description": "Panels, stacks, grids, scrolling and other containers.",
+              "kind": "page",
+              "label": "Layout",
+              "pageId": "filesystem:reference/03-elements/layout.md",
+              "route": "/reference/elements/layout"
+            },
+            {
+              "description": "Text blocks, rich text and the typography factories.",
+              "kind": "page",
+              "label": "Text",
+              "pageId": "filesystem:reference/03-elements/text.md",
+              "route": "/reference/elements/text"
+            },
+            {
+              "description": "Buttons, toggle buttons, split buttons and hyperlink buttons.",
+              "kind": "page",
+              "label": "Buttons",
+              "pageId": "filesystem:reference/03-elements/buttons.md",
+              "route": "/reference/elements/buttons"
+            },
+            {
+              "description": "Text boxes, check boxes, combo boxes, sliders, pickers and other input controls.",
+              "kind": "page",
+              "label": "Input",
+              "pageId": "filesystem:reference/03-elements/input.md",
+              "route": "/reference/elements/input"
+            },
+            {
+              "description": "Lists, grids, trees, flip views and virtualized collections.",
+              "kind": "page",
+              "label": "Collections",
+              "pageId": "filesystem:reference/03-elements/collections.md",
+              "route": "/reference/elements/collections"
+            },
+            {
+              "description": "Navigation views, tabs, pivots, breadcrumbs and the title bar.",
+              "kind": "page",
+              "label": "Navigation",
+              "pageId": "filesystem:reference/03-elements/navigation.md",
+              "route": "/reference/elements/navigation"
+            },
+            {
+              "description": "Menus, menu bars, command bars and keyboard accelerators.",
+              "kind": "page",
+              "label": "Menus and commands",
+              "pageId": "filesystem:reference/03-elements/menus-and-commands.md",
+              "route": "/reference/elements/menus-and-commands"
+            },
+            {
+              "description": "Content dialogs, flyouts, popups and teaching tips.",
+              "kind": "page",
+              "label": "Dialogs and flyouts",
+              "pageId": "filesystem:reference/03-elements/dialogs-and-flyouts.md",
+              "route": "/reference/elements/dialogs-and-flyouts"
+            },
+            {
+              "description": "Images, icons, animated visuals, media playback and person pictures.",
+              "kind": "page",
+              "label": "Media and icons",
+              "pageId": "filesystem:reference/03-elements/media.md",
+              "route": "/reference/elements/media"
+            },
+            {
+              "description": "Rectangles, ellipses, lines, paths and brushes.",
+              "kind": "page",
+              "label": "Shapes",
+              "pageId": "filesystem:reference/03-elements/shapes.md",
+              "route": "/reference/elements/shapes"
+            },
+            {
+              "description": "Info bars, badges and progress indicators.",
+              "kind": "page",
+              "label": "Status and info",
+              "pageId": "filesystem:reference/03-elements/status-and-info.md",
+              "route": "/reference/elements/status-and-info"
+            },
+            {
+              "description": "Form fields, validation rules, validation visualizers and the property grid.",
+              "kind": "page",
+              "label": "Forms",
+              "pageId": "filesystem:reference/03-elements/forms.md",
+              "route": "/reference/elements/forms"
+            },
+            {
+              "description": "Components, memoization, error boundaries, conditionals and other structural elements.",
+              "kind": "page",
+              "label": "Composition",
+              "pageId": "filesystem:reference/03-elements/composition.md",
+              "route": "/reference/elements/composition"
+            },
+            {
+              "description": "Hosted XAML content, web views and maps.",
+              "kind": "page",
+              "label": "Interop",
+              "pageId": "filesystem:reference/03-elements/interop.md",
+              "route": "/reference/elements/interop"
+            },
+            {
+              "description": "The data grid and its column factories, from the Microsoft.UI.Reactor.Advanced package.",
+              "kind": "page",
+              "label": "Data grid",
+              "pageId": "filesystem:reference/03-elements/data-grid.md",
+              "route": "/reference/elements/data-grid"
+            },
+            {
+              "description": "The dock manager and its events, from the Microsoft.UI.Reactor.Advanced package.",
+              "kind": "page",
+              "label": "Docking",
+              "pageId": "filesystem:reference/03-elements/docking.md",
+              "route": "/reference/elements/docking"
+            },
+            {
+              "description": "Win2D drawing surfaces, from the Microsoft.UI.Reactor.Advanced package.",
+              "kind": "page",
+              "label": "Win2D canvas",
+              "pageId": "filesystem:reference/03-elements/win2d.md",
+              "route": "/reference/elements/win2d"
+            },
+            {
+              "children": [
+                {
+                  "description": "A lightweight, immutable description of a UI node (the \"virtual DOM\"). Elements are cheap to create and diff — they never touch real controls directly.",
+                  "kind": "page",
+                  "label": "Element",
+                  "pageId": "filesystem:reference/03-elements/01-(types)/Element.md",
+                  "route": "/reference/elements/Element"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Types",
+              "path": "/reference/elements"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Elements",
+          "path": "/reference/elements",
+          "route": "/reference/elements"
+        },
+        {
+          "children": [
+            {
+              "description": "The DSL factory methods that create element records.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/04-factories/index.md",
+              "route": "/reference/factories"
+            },
+            {
+              "description": "Panels, stacks, grids, scrolling and other containers.",
+              "kind": "page",
+              "label": "Layout",
+              "pageId": "filesystem:reference/04-factories/layout.md",
+              "route": "/reference/factories/layout"
+            },
+            {
+              "description": "Text blocks, rich text and the typography factories.",
+              "kind": "page",
+              "label": "Text",
+              "pageId": "filesystem:reference/04-factories/text.md",
+              "route": "/reference/factories/text"
+            },
+            {
+              "description": "Buttons, toggle buttons, split buttons and hyperlink buttons.",
+              "kind": "page",
+              "label": "Buttons",
+              "pageId": "filesystem:reference/04-factories/buttons.md",
+              "route": "/reference/factories/buttons"
+            },
+            {
+              "description": "Text boxes, check boxes, combo boxes, sliders, pickers and other input controls.",
+              "kind": "page",
+              "label": "Input",
+              "pageId": "filesystem:reference/04-factories/input.md",
+              "route": "/reference/factories/input"
+            },
+            {
+              "description": "Lists, grids, trees, flip views and virtualized collections.",
+              "kind": "page",
+              "label": "Collections",
+              "pageId": "filesystem:reference/04-factories/collections.md",
+              "route": "/reference/factories/collections"
+            },
+            {
+              "description": "Navigation views, tabs, pivots, breadcrumbs and the title bar.",
+              "kind": "page",
+              "label": "Navigation",
+              "pageId": "filesystem:reference/04-factories/navigation.md",
+              "route": "/reference/factories/navigation"
+            },
+            {
+              "description": "Menus, menu bars, command bars and keyboard accelerators.",
+              "kind": "page",
+              "label": "Menus and commands",
+              "pageId": "filesystem:reference/04-factories/menus-and-commands.md",
+              "route": "/reference/factories/menus-and-commands"
+            },
+            {
+              "description": "Content dialogs, flyouts, popups and teaching tips.",
+              "kind": "page",
+              "label": "Dialogs and flyouts",
+              "pageId": "filesystem:reference/04-factories/dialogs-and-flyouts.md",
+              "route": "/reference/factories/dialogs-and-flyouts"
+            },
+            {
+              "description": "Images, icons, animated visuals, media playback and person pictures.",
+              "kind": "page",
+              "label": "Media and icons",
+              "pageId": "filesystem:reference/04-factories/media.md",
+              "route": "/reference/factories/media"
+            },
+            {
+              "description": "Rectangles, ellipses, lines, paths and brushes.",
+              "kind": "page",
+              "label": "Shapes",
+              "pageId": "filesystem:reference/04-factories/shapes.md",
+              "route": "/reference/factories/shapes"
+            },
+            {
+              "description": "Info bars, badges and progress indicators.",
+              "kind": "page",
+              "label": "Status and info",
+              "pageId": "filesystem:reference/04-factories/status-and-info.md",
+              "route": "/reference/factories/status-and-info"
+            },
+            {
+              "description": "Form fields, validation rules, validation visualizers and the property grid.",
+              "kind": "page",
+              "label": "Forms",
+              "pageId": "filesystem:reference/04-factories/forms.md",
+              "route": "/reference/factories/forms"
+            },
+            {
+              "description": "Components, memoization, error boundaries, conditionals and other structural elements.",
+              "kind": "page",
+              "label": "Composition",
+              "pageId": "filesystem:reference/04-factories/composition.md",
+              "route": "/reference/factories/composition"
+            },
+            {
+              "description": "Hosted XAML content, web views and maps.",
+              "kind": "page",
+              "label": "Interop",
+              "pageId": "filesystem:reference/04-factories/interop.md",
+              "route": "/reference/factories/interop"
+            },
+            {
+              "description": "The data grid and its column factories, from the Microsoft.UI.Reactor.Advanced package.",
+              "kind": "page",
+              "label": "Data grid",
+              "pageId": "filesystem:reference/04-factories/data-grid.md",
+              "route": "/reference/factories/data-grid"
+            },
+            {
+              "description": "Rendered Markdown, from the Microsoft.UI.Reactor.Advanced package.",
+              "kind": "page",
+              "label": "Markdown",
+              "pageId": "filesystem:reference/04-factories/markdown.md",
+              "route": "/reference/factories/markdown"
+            },
+            {
+              "description": "Win2D drawing surfaces, from the Microsoft.UI.Reactor.Advanced package.",
+              "kind": "page",
+              "label": "Win2D canvas",
+              "pageId": "filesystem:reference/04-factories/win2d.md",
+              "route": "/reference/factories/win2d"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Factories",
+          "path": "/reference/factories",
+          "route": "/reference/factories"
+        },
+        {
+          "children": [
+            {
+              "description": "Fluent extension methods that change layout, appearance, input and behavior.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/05-modifiers/index.md",
+              "route": "/reference/modifiers"
+            },
+            {
+              "children": [
+                {
+                  "description": "Size, margin, padding, alignment and the attached layout properties.",
+                  "kind": "page",
+                  "label": "Layout and spacing",
+                  "pageId": "filesystem:reference/05-modifiers/01-(common)/layout-and-spacing.md",
+                  "route": "/reference/modifiers/layout-and-spacing"
+                },
+                {
+                  "description": "Background, foreground, borders, corners, opacity, transforms, styles and theme.",
+                  "kind": "page",
+                  "label": "Appearance",
+                  "pageId": "filesystem:reference/05-modifiers/01-(common)/appearance.md",
+                  "route": "/reference/modifiers/appearance"
+                },
+                {
+                  "description": "Fonts, text alignment, wrapping, trimming and other text formatting.",
+                  "kind": "page",
+                  "label": "Typography",
+                  "pageId": "filesystem:reference/05-modifiers/01-(common)/typography.md",
+                  "route": "/reference/modifiers/typography"
+                },
+                {
+                  "description": "Automation names, landmarks, live regions and other accessibility properties.",
+                  "kind": "page",
+                  "label": "Accessibility",
+                  "pageId": "filesystem:reference/05-modifiers/01-(common)/accessibility.md",
+                  "route": "/reference/modifiers/accessibility"
+                },
+                {
+                  "description": "Tab order, access keys, directional focus and focus traps.",
+                  "kind": "page",
+                  "label": "Focus and keyboard",
+                  "pageId": "filesystem:reference/05-modifiers/01-(common)/focus-and-keyboard.md",
+                  "route": "/reference/modifiers/focus-and-keyboard"
+                },
+                {
+                  "description": "Pointer, keyboard, gesture and drag and drop events, and whether an element takes input.",
+                  "kind": "page",
+                  "label": "Input and events",
+                  "pageId": "filesystem:reference/05-modifiers/01-(common)/input-and-events.md",
+                  "route": "/reference/modifiers/input-and-events"
+                },
+                {
+                  "description": "Keys, refs, mount and unmount callbacks, size changes and context values.",
+                  "kind": "page",
+                  "label": "Lifecycle and identity",
+                  "pageId": "filesystem:reference/05-modifiers/01-(common)/lifecycle.md",
+                  "route": "/reference/modifiers/lifecycle"
+                },
+                {
+                  "description": "Transitions, keyframes, layout animations, interaction states and scroll-linked animation.",
+                  "kind": "page",
+                  "label": "Animation",
+                  "pageId": "filesystem:reference/05-modifiers/01-(common)/animation.md",
+                  "route": "/reference/modifiers/animation"
+                },
+                {
+                  "description": "Tooltips, flyouts and context flyouts attached to any element.",
+                  "kind": "page",
+                  "label": "Tooltips and flyouts",
+                  "pageId": "filesystem:reference/05-modifiers/01-(common)/tooltips-and-flyouts.md",
+                  "route": "/reference/modifiers/tooltips-and-flyouts"
+                },
+                {
+                  "description": "Validators, required fields and error styling.",
+                  "kind": "page",
+                  "label": "Validation",
+                  "pageId": "filesystem:reference/05-modifiers/01-(common)/validation.md",
+                  "route": "/reference/modifiers/validation"
+                },
+                {
+                  "description": "The Set modifier, which changes the real WinUI control directly.",
+                  "kind": "page",
+                  "label": "Native properties",
+                  "pageId": "filesystem:reference/05-modifiers/01-(common)/native-properties.md",
+                  "route": "/reference/modifiers/native-properties"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Common modifiers",
+              "path": "/reference/modifiers"
+            },
+            {
+              "children": [
+                {
+                  "description": "Modifiers that several kinds of controls share, such as headers, placeholders and selection events.",
+                  "kind": "page",
+                  "label": "Shared controls",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/shared-controls.md",
+                  "route": "/reference/modifiers/shared-controls"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Layout area have.",
+                  "kind": "page",
+                  "label": "Layout",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/layout.md",
+                  "route": "/reference/modifiers/layout"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Buttons area have.",
+                  "kind": "page",
+                  "label": "Buttons",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/buttons.md",
+                  "route": "/reference/modifiers/buttons"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Input area have.",
+                  "kind": "page",
+                  "label": "Input",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/input.md",
+                  "route": "/reference/modifiers/input"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Collections area have.",
+                  "kind": "page",
+                  "label": "Collections",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/collections.md",
+                  "route": "/reference/modifiers/collections"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Navigation area have.",
+                  "kind": "page",
+                  "label": "Navigation",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/navigation.md",
+                  "route": "/reference/modifiers/navigation"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Dialogs and flyouts area have.",
+                  "kind": "page",
+                  "label": "Dialogs and flyouts",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/dialogs-and-flyouts.md",
+                  "route": "/reference/modifiers/dialogs-and-flyouts"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Media and icons area have.",
+                  "kind": "page",
+                  "label": "Media and icons",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/media.md",
+                  "route": "/reference/modifiers/media"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Shapes area have.",
+                  "kind": "page",
+                  "label": "Shapes",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/shapes.md",
+                  "route": "/reference/modifiers/shapes"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Status and info area have.",
+                  "kind": "page",
+                  "label": "Status and info",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/status-and-info.md",
+                  "route": "/reference/modifiers/status-and-info"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Forms area have.",
+                  "kind": "page",
+                  "label": "Forms",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/forms.md",
+                  "route": "/reference/modifiers/forms"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Interop area have.",
+                  "kind": "page",
+                  "label": "Interop",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/interop.md",
+                  "route": "/reference/modifiers/interop"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Docking area have.",
+                  "kind": "page",
+                  "label": "Docking",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/docking.md",
+                  "route": "/reference/modifiers/docking"
+                },
+                {
+                  "description": "Modifiers that only the controls in the Win2D canvas area have.",
+                  "kind": "page",
+                  "label": "Win2D canvas",
+                  "pageId": "filesystem:reference/05-modifiers/02-(controls)/win2d.md",
+                  "route": "/reference/modifiers/win2d"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Control modifiers",
+              "path": "/reference/modifiers"
+            },
+            {
+              "children": [
+                {
+                  "description": "Advanced accessibility properties (WCAG Tier 2/3). Stored as a lazy sub-record on ElementModifiers to avoid allocating storage for elements that don't need advanced accessibility annotations. All fluent extension methods create/merge this record automatically — developers never need to construct it directly.",
+                  "kind": "page",
+                  "label": "AccessibilityModifiers",
+                  "pageId": "filesystem:reference/05-modifiers/03-(types)/AccessibilityModifiers.md",
+                  "route": "/reference/modifiers/AccessibilityModifiers"
+                },
+                {
+                  "description": "Fluent modifier extension methods for elements. Modifiers are stored inline on Element.Modifiers, preserving the concrete type through the entire fluent chain. This means .Set() works after any modifier:",
+                  "kind": "page",
+                  "label": "ElementExtensions",
+                  "pageId": "filesystem:reference/05-modifiers/03-(types)/ElementExtensions.md",
+                  "route": "/reference/modifiers/ElementExtensions"
+                },
+                {
+                  "kind": "page",
+                  "label": "ElementExtras",
+                  "pageId": "filesystem:reference/05-modifiers/03-(types)/ElementExtras.md",
+                  "route": "/reference/modifiers/ElementExtras"
+                },
+                {
+                  "kind": "page",
+                  "label": "ElementModifiers",
+                  "pageId": "filesystem:reference/05-modifiers/03-(types)/ElementModifiers.md",
+                  "route": "/reference/modifiers/ElementModifiers"
+                },
+                {
+                  "kind": "page",
+                  "label": "LayoutModifiers",
+                  "pageId": "filesystem:reference/05-modifiers/03-(types)/LayoutModifiers.md",
+                  "route": "/reference/modifiers/LayoutModifiers"
+                },
+                {
+                  "kind": "page",
+                  "label": "VisualModifiers",
+                  "pageId": "filesystem:reference/05-modifiers/03-(types)/VisualModifiers.md",
+                  "route": "/reference/modifiers/VisualModifiers"
+                }
+              ],
+              "display": "flat",
+              "kind": "group",
+              "label": "Types",
+              "path": "/reference/modifiers"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Modifiers",
+          "path": "/reference/modifiers",
+          "route": "/reference/modifiers"
+        },
+        {
+          "children": [
+            {
+              "description": "Start the app, open windows and integrate with the Windows shell.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/06-hosting/index.md",
+              "route": "/reference/hosting"
+            },
+            {
+              "description": "Information about the connected displays.",
+              "kind": "page",
+              "label": "Displays",
+              "pageId": "filesystem:reference/06-hosting/displays.md",
+              "route": "/reference/hosting/displays"
+            },
+            {
+              "description": "Options for the open file, save file and folder pickers.",
+              "kind": "page",
+              "label": "File pickers",
+              "pageId": "filesystem:reference/06-hosting/file-pickers.md",
+              "route": "/reference/hosting/file-pickers"
+            },
+            {
+              "description": "How the app was started, and requests to embed it.",
+              "kind": "page",
+              "label": "Launch and activation",
+              "pageId": "filesystem:reference/06-hosting/launch.md",
+              "route": "/reference/hosting/launch"
+            },
+            {
+              "description": "Stores and scopes that save window placement and persisted state.",
+              "kind": "page",
+              "label": "Persistence",
+              "pageId": "filesystem:reference/06-hosting/persistence.md",
+              "route": "/reference/hosting/persistence"
+            },
+            {
+              "description": "Types for the taskbar button, its progress, overlay, thumbnail buttons and jump list.",
+              "kind": "page",
+              "label": "Taskbar and jump lists",
+              "pageId": "filesystem:reference/06-hosting/taskbar.md",
+              "route": "/reference/hosting/taskbar"
+            },
+            {
+              "description": "Types for an icon in the notification area.",
+              "kind": "page",
+              "label": "Tray icon",
+              "pageId": "filesystem:reference/06-hosting/tray-icon.md",
+              "route": "/reference/hosting/tray-icon"
+            },
+            {
+              "description": "Event arguments raised by a Reactor window.",
+              "kind": "page",
+              "label": "Window events",
+              "pageId": "filesystem:reference/06-hosting/window-events.md",
+              "route": "/reference/hosting/window-events"
+            },
+            {
+              "description": "Enums that describe the style, size and position of a window.",
+              "kind": "page",
+              "label": "Window options",
+              "pageId": "filesystem:reference/06-hosting/window-options.md",
+              "route": "/reference/hosting/window-options"
+            },
+            {
+              "description": "Helpers for hosting Reactor inside an existing XAML app.",
+              "kind": "page",
+              "label": "XAML interop",
+              "pageId": "filesystem:reference/06-hosting/xaml-interop.md",
+              "route": "/reference/hosting/xaml-interop"
+            },
+            {
+              "kind": "page",
+              "label": "ReactorApp",
+              "pageId": "filesystem:reference/06-hosting/ReactorApp.md",
+              "route": "/reference/hosting/ReactorApp"
+            },
+            {
+              "kind": "page",
+              "label": "ReactorAppContext",
+              "pageId": "filesystem:reference/06-hosting/ReactorAppContext.md",
+              "route": "/reference/hosting/ReactorAppContext"
+            },
+            {
+              "description": "Application subclass that implements IXamlMetadataProvider so the native XAML schema context can resolve managed types from XBF theme resources. No App.xaml needed — XamlControlsResources are loaded programmatically. The IXamlMetadataProvider implementation delegates to the WinUI controls' built-in provider so that custom control types (TextCommandBarFlyout, etc.) can be instantiated from XBF theme resources.",
+              "kind": "page",
+              "label": "ReactorApplication",
+              "pageId": "filesystem:reference/06-hosting/ReactorApplication.md",
+              "route": "/reference/hosting/ReactorApplication"
+            },
+            {
+              "description": "Hosts a Reactor component tree inside a WinUI Window. Manages the render loop: when state changes, re-renders the component and reconciles the virtual tree against the real WinUI control tree.",
+              "kind": "page",
+              "label": "ReactorHost",
+              "pageId": "filesystem:reference/06-hosting/ReactorHost.md",
+              "route": "/reference/hosting/ReactorHost"
+            },
+            {
+              "description": "A fully self-contained WinUI ContentControl that hosts a Reactor component tree. Drop this into any vanilla WinUI app — no ReactorApp, ReactorApplication, or special bootstrapping needed. Each instance owns its own Reconciler and render loop.",
+              "kind": "page",
+              "label": "ReactorHostControl",
+              "pageId": "filesystem:reference/06-hosting/ReactorHostControl.md",
+              "route": "/reference/hosting/ReactorHostControl"
+            },
+            {
+              "kind": "page",
+              "label": "ReactorWindow",
+              "pageId": "filesystem:reference/06-hosting/ReactorWindow.md",
+              "route": "/reference/hosting/ReactorWindow"
+            },
+            {
+              "kind": "page",
+              "label": "RenderStats",
+              "pageId": "filesystem:reference/06-hosting/RenderStats.md",
+              "route": "/reference/hosting/RenderStats"
+            },
+            {
+              "kind": "page",
+              "label": "UIThreadOnlyAttribute",
+              "pageId": "filesystem:reference/06-hosting/UIThreadOnlyAttribute.md",
+              "route": "/reference/hosting/UIThreadOnlyAttribute"
+            },
+            {
+              "kind": "page",
+              "label": "WindowIcon",
+              "pageId": "filesystem:reference/06-hosting/WindowIcon.md",
+              "route": "/reference/hosting/WindowIcon"
+            },
+            {
+              "kind": "page",
+              "label": "WindowKey",
+              "pageId": "filesystem:reference/06-hosting/WindowKey.md",
+              "route": "/reference/hosting/WindowKey"
+            },
+            {
+              "kind": "page",
+              "label": "WindowSpec",
+              "pageId": "filesystem:reference/06-hosting/WindowSpec.md",
+              "route": "/reference/hosting/WindowSpec"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Hosting and windows",
+          "path": "/reference/hosting",
+          "route": "/reference/hosting"
+        },
+        {
+          "children": [
+            {
+              "description": "Theme tokens, theme resources, brushes and window backdrops.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/07-theming/index.md",
+              "route": "/reference/theming"
+            },
+            {
+              "description": "The enumerations in this category.",
+              "kind": "page",
+              "label": "Enums",
+              "pageId": "filesystem:reference/07-theming/enums.md",
+              "route": "/reference/theming/enums"
+            },
+            {
+              "kind": "page",
+              "label": "BackdropChoice",
+              "pageId": "filesystem:reference/07-theming/BackdropChoice.md",
+              "route": "/reference/theming/BackdropChoice"
+            },
+            {
+              "kind": "page",
+              "label": "BrushHelper",
+              "pageId": "filesystem:reference/07-theming/BrushHelper.md",
+              "route": "/reference/theming/BrushHelper"
+            },
+            {
+              "kind": "page",
+              "label": "ResourceBuilder",
+              "pageId": "filesystem:reference/07-theming/ResourceBuilder.md",
+              "route": "/reference/theming/ResourceBuilder"
+            },
+            {
+              "kind": "page",
+              "label": "ResourceOverrides",
+              "pageId": "filesystem:reference/07-theming/ResourceOverrides.md",
+              "route": "/reference/theming/ResourceOverrides"
+            },
+            {
+              "description": "Provides semantic theme tokens and custom resource references. All tokens resolve from WinUI's resource system and automatically adapt when the theme changes (Light ↔ Dark).",
+              "kind": "page",
+              "label": "Theme",
+              "pageId": "filesystem:reference/07-theming/Theme.md",
+              "route": "/reference/theming/Theme"
+            },
+            {
+              "kind": "page",
+              "label": "ThemeRef",
+              "pageId": "filesystem:reference/07-theming/ThemeRef.md",
+              "route": "/reference/theming/ThemeRef"
+            },
+            {
+              "description": "Lookup helpers for WinUI theme resources. These resolve against Application.Current.Resources, which includes all merged dictionaries (XamlControlsResources, custom themes, etc.).",
+              "kind": "page",
+              "label": "ThemeResource",
+              "pageId": "filesystem:reference/07-theming/ThemeResource.md",
+              "route": "/reference/theming/ThemeResource"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Theming",
+          "path": "/reference/theming",
+          "route": "/reference/theming"
+        },
+        {
+          "children": [
+            {
+              "description": "The flex panel, grid sizes and the attached layout records.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/08-layout/index.md",
+              "route": "/reference/layout"
+            },
+            {
+              "description": "Records that hold the attached properties set by the layout modifiers.",
+              "kind": "page",
+              "label": "Attached layout properties",
+              "pageId": "filesystem:reference/08-layout/attached.md",
+              "route": "/reference/layout/attached"
+            },
+            {
+              "description": "Options for the FitParent factory, which re-renders size-baked content at its parent's size.",
+              "kind": "page",
+              "label": "FitParent options",
+              "pageId": "filesystem:reference/08-layout/fit-parent.md",
+              "route": "/reference/layout/fit-parent"
+            },
+            {
+              "description": "Enums that control the flex layout.",
+              "kind": "page",
+              "label": "Flex enums",
+              "pageId": "filesystem:reference/08-layout/flex-enums.md",
+              "route": "/reference/layout/flex-enums"
+            },
+            {
+              "description": "Strongly-typed grid track size, used by the typed Microsoft.UI.Reactor.Factories.Grid(GridSize[], GridSize[], Element?[]) factory in place of the legacy string-form (\"Auto\", \"*\", \"200\", \"1.5*\") tracks. Optional Min and Max properties are available to constrain the track size.",
+              "kind": "page",
+              "label": "GridSize",
+              "pageId": "filesystem:reference/08-layout/GridSize.md",
+              "route": "/reference/layout/GridSize"
+            },
+            {
+              "kind": "page",
+              "label": "GridSizeExtensions",
+              "pageId": "filesystem:reference/08-layout/GridSizeExtensions.md",
+              "route": "/reference/layout/GridSizeExtensions"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Layout",
+          "path": "/reference/layout",
+          "route": "/reference/layout"
+        },
+        {
+          "children": [
+            {
+              "description": "Commands, element refs, focus, drag and drop, and gestures.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/09-input/index.md",
+              "route": "/reference/input"
+            },
+            {
+              "description": "Types for dragging data out of and dropping it onto elements.",
+              "kind": "page",
+              "label": "Drag and drop",
+              "pageId": "filesystem:reference/09-input/drag-and-drop.md",
+              "route": "/reference/input/drag-and-drop"
+            },
+            {
+              "description": "Refs to mounted controls.",
+              "kind": "page",
+              "label": "Element refs",
+              "pageId": "filesystem:reference/09-input/element-refs.md",
+              "route": "/reference/input/element-refs"
+            },
+            {
+              "description": "Gesture events and their options.",
+              "kind": "page",
+              "label": "Gestures",
+              "pageId": "filesystem:reference/09-input/gestures.md",
+              "route": "/reference/input/gestures"
+            },
+            {
+              "description": "Immutable (init-only) parameterized command descriptor. The action receives an argument of type T, enabling a single command definition to operate on different targets: var delete = new Command<Item> { Label = \"Delete\", Execute = item => Remove(item) }; MenuItem(delete, selectedItem)",
+              "kind": "page",
+              "label": "Command<T>",
+              "pageId": "filesystem:reference/09-input/Command-1.md",
+              "route": "/reference/input/Command-1"
+            },
+            {
+              "description": "Immutable (init-only) command descriptor that bundles an action with its metadata (label, icon, keyboard accelerator, enabled state). Define once, use in any surface: var save = new Command { Label = \"Save\", Execute = () => Save(), Icon = SymbolIcon(\"Save\") }; AppBarButton(save) // toolbar MenuItem(save) // menu Button(save) // inline",
+              "kind": "page",
+              "label": "Command",
+              "pageId": "filesystem:reference/09-input/Command.md",
+              "route": "/reference/input/Command"
+            },
+            {
+              "kind": "page",
+              "label": "CommandBindings",
+              "pageId": "filesystem:reference/09-input/CommandBindings.md",
+              "route": "/reference/input/CommandBindings"
+            },
+            {
+              "description": "Bridges ICommand (MVVM/CommunityToolkit) to Command, enabling migration from ViewModel-based patterns to Reactor's declarative commanding. var reactorCmd = CommandInterop.FromCommand(viewModel.SaveCommand, \"Save\", icon: new SymbolIconData(\"Save\"), accelerator: Accelerator(VirtualKey.S, Control));",
+              "kind": "page",
+              "label": "CommandInterop",
+              "pageId": "filesystem:reference/09-input/CommandInterop.md",
+              "route": "/reference/input/CommandInterop"
+            },
+            {
+              "kind": "page",
+              "label": "FocusManager",
+              "pageId": "filesystem:reference/09-input/FocusManager.md",
+              "route": "/reference/input/FocusManager"
+            },
+            {
+              "kind": "page",
+              "label": "StandardCommand",
+              "pageId": "filesystem:reference/09-input/StandardCommand.md",
+              "route": "/reference/input/StandardCommand"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Input and commands",
+          "path": "/reference/input",
+          "route": "/reference/input"
+        },
+        {
+          "children": [
+            {
+              "description": "Async values, resources, the query cache and data sources.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/10-data/index.md",
+              "route": "/reference/data"
+            },
+            {
+              "description": "The value a resource hook returns while it loads, after it loads and after it fails.",
+              "kind": "page",
+              "label": "Async values",
+              "pageId": "filesystem:reference/10-data/async-values.md",
+              "route": "/reference/data/async-values"
+            },
+            {
+              "description": "Attributes that change how a property shows as a column.",
+              "kind": "page",
+              "label": "Column attributes",
+              "pageId": "filesystem:reference/10-data/column-attributes.md",
+              "route": "/reference/data/column-attributes"
+            },
+            {
+              "description": "The enumerations in this category.",
+              "kind": "page",
+              "label": "Enums",
+              "pageId": "filesystem:reference/10-data/enums.md",
+              "route": "/reference/data/enums"
+            },
+            {
+              "description": "Types for infinite and paged resources.",
+              "kind": "page",
+              "label": "Paging",
+              "pageId": "filesystem:reference/10-data/paging.md",
+              "route": "/reference/data/paging"
+            },
+            {
+              "description": "The process-wide cache that resource hooks share.",
+              "kind": "page",
+              "label": "Query cache",
+              "pageId": "filesystem:reference/10-data/query-cache.md",
+              "route": "/reference/data/query-cache"
+            },
+            {
+              "description": "Requests, sort, filter and field descriptors that data sources receive.",
+              "kind": "page",
+              "label": "Sort and filter descriptors",
+              "pageId": "filesystem:reference/10-data/descriptors.md",
+              "route": "/reference/data/descriptors"
+            },
+            {
+              "kind": "page",
+              "label": "FocusRevalidationService",
+              "pageId": "filesystem:reference/10-data/FocusRevalidationService.md",
+              "route": "/reference/data/FocusRevalidationService"
+            },
+            {
+              "description": "A read-only data source that provides paged access to items.",
+              "kind": "page",
+              "label": "IDataSource",
+              "pageId": "filesystem:reference/10-data/IDataSource.md",
+              "route": "/reference/data/IDataSource"
+            },
+            {
+              "description": "A data source that supports fetching individual items by key.",
+              "kind": "page",
+              "label": "IKeyedDataSource",
+              "pageId": "filesystem:reference/10-data/IKeyedDataSource.md",
+              "route": "/reference/data/IKeyedDataSource"
+            },
+            {
+              "description": "A mutable data source that supports CRUD operations.",
+              "kind": "page",
+              "label": "IMutableDataSource",
+              "pageId": "filesystem:reference/10-data/IMutableDataSource.md",
+              "route": "/reference/data/IMutableDataSource"
+            },
+            {
+              "description": "A data source that fires events when data changes.",
+              "kind": "page",
+              "label": "IObservableDataSource",
+              "pageId": "filesystem:reference/10-data/IObservableDataSource.md",
+              "route": "/reference/data/IObservableDataSource"
+            },
+            {
+              "kind": "page",
+              "label": "ListDataSource",
+              "pageId": "filesystem:reference/10-data/ListDataSource.md",
+              "route": "/reference/data/ListDataSource"
+            },
+            {
+              "description": "An observable data source that watches an ObservableCollection for changes and fires DataChanged when items are added, removed, or modified. The collection is the authoritative source — mutations go through the collection, not through the data source's CRUD methods.",
+              "kind": "page",
+              "label": "ObservableListDataSource",
+              "pageId": "filesystem:reference/10-data/ObservableListDataSource.md",
+              "route": "/reference/data/ObservableListDataSource"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Data",
+          "path": "/reference/data",
+          "route": "/reference/data"
+        },
+        {
+          "children": [
+            {
+              "description": "Navigation state, routes, lifecycle contexts and page transitions.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/11-navigation/index.md",
+              "route": "/reference/navigation"
+            },
+            {
+              "description": "The enumerations in this category.",
+              "kind": "page",
+              "label": "Enums",
+              "pageId": "filesystem:reference/11-navigation/enums.md",
+              "route": "/reference/navigation/enums"
+            },
+            {
+              "description": "Diagnostic events raised by the navigation system.",
+              "kind": "page",
+              "label": "Navigation diagnostics",
+              "pageId": "filesystem:reference/11-navigation/diagnostics.md",
+              "route": "/reference/navigation/diagnostics"
+            },
+            {
+              "description": "Contexts passed to the navigation lifecycle callbacks.",
+              "kind": "page",
+              "label": "Navigation lifecycle",
+              "pageId": "filesystem:reference/11-navigation/lifecycle.md",
+              "route": "/reference/navigation/lifecycle"
+            },
+            {
+              "description": "Transitions that play when the navigation host changes pages.",
+              "kind": "page",
+              "label": "Navigation transitions",
+              "pageId": "filesystem:reference/11-navigation/transitions.md",
+              "route": "/reference/navigation/transitions"
+            },
+            {
+              "description": "Maps URI patterns to route constructors for deep linking. Patterns use /segment/{param:type} syntax where type is int or string.",
+              "kind": "page",
+              "label": "DeepLinkMap",
+              "pageId": "filesystem:reference/11-navigation/DeepLinkMap.md",
+              "route": "/reference/navigation/DeepLinkMap"
+            },
+            {
+              "description": "Result of a deep link resolution attempt.",
+              "kind": "page",
+              "label": "DeepLinkResult",
+              "pageId": "filesystem:reference/11-navigation/DeepLinkResult.md",
+              "route": "/reference/navigation/DeepLinkResult"
+            },
+            {
+              "description": "Options for a single navigation action.",
+              "kind": "page",
+              "label": "NavigateOptions",
+              "pageId": "filesystem:reference/11-navigation/NavigateOptions.md",
+              "route": "/reference/navigation/NavigateOptions"
+            },
+            {
+              "description": "Event args fired after a successful navigation.",
+              "kind": "page",
+              "label": "NavigationEventArgs",
+              "pageId": "filesystem:reference/11-navigation/NavigationEventArgs.md",
+              "route": "/reference/navigation/NavigationEventArgs"
+            },
+            {
+              "description": "Public API for controlling navigation. Wraps a NavigationStack with a safe, read-heavy interface. Obtained via UseNavigation hook.",
+              "kind": "page",
+              "label": "NavigationHandle",
+              "pageId": "filesystem:reference/11-navigation/NavigationHandle.md",
+              "route": "/reference/navigation/NavigationHandle"
+            },
+            {
+              "kind": "page",
+              "label": "NavigationState",
+              "pageId": "filesystem:reference/11-navigation/NavigationState.md",
+              "route": "/reference/navigation/NavigationState"
+            },
+            {
+              "description": "Provides typed access to parameters extracted from a URI pattern match.",
+              "kind": "page",
+              "label": "RouteArgs",
+              "pageId": "filesystem:reference/11-navigation/RouteArgs.md",
+              "route": "/reference/navigation/RouteArgs"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Navigation",
+          "path": "/reference/navigation",
+          "route": "/reference/navigation"
+        },
+        {
+          "children": [
+            {
+              "description": "Transitions, curves, keyframes, interaction states and scroll-linked animation.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/12-animation/index.md",
+              "route": "/reference/animation"
+            },
+            {
+              "description": "Curves that shape the timing of an animation.",
+              "kind": "page",
+              "label": "Curves and easing",
+              "pageId": "filesystem:reference/12-animation/curves.md",
+              "route": "/reference/animation/curves"
+            },
+            {
+              "description": "The enumerations in this category.",
+              "kind": "page",
+              "label": "Enums",
+              "pageId": "filesystem:reference/12-animation/enums.md",
+              "route": "/reference/animation/enums"
+            },
+            {
+              "description": "Transitions WinUI runs when a property or a child collection changes.",
+              "kind": "page",
+              "label": "Implicit and theme transitions",
+              "pageId": "filesystem:reference/12-animation/implicit.md",
+              "route": "/reference/animation/implicit"
+            },
+            {
+              "description": "Animations that follow pointer over, pressed and focus states.",
+              "kind": "page",
+              "label": "Interaction states",
+              "pageId": "filesystem:reference/12-animation/interaction-states.md",
+              "route": "/reference/animation/interaction-states"
+            },
+            {
+              "description": "Types for keyframe animations.",
+              "kind": "page",
+              "label": "Keyframes",
+              "pageId": "filesystem:reference/12-animation/keyframes.md",
+              "route": "/reference/animation/keyframes"
+            },
+            {
+              "description": "Animations driven by the scroll position.",
+              "kind": "page",
+              "label": "Scroll-linked animation",
+              "pageId": "filesystem:reference/12-animation/scroll.md",
+              "route": "/reference/animation/scroll"
+            },
+            {
+              "description": "Enter and exit transitions for elements.",
+              "kind": "page",
+              "label": "Transitions",
+              "pageId": "filesystem:reference/12-animation/transitions.md",
+              "route": "/reference/animation/transitions"
+            },
+            {
+              "description": "Configuration for the .Animate() modifier — declaration-site implicit animation on compositor Visual properties. Stored on the Element base record.",
+              "kind": "page",
+              "label": "AnimationConfig",
+              "pageId": "filesystem:reference/12-animation/AnimationConfig.md",
+              "route": "/reference/animation/AnimationConfig"
+            },
+            {
+              "description": "Provides ambient animation context via [ThreadStatic] fields. When a curve is active, property changes in the reconciler's ApplyModifiers route through compositor animations instead of direct property assignment.",
+              "kind": "page",
+              "label": "AnimationScope",
+              "pageId": "filesystem:reference/12-animation/AnimationScope.md",
+              "route": "/reference/animation/AnimationScope"
+            },
+            {
+              "description": "Transactional animation entry points — the SwiftUI withAnimation { … } analog. See spec 042 §6.",
+              "kind": "page",
+              "label": "Animations",
+              "pageId": "filesystem:reference/12-animation/Animations.md",
+              "route": "/reference/animation/Animations"
+            },
+            {
+              "description": "Static accessor for the current Compositor instance.",
+              "kind": "page",
+              "label": "CompositorProvider",
+              "pageId": "filesystem:reference/12-animation/CompositorProvider.md",
+              "route": "/reference/animation/CompositorProvider"
+            },
+            {
+              "description": "Stagger configuration for container children animations.",
+              "kind": "page",
+              "label": "StaggerConfig",
+              "pageId": "filesystem:reference/12-animation/StaggerConfig.md",
+              "route": "/reference/animation/StaggerConfig"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Animation",
+          "path": "/reference/animation",
+          "route": "/reference/animation"
+        },
+        {
+          "children": [
+            {
+              "description": "The accessibility scanner, its diagnostics and semantic panels.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/13-accessibility/index.md",
+              "route": "/reference/accessibility"
+            },
+            {
+              "description": "Rich contextual information harvested from the element tree during the scan. An AI agent uses this to generate semantically correct accessible names without needing to re-read the source code.",
+              "kind": "page",
+              "label": "A11yContext",
+              "pageId": "filesystem:reference/13-accessibility/A11yContext.md",
+              "route": "/reference/accessibility/A11yContext"
+            },
+            {
+              "description": "A single accessibility diagnostic finding from the scanner. Each finding maps to a specific WCAG 2.1 criterion and includes rich contextual information so an AI agent can generate intelligent fixes from the JSON export alone.",
+              "kind": "page",
+              "label": "A11yDiagnostic",
+              "pageId": "filesystem:reference/13-accessibility/A11yDiagnostic.md",
+              "route": "/reference/accessibility/A11yDiagnostic"
+            },
+            {
+              "description": "Tells an AI agent exactly which modifier to add and what value to use.",
+              "kind": "page",
+              "label": "A11yFixSuggestion",
+              "pageId": "filesystem:reference/13-accessibility/A11yFixSuggestion.md",
+              "route": "/reference/accessibility/A11yFixSuggestion"
+            },
+            {
+              "description": "Post-reconciliation accessibility scanner that walks the Reactor virtual element tree and produces structured diagnostics. Intended for DEBUG builds only — call via ReactorHostControl.EnableAccessibilityDiagnostics.",
+              "kind": "page",
+              "label": "AccessibilityScanner",
+              "pageId": "filesystem:reference/13-accessibility/AccessibilityScanner.md",
+              "route": "/reference/accessibility/AccessibilityScanner"
+            },
+            {
+              "description": "Describes the semantic role, value, and range of a composite component for assistive technology. Used with the .Semantics() modifier.",
+              "kind": "page",
+              "label": "SemanticDescription",
+              "pageId": "filesystem:reference/13-accessibility/SemanticDescription.md",
+              "route": "/reference/accessibility/SemanticDescription"
+            },
+            {
+              "description": "A lightweight WinUI Panel that provides custom automation semantics for composite Reactor components. Wraps a single child and overrides OnCreateAutomationPeer() to expose a custom role, value, and range to screen readers.",
+              "kind": "page",
+              "label": "SemanticPanel",
+              "pageId": "filesystem:reference/13-accessibility/SemanticPanel.md",
+              "route": "/reference/accessibility/SemanticPanel"
+            },
+            {
+              "description": "Custom AutomationPeer for SemanticPanel. Implements IRangeValueProvider and IValueProvider so screen readers can read the composite component's semantic role, value, and range. Analogous to SwiftUI's .accessibilityRepresentation {} and Compose's Modifier.semantics { role = Role.Slider }.",
+              "kind": "page",
+              "label": "SemanticPanelAutomationPeer",
+              "pageId": "filesystem:reference/13-accessibility/SemanticPanelAutomationPeer.md",
+              "route": "/reference/accessibility/SemanticPanelAutomationPeer"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Accessibility",
+          "path": "/reference/accessibility",
+          "route": "/reference/accessibility"
+        },
+        {
+          "children": [
+            {
+              "description": "Message keys, string resources, number and date formatting, and right-to-left helpers.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/14-localization/index.md",
+              "route": "/reference/localization"
+            },
+            {
+              "description": "The enumerations in this category.",
+              "kind": "page",
+              "label": "Enums",
+              "pageId": "filesystem:reference/14-localization/enums.md",
+              "route": "/reference/localization/enums"
+            },
+            {
+              "kind": "page",
+              "label": "DateFormatOptions",
+              "pageId": "filesystem:reference/14-localization/DateFormatOptions.md",
+              "route": "/reference/localization/DateFormatOptions"
+            },
+            {
+              "description": "Abstracts string resource loading so that the localization system can be tested without MRT/ResourceLoader.",
+              "kind": "page",
+              "label": "IStringResourceProvider",
+              "pageId": "filesystem:reference/14-localization/IStringResourceProvider.md",
+              "route": "/reference/localization/IStringResourceProvider"
+            },
+            {
+              "description": "Provides locale-aware message formatting, number/date formatting, and text direction for the active locale. Obtained via UseIntl() hook.",
+              "kind": "page",
+              "label": "IntlAccessor",
+              "pageId": "filesystem:reference/14-localization/IntlAccessor.md",
+              "route": "/reference/localization/IntlAccessor"
+            },
+            {
+              "description": "Context-based locale context. The LocaleProvider component provides an IntlAccessor to its subtree via this context. Components consume it via UseIntl() or UseContext(IntlContexts.Locale).",
+              "kind": "page",
+              "label": "IntlContexts",
+              "pageId": "filesystem:reference/14-localization/IntlContexts.md",
+              "route": "/reference/localization/IntlContexts"
+            },
+            {
+              "description": "Caches MessageFormatter instances per locale. Each formatter internally caches compiled ICU patterns, so we only need one instance per locale.",
+              "kind": "page",
+              "label": "MessageCache",
+              "pageId": "filesystem:reference/14-localization/MessageCache.md",
+              "route": "/reference/localization/MessageCache"
+            },
+            {
+              "description": "Identifies a localizable message by namespace and key. Namespace corresponds to the .resw file name (e.g., \"Common\" for Common.resw). Key is the data name within the .resw file.",
+              "kind": "page",
+              "label": "MessageKey",
+              "pageId": "filesystem:reference/14-localization/MessageKey.md",
+              "route": "/reference/localization/MessageKey"
+            },
+            {
+              "kind": "page",
+              "label": "NumberFormatOptions",
+              "pageId": "filesystem:reference/14-localization/NumberFormatOptions.md",
+              "route": "/reference/localization/NumberFormatOptions"
+            },
+            {
+              "description": "Transforms strings for pseudolocalization testing: - Replaces ASCII chars with accented equivalents - Wraps in [!! ... !!] markers - Pads ~30% longer to simulate text expansion - Preserves ICU syntax ({variables}, {count, plural, ...}) untouched",
+              "kind": "page",
+              "label": "PseudoLocalizer",
+              "pageId": "filesystem:reference/14-localization/PseudoLocalizer.md",
+              "route": "/reference/localization/PseudoLocalizer"
+            },
+            {
+              "description": "Keys for the strings Reactor itself renders into an app: placeholder and error text, default button and command labels, validation messages, and the names and announcements read by screen readers. Each constant's documentation shows its English default.",
+              "kind": "page",
+              "label": "ReactorStringKeys",
+              "pageId": "filesystem:reference/14-localization/ReactorStringKeys.md",
+              "route": "/reference/localization/ReactorStringKeys"
+            },
+            {
+              "kind": "page",
+              "label": "ReactorStrings",
+              "pageId": "filesystem:reference/14-localization/ReactorStrings.md",
+              "route": "/reference/localization/ReactorStrings"
+            },
+            {
+              "kind": "page",
+              "label": "ReswResourceProvider",
+              "pageId": "filesystem:reference/14-localization/ReswResourceProvider.md",
+              "route": "/reference/localization/ReswResourceProvider"
+            },
+            {
+              "description": "Determines text direction for a locale based on CLDR data.",
+              "kind": "page",
+              "label": "RtlHelper",
+              "pageId": "filesystem:reference/14-localization/RtlHelper.md",
+              "route": "/reference/localization/RtlHelper"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Localization",
+          "path": "/reference/localization",
+          "route": "/reference/localization"
+        },
+        {
+          "children": [
+            {
+              "description": "Item data records and support types for the property grid, masked input and virtual lists.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/15-controls/index.md",
+              "route": "/reference/controls"
+            },
+            {
+              "description": "Records and enums for tree, swipe and items view content.",
+              "kind": "page",
+              "label": "Collection items",
+              "pageId": "filesystem:reference/15-controls/collection-items.md",
+              "route": "/reference/controls/collection-items"
+            },
+            {
+              "description": "The data grid component, its state, column builders and cell contexts. From the Microsoft.UI.Reactor.Advanced package.",
+              "kind": "page",
+              "label": "Data grid",
+              "pageId": "filesystem:reference/15-controls/data-grid.md",
+              "route": "/reference/controls/data-grid"
+            },
+            {
+              "description": "Records that describe an icon.",
+              "kind": "page",
+              "label": "Icon data",
+              "pageId": "filesystem:reference/15-controls/icons.md",
+              "route": "/reference/controls/icons"
+            },
+            {
+              "description": "The mask engine and formatters behind MaskedTextBox.",
+              "kind": "page",
+              "label": "Masked input",
+              "pageId": "filesystem:reference/15-controls/masked-input.md",
+              "route": "/reference/controls/masked-input"
+            },
+            {
+              "description": "Records that describe menu, menu bar, command bar and keyboard accelerator items.",
+              "kind": "page",
+              "label": "Menu and command bar items",
+              "pageId": "filesystem:reference/15-controls/menu-items.md",
+              "route": "/reference/controls/menu-items"
+            },
+            {
+              "description": "Records that describe items of navigation controls.",
+              "kind": "page",
+              "label": "Navigation items",
+              "pageId": "filesystem:reference/15-controls/navigation-items.md",
+              "route": "/reference/controls/navigation-items"
+            },
+            {
+              "description": "Attributes that change how the property grid shows a property.",
+              "kind": "page",
+              "label": "Property grid attributes",
+              "pageId": "filesystem:reference/15-controls/property-grid-attributes.md",
+              "route": "/reference/controls/property-grid-attributes"
+            },
+            {
+              "description": "Delegates and metadata the property grid uses to build its rows.",
+              "kind": "page",
+              "label": "Property grid templates",
+              "pageId": "filesystem:reference/15-controls/property-grid-templates.md",
+              "route": "/reference/controls/property-grid-templates"
+            },
+            {
+              "description": "Inline records for rich text blocks.",
+              "kind": "page",
+              "label": "Rich text",
+              "pageId": "filesystem:reference/15-controls/rich-text.md",
+              "route": "/reference/controls/rich-text"
+            },
+            {
+              "description": "Support types for the virtual list.",
+              "kind": "page",
+              "label": "Virtual list",
+              "pageId": "filesystem:reference/15-controls/virtual-list.md",
+              "route": "/reference/controls/virtual-list"
+            },
+            {
+              "description": "The core PropertyGrid component. Uses FlexColumn layout with FlexRow per property row. Category headers and property expand/collapse use a single shared state dictionary.",
+              "kind": "page",
+              "label": "PropertyGridComponent",
+              "pageId": "filesystem:reference/15-controls/PropertyGridComponent.md",
+              "route": "/reference/controls/PropertyGridComponent"
+            },
+            {
+              "description": "Default rendering templates for PropertyGrid — compact Windows 11 layout. Uses FlexRow per property row: fixed 160px label, grow-1 editor.",
+              "kind": "page",
+              "label": "PropertyGridDefaults",
+              "pageId": "filesystem:reference/15-controls/PropertyGridDefaults.md",
+              "route": "/reference/controls/PropertyGridDefaults"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Controls",
+          "path": "/reference/controls",
+          "route": "/reference/controls"
+        },
+        {
+          "children": [
+            {
+              "description": "Validators, validation contexts and error styling for forms.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/16-validation/index.md",
+              "route": "/reference/validation"
+            },
+            {
+              "description": "Records that hold the validation state stored on an element.",
+              "kind": "page",
+              "label": "Attached validation state",
+              "pageId": "filesystem:reference/16-validation/attached.md",
+              "route": "/reference/validation/attached"
+            },
+            {
+              "description": "The enumerations in this category.",
+              "kind": "page",
+              "label": "Enums",
+              "pageId": "filesystem:reference/16-validation/enums.md",
+              "route": "/reference/validation/enums"
+            },
+            {
+              "description": "Helpers for filtering and processing validation messages through the visualizer hierarchy.",
+              "kind": "page",
+              "label": "ErrorBubbling",
+              "pageId": "filesystem:reference/16-validation/ErrorBubbling.md",
+              "route": "/reference/validation/ErrorBubbling"
+            },
+            {
+              "description": "Default error styling configuration. Uses WinUI theme resource names.",
+              "kind": "page",
+              "label": "ErrorStyling",
+              "pageId": "filesystem:reference/16-validation/ErrorStyling.md",
+              "route": "/reference/validation/ErrorStyling"
+            },
+            {
+              "description": "Helpers for FormField rendering logic.",
+              "kind": "page",
+              "label": "FormFieldHelpers",
+              "pageId": "filesystem:reference/16-validation/FormFieldHelpers.md",
+              "route": "/reference/validation/FormFieldHelpers"
+            },
+            {
+              "description": "An asynchronous validator for operations that require I/O (e.g., server-side uniqueness checks).",
+              "kind": "page",
+              "label": "IAsyncValidator",
+              "pageId": "filesystem:reference/16-validation/IAsyncValidator.md",
+              "route": "/reference/validation/IAsyncValidator"
+            },
+            {
+              "description": "A synchronous validator that checks a value and returns a validation message on failure.",
+              "kind": "page",
+              "label": "IValidator",
+              "pageId": "filesystem:reference/16-validation/IValidator.md",
+              "route": "/reference/validation/IValidator"
+            },
+            {
+              "description": "Factory methods for built-in validators.",
+              "kind": "page",
+              "label": "Validate",
+              "pageId": "filesystem:reference/16-validation/Validate.md",
+              "route": "/reference/validation/Validate"
+            },
+            {
+              "description": "Fluent extension methods for attaching validation to Reactor elements.",
+              "kind": "page",
+              "label": "ValidateExtensions",
+              "pageId": "filesystem:reference/16-validation/ValidateExtensions.md",
+              "route": "/reference/validation/ValidateExtensions"
+            },
+            {
+              "description": "Collects, queries, and manages validation messages for a form or section of a component tree. Thread-safe: all mutation and query methods are synchronized.",
+              "kind": "page",
+              "label": "ValidationContext",
+              "pageId": "filesystem:reference/16-validation/ValidationContext.md",
+              "route": "/reference/validation/ValidationContext"
+            },
+            {
+              "description": "Provides the Context definition for propagating ValidationContext through the tree.",
+              "kind": "page",
+              "label": "ValidationContexts",
+              "pageId": "filesystem:reference/16-validation/ValidationContexts.md",
+              "route": "/reference/validation/ValidationContexts"
+            },
+            {
+              "description": "An immutable validation message associated with a specific field.",
+              "kind": "page",
+              "label": "ValidationMessage",
+              "pageId": "filesystem:reference/16-validation/ValidationMessage.md",
+              "route": "/reference/validation/ValidationMessage"
+            },
+            {
+              "description": "Helpers for running validation within a component's render cycle. Validation runs after state updates and before the returned element tree is reconciled. Results are available to visualizers in the same render pass.",
+              "kind": "page",
+              "label": "ValidationReconciler",
+              "pageId": "filesystem:reference/16-validation/ValidationReconciler.md",
+              "route": "/reference/validation/ValidationReconciler"
+            },
+            {
+              "description": "DSL factory methods for ValidationRule elements.",
+              "kind": "page",
+              "label": "ValidationRuleDsl",
+              "pageId": "filesystem:reference/16-validation/ValidationRuleDsl.md",
+              "route": "/reference/validation/ValidationRuleDsl"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Validation",
+          "path": "/reference/validation",
+          "route": "/reference/validation"
+        },
+        {
+          "children": [
+            {
+              "description": "Tracing, source maps, component snapshots and developer tools hosting.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/17-diagnostics/index.md",
+              "route": "/reference/diagnostics"
+            },
+            {
+              "description": "Types the developer tools use to start inside an app.",
+              "kind": "page",
+              "label": "Developer tools hosting",
+              "pageId": "filesystem:reference/17-diagnostics/devtools.md",
+              "route": "/reference/diagnostics/devtools"
+            },
+            {
+              "description": "Snapshots of the component tree that the diagnostics API returns.",
+              "kind": "page",
+              "label": "Diagnostic snapshots",
+              "pageId": "filesystem:reference/17-diagnostics/snapshots.md",
+              "route": "/reference/diagnostics/snapshots"
+            },
+            {
+              "kind": "page",
+              "label": "ReactorEvent",
+              "pageId": "filesystem:reference/17-diagnostics/ReactorEvent.md",
+              "route": "/reference/diagnostics/ReactorEvent"
+            },
+            {
+              "description": "Spec 010 — runtime switch and read path for Reactor source mapping.",
+              "kind": "page",
+              "label": "ReactorSourceMap",
+              "pageId": "filesystem:reference/17-diagnostics/ReactorSourceMap.md",
+              "route": "/reference/diagnostics/ReactorSourceMap"
+            },
+            {
+              "description": "Spec 010 — marks a helper method as source-transparent: elements it returns are attributed to the line that CALLED it, not to the line inside it that ran the DSL factory.",
+              "kind": "page",
+              "label": "ReactorSourceTransparentAttribute",
+              "pageId": "filesystem:reference/17-diagnostics/ReactorSourceTransparentAttribute.md",
+              "route": "/reference/diagnostics/ReactorSourceTransparentAttribute"
+            },
+            {
+              "kind": "page",
+              "label": "ReactorTrace",
+              "pageId": "filesystem:reference/17-diagnostics/ReactorTrace.md",
+              "route": "/reference/diagnostics/ReactorTrace"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Diagnostics",
+          "path": "/reference/diagnostics",
+          "route": "/reference/diagnostics"
+        },
+        {
+          "children": [
+            {
+              "description": "The control protocol, control descriptors, the reconciler and element pooling.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/18-extensibility/index.md",
+              "route": "/reference/extensibility"
+            },
+            {
+              "description": "Records that tell the reconciler how a control holds its children.",
+              "kind": "page",
+              "label": "Children strategies",
+              "pageId": "filesystem:reference/18-extensibility/children-strategies.md",
+              "route": "/reference/extensibility/children-strategies"
+            },
+            {
+              "description": "Delegates and attributes used by control descriptors.",
+              "kind": "page",
+              "label": "Descriptor callbacks",
+              "pageId": "filesystem:reference/18-extensibility/descriptor-delegates.md",
+              "route": "/reference/extensibility/descriptor-delegates"
+            },
+            {
+              "description": "Contexts passed to an element handler when it mounts, updates or unmounts a control.",
+              "kind": "page",
+              "label": "Handler contexts",
+              "pageId": "filesystem:reference/18-extensibility/lifecycle-contexts.md",
+              "route": "/reference/extensibility/lifecycle-contexts"
+            },
+            {
+              "description": "Spec 047 §9 / §14 Phase 1 (1.6) — per-binding event helper.",
+              "kind": "page",
+              "label": "ReactorBinding<TElement>",
+              "pageId": "filesystem:reference/18-extensibility/ReactorBinding-1.md",
+              "route": "/reference/extensibility/ReactorBinding-1"
+            },
+            {
+              "description": "Spec 047 §6 / §14 Phase 2 (Q1 spike) — declarative control description.",
+              "kind": "page",
+              "label": "ControlDescriptor",
+              "pageId": "filesystem:reference/18-extensibility/ControlDescriptor.md",
+              "route": "/reference/extensibility/ControlDescriptor"
+            },
+            {
+              "kind": "page",
+              "label": "ControlRegistry",
+              "pageId": "filesystem:reference/18-extensibility/ControlRegistry.md",
+              "route": "/reference/extensibility/ControlRegistry"
+            },
+            {
+              "kind": "page",
+              "label": "DescriptorHandler",
+              "pageId": "filesystem:reference/18-extensibility/DescriptorHandler.md",
+              "route": "/reference/extensibility/DescriptorHandler"
+            },
+            {
+              "description": "Per-CLR-type pool (cap 32 per lane) that recycles unmounted WinUI FrameworkElement instances.",
+              "kind": "page",
+              "label": "ElementPool",
+              "pageId": "filesystem:reference/18-extensibility/ElementPool.md",
+              "route": "/reference/extensibility/ElementPool"
+            },
+            {
+              "kind": "page",
+              "label": "ElementSlotOptions",
+              "pageId": "filesystem:reference/18-extensibility/ElementSlotOptions.md",
+              "route": "/reference/extensibility/ElementSlotOptions"
+            },
+            {
+              "kind": "page",
+              "label": "IDecoratorElementHandler",
+              "pageId": "filesystem:reference/18-extensibility/IDecoratorElementHandler.md",
+              "route": "/reference/extensibility/IDecoratorElementHandler"
+            },
+            {
+              "description": "Spec 047 §4 / §14 Phase 1 (1.6) — author-facing handler contract for porting a control onto the v1 protocol.",
+              "kind": "page",
+              "label": "IElementHandler",
+              "pageId": "filesystem:reference/18-extensibility/IElementHandler.md",
+              "route": "/reference/extensibility/IElementHandler"
+            },
+            {
+              "description": "Spec 047 §13 Q18 / §14 Phase 1 (1.5) — author-facing pool policy.",
+              "kind": "page",
+              "label": "PoolPolicy",
+              "pageId": "filesystem:reference/18-extensibility/PoolPolicy.md",
+              "route": "/reference/extensibility/PoolPolicy"
+            },
+            {
+              "kind": "page",
+              "label": "PropEntry",
+              "pageId": "filesystem:reference/18-extensibility/PropEntry.md",
+              "route": "/reference/extensibility/PropEntry"
+            },
+            {
+              "kind": "page",
+              "label": "ReactorBinding",
+              "pageId": "filesystem:reference/18-extensibility/ReactorBinding.md",
+              "route": "/reference/extensibility/ReactorBinding"
+            },
+            {
+              "description": "Process-wide switches for opt-in diagnostics. Each flag is a plain mutable boolean so apps can flip it on startup, and each defaults to false.",
+              "kind": "page",
+              "label": "ReactorFeatureFlags",
+              "pageId": "filesystem:reference/18-extensibility/ReactorFeatureFlags.md",
+              "route": "/reference/extensibility/ReactorFeatureFlags"
+            },
+            {
+              "description": "The reconciler diffs old and new element trees and patches the real WinUI control tree.",
+              "kind": "page",
+              "label": "Reconciler",
+              "pageId": "filesystem:reference/18-extensibility/Reconciler.md",
+              "route": "/reference/extensibility/Reconciler"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Extensibility",
+          "path": "/reference/extensibility",
+          "route": "/reference/extensibility"
+        },
+        {
+          "children": [
+            {
+              "description": "Charts, the D3 scales, shapes and layouts behind them, and chart accessibility. From the Microsoft.UI.Reactor.Advanced package.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/19-charting/index.md",
+              "route": "/reference/charting"
+            },
+            {
+              "description": "Descriptors, palettes and the contrast checks that make charts accessible.",
+              "kind": "page",
+              "label": "Chart accessibility",
+              "pageId": "filesystem:reference/19-charting/chart-accessibility.md",
+              "route": "/reference/charting/chart-accessibility"
+            },
+            {
+              "description": "Binning, bisection, extents, grouping, ranges, ticks, statistics and random numbers.",
+              "kind": "page",
+              "label": "D3: arrays and statistics",
+              "pageId": "filesystem:reference/19-charting/d3-data.md",
+              "route": "/reference/charting/d3-data"
+            },
+            {
+              "description": "Colors, number formatting, easing and interpolators.",
+              "kind": "page",
+              "label": "D3: color, format and interpolation",
+              "pageId": "filesystem:reference/19-charting/d3-color-and-format.md",
+              "route": "/reference/charting/d3-color-and-format"
+            },
+            {
+              "description": "Contour generators, Delaunay triangulation, Voronoi diagrams and polygon helpers.",
+              "kind": "page",
+              "label": "D3: contours, Delaunay and polygons",
+              "pageId": "filesystem:reference/19-charting/d3-geometry.md",
+              "route": "/reference/charting/d3-geometry"
+            },
+            {
+              "description": "Hierarchy, treemap, pack, partition, chord, Sankey and force layouts.",
+              "kind": "page",
+              "label": "D3: layouts",
+              "pageId": "filesystem:reference/19-charting/d3-layouts.md",
+              "route": "/reference/charting/d3-layouts"
+            },
+            {
+              "description": "Scales that map data values to positions, sizes and colors.",
+              "kind": "page",
+              "label": "D3: scales",
+              "pageId": "filesystem:reference/19-charting/d3-scales.md",
+              "route": "/reference/charting/d3-scales"
+            },
+            {
+              "description": "Line, area, arc, pie, stack, link and symbol generators, curves and the path builder.",
+              "kind": "page",
+              "label": "D3: shapes",
+              "pageId": "filesystem:reference/19-charting/d3-shapes.md",
+              "route": "/reference/charting/d3-shapes"
+            },
+            {
+              "description": "The enumerations in this category.",
+              "kind": "page",
+              "label": "Enums",
+              "pageId": "filesystem:reference/19-charting/enums.md",
+              "route": "/reference/charting/enums"
+            },
+            {
+              "kind": "page",
+              "label": "ChartElement",
+              "pageId": "filesystem:reference/19-charting/ChartElement.md",
+              "route": "/reference/charting/ChartElement"
+            },
+            {
+              "description": "Handle returned by OnReady — exposes the underlying Canvas for escape-hatch scenarios.",
+              "kind": "page",
+              "label": "ChartHandle",
+              "pageId": "filesystem:reference/19-charting/ChartHandle.md",
+              "route": "/reference/charting/ChartHandle"
+            },
+            {
+              "description": "Represents a range of x-axis values selected via brush interaction.",
+              "kind": "page",
+              "label": "ChartRange",
+              "pageId": "filesystem:reference/19-charting/ChartRange.md",
+              "route": "/reference/charting/ChartRange"
+            },
+            {
+              "description": "Static factory methods that integrate D3 charting into Reactor's declarative model. Import with: using static Microsoft.UI.Reactor.Charting.Charts;",
+              "kind": "page",
+              "label": "Charts",
+              "pageId": "filesystem:reference/19-charting/Charts.md",
+              "route": "/reference/charting/Charts"
+            },
+            {
+              "description": "Static factory methods for declarative D3 chart drawing. Import with: using static Microsoft.UI.Reactor.Charting.D3Charts;",
+              "kind": "page",
+              "label": "D3Charts",
+              "pageId": "filesystem:reference/19-charting/D3Charts.md",
+              "route": "/reference/charting/D3Charts"
+            },
+            {
+              "description": "Force-directed graph element for Reactor's virtual tree. Pure renderer — draws nodes, links, labels from a ForceSimulation's current state. Interaction (drag, animation) is the caller's responsibility.",
+              "kind": "page",
+              "label": "ForceGraphElement",
+              "pageId": "filesystem:reference/19-charting/ForceGraphElement.md",
+              "route": "/reference/charting/ForceGraphElement"
+            },
+            {
+              "description": "Exposes the live simulation and WinUI elements so callers can implement drag, animation, hover, or any other interaction outside the library.",
+              "kind": "page",
+              "label": "ForceGraphHandle",
+              "pageId": "filesystem:reference/19-charting/ForceGraphHandle.md",
+              "route": "/reference/charting/ForceGraphHandle"
+            },
+            {
+              "kind": "page",
+              "label": "ForcedColorsTheme",
+              "pageId": "filesystem:reference/19-charting/ForcedColorsTheme.md",
+              "route": "/reference/charting/ForcedColorsTheme"
+            },
+            {
+              "kind": "page",
+              "label": "PieChartElement",
+              "pageId": "filesystem:reference/19-charting/PieChartElement.md",
+              "route": "/reference/charting/PieChartElement"
+            },
+            {
+              "description": "Handle returned by OnReady — exposes the underlying Canvas for escape-hatch scenarios.",
+              "kind": "page",
+              "label": "PieChartHandle",
+              "pageId": "filesystem:reference/19-charting/PieChartHandle.md",
+              "route": "/reference/charting/PieChartHandle"
+            },
+            {
+              "kind": "page",
+              "label": "PieSliceLayout",
+              "pageId": "filesystem:reference/19-charting/PieSliceLayout.md",
+              "route": "/reference/charting/PieSliceLayout"
+            },
+            {
+              "description": "Tree diagram element for Reactor's virtual tree — renders as native D3 elements.",
+              "kind": "page",
+              "label": "TreeChartElement",
+              "pageId": "filesystem:reference/19-charting/TreeChartElement.md",
+              "route": "/reference/charting/TreeChartElement"
+            },
+            {
+              "description": "Handle returned by OnReady — exposes the underlying Canvas for escape-hatch scenarios.",
+              "kind": "page",
+              "label": "TreeChartHandle",
+              "pageId": "filesystem:reference/19-charting/TreeChartHandle.md",
+              "route": "/reference/charting/TreeChartHandle"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Charting",
+          "path": "/reference/charting",
+          "route": "/reference/charting"
+        },
+        {
+          "children": [
+            {
+              "description": "The dock layout model, its events, persistence and the native window interop. From the Microsoft.UI.Reactor.Advanced package.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/20-docking/index.md",
+              "route": "/reference/docking"
+            },
+            {
+              "description": "Event arguments the dock manager raises.",
+              "kind": "page",
+              "label": "Dock events",
+              "pageId": "filesystem:reference/20-docking/events.md",
+              "route": "/reference/docking/events"
+            },
+            {
+              "description": "A log of the operations the dock manager performed.",
+              "kind": "page",
+              "label": "Docking diagnostics",
+              "pageId": "filesystem:reference/20-docking/diagnostics.md",
+              "route": "/reference/docking/diagnostics"
+            },
+            {
+              "description": "Resource keys and default strings for the docking UI.",
+              "kind": "page",
+              "label": "Docking strings",
+              "pageId": "filesystem:reference/20-docking/strings.md",
+              "route": "/reference/docking/strings"
+            },
+            {
+              "description": "The nodes, panes and targets that make up a dock layout.",
+              "kind": "page",
+              "label": "Layout model",
+              "pageId": "filesystem:reference/20-docking/layout-model.md",
+              "route": "/reference/docking/layout-model"
+            },
+            {
+              "description": "Save, load and migrate dock layouts.",
+              "kind": "page",
+              "label": "Layout persistence",
+              "pageId": "filesystem:reference/20-docking/persistence.md",
+              "route": "/reference/docking/persistence"
+            },
+            {
+              "description": "Floating windows, display bounds and the layout snapshots exchanged with native code.",
+              "kind": "page",
+              "label": "Native window interop",
+              "pageId": "filesystem:reference/20-docking/native.md",
+              "route": "/reference/docking/native"
+            },
+            {
+              "kind": "page",
+              "label": "DockContexts",
+              "pageId": "filesystem:reference/20-docking/DockContexts.md",
+              "route": "/reference/docking/DockContexts"
+            },
+            {
+              "kind": "page",
+              "label": "DockHostModel",
+              "pageId": "filesystem:reference/20-docking/DockHostModel.md",
+              "route": "/reference/docking/DockHostModel"
+            },
+            {
+              "kind": "page",
+              "label": "DockLayoutOps",
+              "pageId": "filesystem:reference/20-docking/DockLayoutOps.md",
+              "route": "/reference/docking/DockLayoutOps"
+            },
+            {
+              "kind": "page",
+              "label": "IDockAdapter",
+              "pageId": "filesystem:reference/20-docking/IDockAdapter.md",
+              "route": "/reference/docking/IDockAdapter"
+            },
+            {
+              "kind": "page",
+              "label": "IDockLayoutMigration",
+              "pageId": "filesystem:reference/20-docking/IDockLayoutMigration.md",
+              "route": "/reference/docking/IDockLayoutMigration"
+            },
+            {
+              "kind": "page",
+              "label": "IDockLayoutStrategy",
+              "pageId": "filesystem:reference/20-docking/IDockLayoutStrategy.md",
+              "route": "/reference/docking/IDockLayoutStrategy"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Docking",
+          "path": "/reference/docking",
+          "route": "/reference/docking"
+        },
+        {
+          "children": [
+            {
+              "description": "Markdown rendering options, parser callbacks and text selection. From the Microsoft.UI.Reactor.Advanced package.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/21-markdown/index.md",
+              "route": "/reference/markdown"
+            },
+            {
+              "description": "The delegate types in this category.",
+              "kind": "page",
+              "label": "Delegates",
+              "pageId": "filesystem:reference/21-markdown/delegates.md",
+              "route": "/reference/markdown/delegates"
+            },
+            {
+              "description": "The enumerations in this category.",
+              "kind": "page",
+              "label": "Enums",
+              "pageId": "filesystem:reference/21-markdown/enums.md",
+              "route": "/reference/markdown/enums"
+            },
+            {
+              "description": "Details the Markdown parser passes for each block and span.",
+              "kind": "page",
+              "label": "Parser block and span details",
+              "pageId": "filesystem:reference/21-markdown/parser-details.md",
+              "route": "/reference/markdown/parser-details"
+            },
+            {
+              "kind": "page",
+              "label": "MarkdownAdmonition",
+              "pageId": "filesystem:reference/21-markdown/MarkdownAdmonition.md",
+              "route": "/reference/markdown/MarkdownAdmonition"
+            },
+            {
+              "kind": "page",
+              "label": "MarkdownLink",
+              "pageId": "filesystem:reference/21-markdown/MarkdownLink.md",
+              "route": "/reference/markdown/MarkdownLink"
+            },
+            {
+              "description": "Options for customizing how markdown is rendered to Reactor elements. All callback properties are optional — null means use the default rendering.",
+              "kind": "page",
+              "label": "MarkdownOptions",
+              "pageId": "filesystem:reference/21-markdown/MarkdownOptions.md",
+              "route": "/reference/markdown/MarkdownOptions"
+            },
+            {
+              "description": "Message-bounded, opt-in semantic text selection for Markdown and custom content.",
+              "kind": "page",
+              "label": "MarkdownTextSelection",
+              "pageId": "filesystem:reference/21-markdown/MarkdownTextSelection.md",
+              "route": "/reference/markdown/MarkdownTextSelection"
+            },
+            {
+              "description": "Copy policy for one selection scope; a non-null parser value only enables semantic surfaces.",
+              "kind": "page",
+              "label": "MarkdownTextSelectionOptions",
+              "pageId": "filesystem:reference/21-markdown/MarkdownTextSelectionOptions.md",
+              "route": "/reference/markdown/MarkdownTextSelectionOptions"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Markdown",
+          "path": "/reference/markdown",
+          "route": "/reference/markdown"
+        },
+        {
+          "children": [
+            {
+              "description": "Handlers behind the Win2D canvas elements. From the Microsoft.UI.Reactor.Advanced package.",
+              "kind": "page",
+              "label": "Overview",
+              "pageId": "filesystem:reference/22-win2d/index.md",
+              "route": "/reference/win2d"
+            },
+            {
+              "kind": "page",
+              "label": "Win2DAnimatedCanvasHandler",
+              "pageId": "filesystem:reference/22-win2d/Win2DAnimatedCanvasHandler.md",
+              "route": "/reference/win2d/Win2DAnimatedCanvasHandler"
+            },
+            {
+              "kind": "page",
+              "label": "Win2DCanvasHandler",
+              "pageId": "filesystem:reference/22-win2d/Win2DCanvasHandler.md",
+              "route": "/reference/win2d/Win2DCanvasHandler"
+            },
+            {
+              "kind": "page",
+              "label": "Win2DVirtualCanvasHandler",
+              "pageId": "filesystem:reference/22-win2d/Win2DVirtualCanvasHandler.md",
+              "route": "/reference/win2d/Win2DVirtualCanvasHandler"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Win2D canvas",
+          "path": "/reference/win2d",
+          "route": "/reference/win2d"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "API reference",
+      "path": "/reference",
+      "route": "/reference"
+    },
+    {
+      "children": [
+        {
+          "description": "25 added, 43 changed, 1 deprecated, 17 removed, 97 fixed and 3 security fixes.",
+          "kind": "page",
+          "label": "0.1.0-preview.19",
+          "pageId": "filesystem:changelog/v0-1-0-preview-19.md",
+          "route": "/changelog/v0-1-0-preview-19"
+        },
+        {
+          "description": "7 added, 9 changed and 15 fixed.",
+          "kind": "page",
+          "label": "0.1.0-preview.18",
+          "pageId": "filesystem:changelog/v0-1-0-preview-18.md",
+          "route": "/changelog/v0-1-0-preview-18"
+        },
+        {
+          "description": "21 added, 9 changed, 2 deprecated, 2 removed and 54 fixed.",
+          "kind": "page",
+          "label": "0.1.0-preview.17",
+          "pageId": "filesystem:changelog/v0-1-0-preview-17.md",
+          "route": "/changelog/v0-1-0-preview-17"
+        },
+        {
+          "description": "2 added, 49 changed, 1 removed and 7 fixed.",
+          "kind": "page",
+          "label": "0.1.0-preview.16",
+          "pageId": "filesystem:changelog/v0-1-0-preview-16.md",
+          "route": "/changelog/v0-1-0-preview-16"
+        },
+        {
+          "description": "3 added, 3 changed and 4 fixed.",
+          "kind": "page",
+          "label": "0.1.0-preview.15",
+          "pageId": "filesystem:changelog/v0-1-0-preview-15.md",
+          "route": "/changelog/v0-1-0-preview-15"
+        },
+        {
+          "description": "9 added, 13 changed and 11 fixed.",
+          "kind": "page",
+          "label": "0.1.0-preview.14",
+          "pageId": "filesystem:changelog/v0-1-0-preview-14.md",
+          "route": "/changelog/v0-1-0-preview-14"
+        },
+        {
+          "description": "10 added, 4 changed and 25 fixed.",
+          "kind": "page",
+          "label": "0.1.0-preview.13",
+          "pageId": "filesystem:changelog/v0-1-0-preview-13.md",
+          "route": "/changelog/v0-1-0-preview-13"
+        },
+        {
+          "description": "25 added, 6 changed, 1 deprecated, 3 removed and 16 fixed.",
+          "kind": "page",
+          "label": "0.1.0-preview.12",
+          "pageId": "filesystem:changelog/v0-1-0-preview-12.md",
+          "route": "/changelog/v0-1-0-preview-12"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "Changelog",
+      "path": "/changelog"
+    },
+    {
+      "children": [
+        {
+          "description": "Every visible thing on screen is a control. In Microsoft.UI.Reactor (Reactor) a control is the return value of a factory like TextBlock(...) or Button(...) — a plain element you compose, chain modifiers onto, and return from Render().",
+          "kind": "page",
+          "label": "Controls catalog",
+          "pageId": "filesystem:controls/index.md",
+          "route": "/controls"
+        },
+        {
+          "description": "Every form control in Reactor follows the controlled-input pattern: you own the value, you provide the change handler, and the control reflects your state. There is no two-way binding. The data always flows one direction.",
+          "kind": "page",
+          "label": "Forms and input",
+          "pageId": "filesystem:controls/forms.md",
+          "route": "/controls/forms"
+        },
+        {
+          "description": "When you need to render a list of data, Reactor provides three typed collection elements and a simple ForEach helper.",
+          "kind": "page",
+          "label": "Collections",
+          "pageId": "filesystem:controls/collections.md",
+          "route": "/controls/collections"
+        },
+        {
+          "description": "This page covers display text, inline rich text, rich-text editing, and media controls in Reactor.",
+          "kind": "page",
+          "label": "Text and media",
+          "pageId": "filesystem:controls/text-and-media.md",
+          "route": "/controls/text-and-media"
+        },
+        {
+          "description": "Microsoft.UI.Reactor (Reactor)'s status and info controls report what the app is doing without stealing focus. Reach for them when the user needs to know something — a save succeeded, a long operation is running, a feature exists — and doesn't need to decide anything.",
+          "kind": "page",
+          "label": "Status and info",
+          "pageId": "filesystem:controls/status-and-info.md",
+          "route": "/controls/status-and-info"
+        },
+        {
+          "description": "ContentDialog, MenuFlyout, CommandBarFlyout and Popup: when to reach for each one, and how to drive them from component state.",
+          "kind": "page",
+          "label": "Dialogs and flyouts",
+          "pageId": "filesystem:controls/dialogs-and-flyouts.md",
+          "route": "/controls/dialogs-and-flyouts"
+        },
+        {
+          "description": "Reactor's data system provides a virtualized DataGrid<T> backed by a pluggable data source abstraction. You define columns (or auto-generate them), connect a data source, and the grid handles sorting, filtering, searching, selection, and inline editing.",
+          "kind": "page",
+          "label": "Data system",
+          "pageId": "filesystem:controls/data-system.md",
+          "route": "/controls/data-system"
+        },
+        {
+          "description": "ReactorD3 brings data visualization to Microsoft.UI.Reactor (Reactor). The chart DSL provides high-level LineChart, BarChart, AreaChart, and PieChart factories that produce standard Reactor elements. You bind data, configure appearance with a fluent API, and the chart renders as native WinUI shapes on a Canvas.",
+          "kind": "page",
+          "label": "Charting",
+          "pageId": "filesystem:controls/charting.md",
+          "route": "/controls/charting"
+        },
+        {
+          "description": "Reactor.Advanced exposes the three Win2D canvas controls as Reactor elements. Add the package when you need immediate-mode drawing.",
+          "kind": "page",
+          "label": "Win2D canvas",
+          "pageId": "filesystem:controls/win2d-canvas.md",
+          "route": "/controls/win2d-canvas"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "Controls",
+      "path": "/controls",
+      "route": "/controls"
+    },
+    {
+      "children": [
+        {
+          "description": "Build native Windows apps with WinUI, in plain C#.",
+          "kind": "page",
+          "label": "Overview",
+          "pageId": "filesystem:get-started/index.md",
+          "route": "/get-started"
+        },
+        {
+          "description": "Set up your machine, create a Reactor project, and run it.",
+          "kind": "page",
+          "label": "Installation",
+          "pageId": "filesystem:get-started/install.mdx",
+          "route": "/get-started/install"
+        },
+        {
+          "description": "Build a Reactor app step by step, from a single line of text to a working todo list.",
+          "kind": "page",
+          "label": "Your first app",
+          "pageId": "filesystem:get-started/first-app.md",
+          "route": "/get-started/first-app"
+        },
+        {
+          "description": "Reactor asks you to think about UI in a new way. You don't create controls and then change them one property at a time. Instead, you write a function that describes what the screen should look like for the current state. When the state changes, Microsoft.UI.Reactor (Reactor) runs that function again and updates the real WinUI controls for you.",
+          "kind": "page",
+          "label": "Thinking in Reactor",
+          "pageId": "filesystem:get-started/thinking-in-reactor.md",
+          "route": "/get-started/thinking-in-reactor"
+        },
+        {
+          "description": "If you know XAML, you already know most of Reactor. Reactor renders the same WinUI controls, with the same layout panels, theme resources and input events. What changes is how you describe them.",
+          "kind": "page",
+          "label": "Coming from XAML",
+          "pageId": "filesystem:get-started/xaml-developers.md",
+          "route": "/get-started/xaml-developers"
+        },
+        {
+          "description": "The repository has more than 30 sample apps in its samples/ folder. Some are small and show one feature. Others are full apps with many components, real data and saved settings. Every sample is a normal .NET project that you start with dotnet run.",
+          "kind": "page",
+          "label": "Samples",
+          "pageId": "filesystem:get-started/samples.md",
+          "route": "/get-started/samples"
+        },
+        {
+          "description": "Microsoft.UI.Reactor (Reactor) at a glance. Every row links to the page that covers it in depth.",
+          "kind": "page",
+          "label": "Cheat sheet",
+          "pageId": "filesystem:get-started/cheat-sheet.md",
+          "route": "/get-started/cheat-sheet"
+        },
+        {
+          "description": "Microsoft.UI.Reactor (Reactor)'s render loop has a small set of invariants. Most are enforced by analyzers, so a violation surfaces at build time with a specific code; the rest are conventions that the framework expects. This page lists them, names the analyzer where one exists, and shows the before/after pair so the catch is visible.",
+          "kind": "page",
+          "label": "Rules of Reactor",
+          "pageId": "filesystem:get-started/rules-of-reactor.md",
+          "route": "/get-started/rules-of-reactor"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "Get started",
+      "path": "/get-started",
+      "route": "/get-started"
+    },
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "description": "Components are the building blocks of a Reactor app. Each component is a class with a Render() method that returns an element tree describing its UI.",
+              "kind": "page",
+              "label": "Components",
+              "pageId": "filesystem:guides/01-(core-concepts)/components.md",
+              "route": "/guides/components"
+            },
+            {
+              "description": "Hooks are functions you call inside Render() to manage state, side effects, and memoization. They replace the need for view models, event handlers, and lifecycle methods.",
+              "kind": "page",
+              "label": "Hooks",
+              "pageId": "filesystem:guides/01-(core-concepts)/hooks.md",
+              "route": "/guides/hooks"
+            },
+            {
+              "description": "UseEffect runs side effects — code that reaches outside the component's render function. Timers, data fetching, subscriptions, and DOM manipulation all belong in effects, not in Render().",
+              "kind": "page",
+              "label": "Effects and lifecycle",
+              "pageId": "filesystem:guides/01-(core-concepts)/effects.md",
+              "route": "/guides/effects"
+            },
+            {
+              "description": "Context lets you pass data through the component tree without threading it through every level of props. Define a Context<T>, provide a value at any level, and any descendant can read it with UseContext.",
+              "kind": "page",
+              "label": "Context",
+              "pageId": "filesystem:guides/01-(core-concepts)/context.md",
+              "route": "/guides/context"
+            },
+            {
+              "description": "A Command bundles an action with its metadata. Define it once and use it across buttons, menus, toolbars, and dialogs — the metadata stays consistent everywhere.",
+              "kind": "page",
+              "label": "Commanding",
+              "pageId": "filesystem:guides/01-(core-concepts)/commanding.md",
+              "route": "/guides/commanding"
+            },
+            {
+              "description": "Escape hatches for the few jobs the declarative model doesn't fit: error boundaries, memoized subtrees, element refs, direct property writes, view-model bridges, and custom hooks.",
+              "kind": "page",
+              "label": "Advanced patterns",
+              "pageId": "filesystem:guides/01-(core-concepts)/advanced.md",
+              "route": "/guides/advanced"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Core concepts",
+          "path": "/guides"
+        },
+        {
+          "children": [
+            {
+              "description": "Reactor provides a small set of layout primitives that compose to build any screen structure. Every layout element accepts children and optional spacing.",
+              "kind": "page",
+              "label": "Layout",
+              "pageId": "filesystem:guides/02-(layout-and-styling)/layout.md",
+              "route": "/guides/layout"
+            },
+            {
+              "description": "FlexPanel is a Yoga-backed CSS Flexbox implementation, exposed through the FlexRow and FlexColumn factories. Reach for it when the layout needs alignment control, wrapping, or proportional sizing that VStack and HStack cannot express.",
+              "kind": "page",
+              "label": "Flex layout",
+              "pageId": "filesystem:guides/02-(layout-and-styling)/flex-layout.md",
+              "route": "/guides/flex-layout"
+            },
+            {
+              "description": "Color and style your UI with theme tokens, named-style modifiers, and resource overrides that follow the Light, Dark, and high-contrast themes automatically.",
+              "kind": "page",
+              "label": "Styling and theming",
+              "pageId": "filesystem:guides/02-(layout-and-styling)/styling.md",
+              "route": "/guides/styling"
+            },
+            {
+              "description": "Reactor exposes 36 named theme tokens on the static Theme class plus a Theme.Ref(string) escape hatch for any XAML resource key.",
+              "kind": "page",
+              "label": "Theming tokens",
+              "pageId": "filesystem:guides/02-(layout-and-styling)/theming-tokens.md",
+              "route": "/guides/theming-tokens"
+            },
+            {
+              "description": "Reactor animations are declarative. You set the target value (opacity, scale, translation) and attach a transition modifier.",
+              "kind": "page",
+              "label": "Animation",
+              "pageId": "filesystem:guides/02-(layout-and-styling)/animation.md",
+              "route": "/guides/animation"
+            },
+            {
+              "description": "Reactor's input surface is declarative: attach handlers via .On* modifiers and the reconciler wires WinUI events, auto-enables the matching flags (for example IsDoubleTapEnabled), and survives re-renders without re-subscribing the underlying WinUI event.",
+              "kind": "page",
+              "label": "Input and gestures",
+              "pageId": "filesystem:guides/02-(layout-and-styling)/input-and-gestures.md",
+              "route": "/guides/input-and-gestures"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Layout and styling",
+          "path": "/guides"
+        },
+        {
+          "children": [
+            {
+              "description": "Reactor uses a stack-based navigation model with type-safe routes. You define your routes as an enum, create a navigation handle with UseNavigation, and render the current page with NavigationHost.",
+              "kind": "page",
+              "label": "Navigation",
+              "pageId": "filesystem:guides/03-(building-apps)/navigation.md",
+              "route": "/guides/navigation"
+            },
+            {
+              "description": "Most Microsoft.UI.Reactor (Reactor) apps start with the single window created by ReactorApp.Run. Larger desktop apps can open multiple native WinUI top-level windows with WindowSpec and ReactorApp.OpenWindow, while keeping the same declarative component model used inside a page.",
+              "kind": "page",
+              "label": "Windows",
+              "pageId": "filesystem:guides/03-(building-apps)/windows.md",
+              "route": "/guides/windows"
+            },
+            {
+              "description": "Some shell-window ideas are possible on Windows only by leaving the safe Reactor contract. We document the recipe so expert apps can make an informed choice, but Reactor does not ship these primitives as first-class WindowSpec fields.",
+              "kind": "page",
+              "label": "Advanced windowing",
+              "pageId": "filesystem:guides/03-(building-apps)/windowing-advanced.md",
+              "route": "/guides/windowing-advanced"
+            },
+            {
+              "description": "Microsoft.UI.Reactor's docking system lets a single shell host multiple user-rearrangeable surfaces — the Visual Studio / VS Code / Photoshop / Figma layout idiom. Users drag tabs between groups, split panes, pin tool windows to a side, and tear panes out into floating sub-windows; layouts persist across sessions.",
+              "kind": "page",
+              "label": "Docking windows",
+              "pageId": "filesystem:guides/03-(building-apps)/docking.md",
+              "route": "/guides/docking"
+            },
+            {
+              "description": "A desktop app does more than draw inside its windows. It can put an icon in the notification area, show progress on its taskbar button, offer shortcuts in a jump list, and start when the user opens a file or a link. It also shows the standard file dialogs and moves data through the clipboard and drag and drop.",
+              "kind": "page",
+              "label": "Desktop integration",
+              "pageId": "filesystem:guides/03-(building-apps)/desktop-integration.md",
+              "route": "/guides/desktop-integration"
+            },
+            {
+              "description": "Microsoft.UI.Reactor (Reactor)'s async hooks — UseResource, UseInfiniteResource, and UseMutation — replace the \"one UseState for data, one for loading, one for error, one UseEffect to tie them together\" pattern. They own the fetch lifecycle: cancellation on deps-change, drop late results after unmount, shared caching across siblings, and stale-while-revalidate by default.",
+              "kind": "page",
+              "label": "Async resources",
+              "pageId": "filesystem:guides/03-(building-apps)/async-resources.md",
+              "route": "/guides/async-resources"
+            },
+            {
+              "description": "UsePersisted holds a value past a component re-mount — the user navigates away, the component unmounts, the user navigates back, and the captured state is still there.",
+              "kind": "page",
+              "label": "Persistence",
+              "pageId": "filesystem:guides/03-(building-apps)/persistence.md",
+              "route": "/guides/persistence"
+            },
+            {
+              "description": "Most apps have code that is not UI: a data store, a settings file, an HTTP client, a clock, a logger. Components need to reach that code, and tests need to replace it with fakes.",
+              "kind": "page",
+              "label": "Services and DI",
+              "pageId": "filesystem:guides/03-(building-apps)/services.md",
+              "route": "/guides/services"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Building apps",
+          "path": "/guides"
+        },
+        {
+          "children": [
+            {
+              "description": "Reactor provides accessibility modifiers on every component. They map directly to WinUI's automation properties, so screen readers, keyboard navigation, and test tools work out of the box.",
+              "kind": "page",
+              "label": "Accessibility",
+              "pageId": "filesystem:guides/04-(ship-your-app)/accessibility.md",
+              "route": "/guides/accessibility"
+            },
+            {
+              "description": "Microsoft.UI.Reactor (Reactor)'s localization system wraps your component tree in a LocaleProvider that supplies an IntlAccessor to every descendant via context. You look up messages, format numbers and dates, and detect RTL layouts — all locale-aware, all reactive.",
+              "kind": "page",
+              "label": "Localization",
+              "pageId": "filesystem:guides/04-(ship-your-app)/localization.md",
+              "route": "/guides/localization"
+            },
+            {
+              "description": "Microsoft.UI.Reactor (Reactor)'s render loop is deterministic and synchronous. A Component mounted in a unit test renders, runs effects, accepts state updates, re-renders, and disposes through the same code path the WinUI host uses — minus the WinUI tree at the bottom.",
+              "kind": "page",
+              "label": "Testing",
+              "pageId": "filesystem:guides/04-(ship-your-app)/testing.md",
+              "route": "/guides/testing"
+            },
+            {
+              "description": "A top-down performance workflow: take a trace with dotnet-trace or PerfView, learn what each span means, find the outlier, and reproduce a benchmark so a regression has a number behind it.",
+              "kind": "page",
+              "label": "Performance",
+              "pageId": "filesystem:guides/04-(ship-your-app)/performance.md",
+              "route": "/guides/performance"
+            },
+            {
+              "description": "A Microsoft.UI.Reactor (Reactor) app is a normal WinUI / Windows App SDK executable — dotnet publish produces the deployable artifact and the framework itself adds nothing exotic to the project file.",
+              "kind": "page",
+              "label": "Packaging",
+              "pageId": "filesystem:guides/04-(ship-your-app)/packaging.md",
+              "route": "/guides/packaging"
+            },
+            {
+              "description": "Native AOT compiles your app to native machine code when you publish it. The published app does not use a JIT compiler and does not load the .NET runtime host. Your code, Reactor and the .NET libraries you use become one native .exe.",
+              "kind": "page",
+              "label": "Native AOT",
+              "pageId": "filesystem:guides/04-(ship-your-app)/native-aot.md",
+              "route": "/guides/native-aot"
+            },
+            {
+              "description": "What to keep in mind about security when you build and ship an app with Reactor.",
+              "kind": "page",
+              "label": "Security",
+              "pageId": "filesystem:guides/04-(ship-your-app)/security.md",
+              "route": "/guides/security"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Ship your app",
+          "path": "/guides"
+        },
+        {
+          "children": [
+            {
+              "description": "A recipe is a small composition of Microsoft.UI.Reactor (Reactor) primitives that solves a real UI problem — login, master-detail, settings, paginated list, modal confirmation, multi-step form, search-with-suggestions, command palette, drag-to-reorder. The recipes here are not exhaustive apps; each is a single screen showing the pattern, and each ships a tiny doc app you can clone and adapt.",
+              "kind": "page",
+              "label": "All recipes",
+              "pageId": "filesystem:guides/05-recipes/index.md",
+              "route": "/guides/recipes"
+            },
+            {
+              "description": "A command palette is a filter-as-you-type list with a keyboard accelerator to open and Enter to execute. In Microsoft.UI.Reactor (Reactor) it's three UseState hooks, a static catalog of Command records, and an OnPreviewKeyDown handler — no menubar, no modal manager, no view model.",
+              "kind": "page",
+              "label": "Command palette",
+              "pageId": "filesystem:guides/05-recipes/command-palette.md",
+              "route": "/guides/recipes/command-palette"
+            },
+            {
+              "description": "Drag-reorder is a UseState<List<T>> plus a function that splices one item from one index to another. Microsoft.UI.Reactor (Reactor)'s keyed reconciler does the rest — moves preserve identity, so the same row element keeps its focus, its hover state, and its place in the visual tree. Pointer drag is one entry point; an Alt+Up / Alt+Down keyboard shortcut is the second, and it carries the accessibility story.",
+              "kind": "page",
+              "label": "Drag reorder",
+              "pageId": "filesystem:guides/05-recipes/drag-reorder.md",
+              "route": "/guides/recipes/drag-reorder"
+            },
+            {
+              "description": "A Microsoft.UI.Reactor (Reactor) login form is four pieces working together: validated input, submit-gated state, an async call, and an error-display surface. The recipe below wires them with two UseState hooks and one UseMutation — no view model, no event handler classes, and no hand-rolled submitting / error flags.",
+              "kind": "page",
+              "label": "Login",
+              "pageId": "filesystem:guides/05-recipes/login.md",
+              "route": "/guides/recipes/login"
+            },
+            {
+              "description": "Master-detail in Microsoft.UI.Reactor (Reactor) is the canonical multi-pane shape: a list of records on one side, the selected record's details on the other. The whole thing is one UseState for the selected id and two slots in an HStack.",
+              "kind": "page",
+              "label": "Master detail",
+              "pageId": "filesystem:guides/05-recipes/master-detail.md",
+              "route": "/guides/recipes/master-detail"
+            },
+            {
+              "description": "The modal is an element you return conditionally. There is no special \"open dialog\" API — when open is true the tree includes the modal panel layered over the page; when it's false the modal element is absent and the page renders alone.",
+              "kind": "page",
+              "label": "Modal dialog",
+              "pageId": "filesystem:guides/05-recipes/modal-dialog.md",
+              "route": "/guides/recipes/modal-dialog"
+            },
+            {
+              "description": "A wizard form is a step-index UseState plus a switch on which step renders. The field state lives in the same component as the step index, so moving forward and back never loses what the user typed — Microsoft.UI.Reactor (Reactor) doesn't unmount the surrounding component when the visible slot changes.",
+              "kind": "page",
+              "label": "Multi-step form",
+              "pageId": "filesystem:guides/05-recipes/multi-step-form.md",
+              "route": "/guides/recipes/multi-step-form"
+            },
+            {
+              "description": "A paginated list is four states sharing one source of truth: an initial load, a populated list, a \"load the next page\" affordance, and a terminal \"no more results.\" UseInfiniteResource owns all four in Microsoft.UI.Reactor (Reactor) — the component below pattern-matches on LoadState and reads Items directly; there is no local UseState for loading or errors.",
+              "kind": "page",
+              "label": "Paginated list",
+              "pageId": "filesystem:guides/05-recipes/paginated-list.md",
+              "route": "/guides/recipes/paginated-list"
+            },
+            {
+              "description": "The pattern is two slots: an input that owns the query string, and a dropdown that shows zero or more suggestions filtered against a catalog. UseMemo keys the filter on the query, so a re-render that didn't touch the query is free — important for the keyboard-up- arrow-down-arrow loop where the suggestion index changes but the query doesn't.",
+              "kind": "page",
+              "label": "Search with suggestions",
+              "pageId": "filesystem:guides/05-recipes/search-with-suggestions.md",
+              "route": "/guides/recipes/search-with-suggestions"
+            },
+            {
+              "description": "A settings page is many small persisted prefs side-by-side. Each preference is its own UsePersisted call with its own key — there's no central settings object that needs migration when one preference moves. The row layout is a single helper.",
+              "kind": "page",
+              "label": "Settings page",
+              "pageId": "filesystem:guides/05-recipes/settings-page.md",
+              "route": "/guides/recipes/settings-page"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Recipes",
+          "path": "/guides/recipes",
+          "route": "/guides/recipes"
+        },
+        {
+          "children": [
+            {
+              "description": "Reactor components can run inside WinForms applications using XAML Islands. The Reactor.Interop.WinForms package provides XamlIslandControl — a standard WinForms control that hosts a Reactor component tree with full keyboard, accessibility, and theming support.",
+              "kind": "page",
+              "label": "WinForms interop",
+              "pageId": "filesystem:guides/06-(interop-and-migration)/winforms-interop.md",
+              "route": "/guides/winforms-interop"
+            },
+            {
+              "description": "Host Reactor components inside a WPF app with a XAML island, until a first-class WPF host control ships.",
+              "kind": "page",
+              "label": "WPF interop",
+              "pageId": "filesystem:guides/06-(interop-and-migration)/wpf-interop.md",
+              "route": "/guides/wpf-interop"
+            },
+            {
+              "description": "Spec 050 changes controlled element-record properties from plain T to Optional<T>. Factory calls such as TextBox(text, setText), Slider(value, 0, 100, setValue), and ComboBox(items, index, setIndex) keep their existing plain-value signatures; they wrap the value in Optional<T>.Of(value) internally. Most app code therefore keeps compiling unchanged.",
+              "kind": "page",
+              "label": "Optional<T> controlled props",
+              "pageId": "filesystem:guides/06-(interop-and-migration)/optional-t.md",
+              "route": "/guides/optional-t"
+            },
+            {
+              "description": "Spec 054 intentionally removes a few legacy windowing fields in favor of more explicit shapes. The new APIs are additive except for the breaking changes below.",
+              "kind": "page",
+              "label": "Windowing evolution",
+              "pageId": "filesystem:guides/06-(interop-and-migration)/windowing-evolution.md",
+              "route": "/guides/windowing-evolution"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Interop and migration",
+          "path": "/guides"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "Guides",
+      "path": "/guides"
+    },
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "description": "This page maps Reactor's runtime end-to-end so the rest of the Under-the-hood track has a shared diagram to point at.",
+              "kind": "page",
+              "label": "Architecture overview",
+              "pageId": "filesystem:how-it-works/01-(runtime)/architecture-overview.md",
+              "route": "/how-it-works/architecture-overview"
+            },
+            {
+              "description": "This page is the why behind the hooks surface. If you've come from XAML and INotifyPropertyChanged, the change of model is larger than the syntax.",
+              "kind": "page",
+              "label": "Reactivity model",
+              "pageId": "filesystem:how-it-works/01-(runtime)/reactivity-model.md",
+              "route": "/how-it-works/reactivity-model"
+            },
+            {
+              "description": "One description of the storage shape behind every hook — enough to debug a HookOrderException, predict whether UseState returns a stable setter, and know when reaching for UseRef is correct.",
+              "kind": "page",
+              "label": "Hooks internals",
+              "pageId": "filesystem:how-it-works/01-(runtime)/hooks-internals.md",
+              "route": "/how-it-works/hooks-internals"
+            },
+            {
+              "description": "This page absorbs the legacy docs/reference/reconciliation.md. The goal is one place to learn how Reactor diffs trees — the same information, in the structure the rest of the guide uses, plus the source pointers that let you verify it.",
+              "kind": "page",
+              "label": "Reconciliation",
+              "pageId": "filesystem:how-it-works/01-(runtime)/reconciliation.md",
+              "route": "/how-it-works/reconciliation"
+            },
+            {
+              "description": "This page is about when UseEffect fires and why.",
+              "kind": "page",
+              "label": "Effects scheduling",
+              "pageId": "filesystem:how-it-works/01-(runtime)/effects-scheduling.md",
+              "route": "/how-it-works/effects-scheduling"
+            },
+            {
+              "description": "Microsoft.UI.Reactor (Reactor) has one UI thread invariant: the reconciler, every hook setter, and every WinUI property write must happen on the thread that captured the dispatcher at app bootstrap.",
+              "kind": "page",
+              "label": "Threading and dispatch",
+              "pageId": "filesystem:how-it-works/01-(runtime)/threading-and-dispatch.md",
+              "route": "/how-it-works/threading-and-dispatch"
+            },
+            {
+              "description": "The Microsoft.UI.Reactor (Reactor) element pool recycles unmounted WinUI controls so a scroll-heavy list or fast-mounting subtree doesn't allocate a fresh TextBlock / Button / Border on every render.",
+              "kind": "page",
+              "label": "Element pool",
+              "pageId": "filesystem:how-it-works/01-(runtime)/element-pool.md",
+              "route": "/how-it-works/element-pool"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Runtime",
+          "path": "/how-it-works"
+        },
+        {
+          "children": [
+            {
+              "description": "This page documents the data path between the reconciler and the WinUI control it edits. It is for anyone extending Reactor with a new native control, or debugging why an existing element does not update the way it should.",
+              "kind": "page",
+              "label": "Control reconciler protocol",
+              "pageId": "filesystem:how-it-works/02-(controls)/control-reconciler-protocol.md",
+              "route": "/how-it-works/control-reconciler-protocol"
+            },
+            {
+              "description": "How to wrap a native Windows control as a Reactor element — a third-party WinUI control, a custom Control subclass, or an existing WinUI control that the built-in catalog has not yet covered.",
+              "kind": "page",
+              "label": "Extending Reactor controls",
+              "pageId": "filesystem:how-it-works/02-(controls)/extending-reactor-controls.md",
+              "route": "/how-it-works/extending-reactor-controls"
+            },
+            {
+              "description": "This page is the runtime view of the same fluent chain that Styling introduces from the surface.",
+              "kind": "page",
+              "label": "Modifier system",
+              "pageId": "filesystem:how-it-works/02-(controls)/modifier-system.md",
+              "route": "/how-it-works/modifier-system"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Controls",
+          "path": "/how-it-works"
+        },
+        {
+          "children": [
+            {
+              "description": "This page maps the four authoring surfaces onto the underlying compositor and explains the trade-offs that pick one surface over another.",
+              "kind": "page",
+              "label": "Animation pipeline",
+              "pageId": "filesystem:how-it-works/03-(input-and-motion)/animation-pipeline.md",
+              "route": "/how-it-works/animation-pipeline"
+            },
+            {
+              "description": "This page covers the input subsystem from the routed-event boundary through the Reactor hooks that observe it.",
+              "kind": "page",
+              "label": "Focus and input internals",
+              "pageId": "filesystem:how-it-works/03-(input-and-motion)/focus-and-input-internals.md",
+              "route": "/how-it-works/focus-and-input-internals"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Input and motion",
+          "path": "/how-it-works"
+        },
+        {
+          "children": [
+            {
+              "description": "\"Source mapping\" in Microsoft.UI.Reactor (Reactor) is the chain that ties a runtime artifact — an ETW event, a devtools overlay highlight, a thrown exception — back to the C# source that produced it.",
+              "kind": "page",
+              "label": "Source mapping",
+              "pageId": "filesystem:how-it-works/04-(tooling)/source-mapping.md",
+              "route": "/how-it-works/source-mapping"
+            },
+            {
+              "description": "This page walks through the Reactor analyzer pipeline end-to-end: how a diagnostic descriptor wires into the C# compilation, what happens on each InvocationExpression, and how to add your own rule.",
+              "kind": "page",
+              "label": "Analyzer architecture",
+              "pageId": "filesystem:how-it-works/04-(tooling)/analyzer-architecture.md",
+              "route": "/how-it-works/analyzer-architecture"
+            },
+            {
+              "description": "What is left of Reactor's own devtools is the preview host in the deprecated Microsoft.UI.Reactor.Devtools package. The VS Code live preview and the Visual Studio embedded preview run on it. Everything else is the WinUI DevTools in the winapp CLI.",
+              "kind": "page",
+              "label": "DevTools internals",
+              "pageId": "filesystem:how-it-works/04-(tooling)/devtools-internals.md",
+              "route": "/how-it-works/devtools-internals"
+            },
+            {
+              "description": "This page covers what Reactor publishes, where to read it, and how to get a clean trace.",
+              "kind": "page",
+              "label": "Perf instrumentation",
+              "pageId": "filesystem:how-it-works/04-(tooling)/perf-instrumentation.md",
+              "route": "/how-it-works/perf-instrumentation"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Tooling",
+          "path": "/how-it-works"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "How it works",
+      "path": "/how-it-works"
+    },
+    {
+      "children": [
+        {
+          "description": "Reactor comes with tools for the inner dev loop: the short cycle where you change code, see the result, and fix what is wrong. This page walks that loop one stage at a time. Each stage links to a page with the full details.",
+          "kind": "page",
+          "label": "Overview",
+          "pageId": "filesystem:tools/index.md",
+          "route": "/tools"
+        },
+        {
+          "children": [
+            {
+              "description": "Hot reload applies your code edits to a running app. You save a file, and the window updates in place. You keep the same process, the same window, and in most cases the same state. Reactor builds on .NET hot reload: dotnet watch sends the edit to the process, and Reactor re-renders every component against its existing hook state.",
+              "kind": "page",
+              "label": "Hot reload and live preview",
+              "pageId": "filesystem:tools/01-(inner-loop)/hot-reload.mdx",
+              "route": "/tools/hot-reload"
+            },
+            {
+              "description": "The devtools for a running Reactor app are the WinUI DevTools in the winapp CLI. They attach to the app from outside, so you don't add anything to your project. They show the component tree and the line of C# that created each element. They change properties, resources, and hook state, and they click and type into the app.",
+              "kind": "page",
+              "label": "Devtools",
+              "pageId": "filesystem:tools/01-(inner-loop)/devtools.md",
+              "route": "/tools/devtools"
+            },
+            {
+              "description": "Reactor has two editor extensions. Both are named Reactor Preview, and both show your running app next to the code.",
+              "kind": "page",
+              "label": "Editor extensions",
+              "pageId": "filesystem:tools/01-(inner-loop)/vs-extension.mdx",
+              "route": "/tools/vs-extension"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Inner loop",
+          "path": "/tools"
+        },
+        {
+          "children": [
+            {
+              "description": "Reactor is a new framework, so AI models know little about it. Without help, an agent tends to invent API names or fall back to XAML, data binding, and view models. Reactor gives agents four kinds of help:",
+              "kind": "page",
+              "label": "Build with AI",
+              "pageId": "filesystem:tools/02-(ai)/build-with-ai.mdx",
+              "route": "/tools/build-with-ai"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "AI",
+          "path": "/tools"
+        },
+        {
+          "children": [
+            {
+              "description": "Reactor ships a set of Roslyn analyzers that catch common mistakes while you write code: a hook inside an if, a list item with no key, a hard-coded color, an icon button with no name for screen readers. Each rule has an ID that starts with REACTOR. Many rules also have a code fix that rewrites the code for you.",
+              "kind": "page",
+              "label": "Analyzers",
+              "pageId": "filesystem:tools/03-(code-quality)/analyzers.md",
+              "route": "/tools/analyzers"
+            },
+            {
+              "description": "mur is the Reactor command-line tool. It checks your code with fix hints, manages localization files, prints the API index for AI agents, and keeps a source checkout of Reactor up to date. Run mur --help to see the list of commands, and mur --version to see which version you have.",
+              "kind": "page",
+              "label": "mur CLI",
+              "pageId": "filesystem:tools/03-(code-quality)/mur-cli.md",
+              "route": "/tools/mur-cli"
+            },
+            {
+              "description": "This page shows how to read Reactor's diagnostics from a running app, including a Release build.",
+              "kind": "page",
+              "label": "Diagnostics",
+              "pageId": "filesystem:tools/03-(code-quality)/diagnostics.md",
+              "route": "/tools/diagnostics"
+            }
+          ],
+          "display": "flat",
+          "kind": "group",
+          "label": "Code quality",
+          "path": "/tools"
+        }
+      ],
+      "display": "flat",
+      "kind": "group",
+      "label": "Tools",
+      "path": "/tools",
+      "route": "/tools"
+    }
+  ],
+  "tabs": [
+    {
+      "label": "Home",
+      "path": "/"
+    },
+    {
+      "label": "Get started",
+      "path": "/get-started"
+    },
+    {
+      "label": "Guides",
+      "path": "/guides",
+      "href": "/guides/components"
+    },
+    {
+      "label": "Controls",
+      "path": "/controls"
+    },
+    {
+      "label": "Tools",
+      "path": "/tools"
+    },
+    {
+      "label": "API reference",
+      "path": "/reference"
+    },
+    {
+      "label": "How it works",
+      "path": "/how-it-works",
+      "href": "/how-it-works/architecture-overview"
+    }
+  ]
+}
