@@ -317,6 +317,18 @@ internal static class ItemsHostEdgeCasesFixtures
             H.Check("ItemsHost_RawInPlace_NullRemovesNativeSlot", rawControl.Items.Count == 1 && rawControl.Items[0] as string == "after");
             reconciler.UpdateChild(withNull, rawChanged, rawControl, Noop);
             H.Check("ItemsHost_RawInPlace_RestoresNativeSlot", rawControl.Items.Count == 2 && ReferenceEquals(rawControl.Items[0], newRaw));
+
+            // Consecutive structural edits reuse a pooled match buffer. A stale match bit
+            // would skip removal of the last item or replace a retained equal instance.
+            var rows = Enumerable.Range(0, 150).Select(i => new RawItem(i, "row")).ToArray();
+            var many = new HandItemsElement(rows);
+            var fewer = new HandItemsElement(rows[..^1]);
+            var reversed = new HandItemsElement(rows[..^2].Reverse().Select(r => r with { }).ToArray());
+            reconciler.UpdateChild(rawChanged, many, rawControl, Noop);
+            reconciler.UpdateChild(many, fewer, rawControl, Noop);
+            reconciler.UpdateChild(fewer, reversed, rawControl, Noop);
+            H.Check("ItemsHost_LargeEdits_RetainMatchesAndRemoveTail", rawControl.Items.Count == 148 &&
+                ReferenceEquals(rawControl.Items[0], rows[147]) && ReferenceEquals(rawControl.Items[147], rows[0]));
             reconciler.UnmountChild(rawControl);
             return Task.CompletedTask;
         }

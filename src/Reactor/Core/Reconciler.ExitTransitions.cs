@@ -120,19 +120,7 @@ public sealed partial class Reconciler
             // Defer removal: play exit animation, then remove + pool on completion.
             var exit = new object();
             BeginExit(control, exit);
-            ApplyExitTransition(control, transition, () =>
-            {
-                // Find current index — it may have shifted if earlier items were removed.
-                for (int i = 0; i < children.Count; i++)
-                {
-                    if (ReferenceEquals(children.Get(i), control))
-                    {
-                        children.RemoveAt(i);
-                        break;
-                    }
-                }
-                UnmountAndPool(control);
-            }, exit);
+            ApplyExitTransition(control, transition, OnExitCompleted(children, control), exit);
             return;
         }
 
@@ -144,18 +132,7 @@ public sealed partial class Reconciler
         var ambient = Microsoft.UI.Reactor.Core.Internal.AnimationAmbient.Current;
         object? ambientExit = null;
         if (ambient is { HasEffect: true }
-            && TryApplyAmbientExit(control, ambient.Kind, ambientExit = new object(), onComplete: () =>
-            {
-                for (int i = 0; i < children.Count; i++)
-                {
-                    if (ReferenceEquals(children.Get(i), control))
-                    {
-                        children.RemoveAt(i);
-                        break;
-                    }
-                }
-                UnmountAndPool(control);
-            }))
+            && TryApplyAmbientExit(control, ambient.Kind, ambientExit = new object(), OnExitCompleted(children, control)))
         {
             BeginExit(control, ambientExit);
             return;
@@ -164,6 +141,21 @@ public sealed partial class Reconciler
         children.RemoveAt(index);
         UnmountAndPool(control);
     }
+
+    // Keep the capture off immediate removals and replacements. The index may have
+    // shifted by the time the exit finishes.
+    private Action OnExitCompleted(IChildCollection children, UIElement control) => () =>
+    {
+        for (int i = 0; i < children.Count; i++)
+        {
+            if (ReferenceEquals(children.Get(i), control))
+            {
+                children.RemoveAt(i);
+                break;
+            }
+        }
+        UnmountAndPool(control);
+    };
 
     /// <summary>
     /// Spec 042 §6 — fade-out a child whose exit was triggered under an
@@ -241,18 +233,7 @@ public sealed partial class Reconciler
             children.Insert(index + 1, oldControl);
             var exit = new object();
             BeginExit(oldControl, exit);
-            ApplyExitTransition(oldControl, transition, () =>
-            {
-                for (int i = 0; i < children.Count; i++)
-                {
-                    if (ReferenceEquals(children.Get(i), oldControl))
-                    {
-                        children.RemoveAt(i);
-                        break;
-                    }
-                }
-                UnmountAndPool(oldControl);
-            }, exit);
+            ApplyExitTransition(oldControl, transition, OnExitCompleted(children, oldControl), exit);
             return true;
         }
 

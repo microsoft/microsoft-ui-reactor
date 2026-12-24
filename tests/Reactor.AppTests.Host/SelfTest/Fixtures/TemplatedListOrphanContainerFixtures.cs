@@ -136,12 +136,16 @@ internal static class TemplatedListOrphanContainerFixtures
     // control sits in a parked container: teardown outside the component cleanups.
     private sealed record TeardownProbe : Element;
 
+    private static readonly HashSet<object> s_tornDownProbes = new(ReferenceEqualityComparer.Instance);
+    private static int s_probesTornDownAgain;
+
     private sealed class TeardownProbeHandler() : DescriptorHandler<TeardownProbe, TextBlock>(ProbeDescriptor)
     {
         private static readonly ControlDescriptor<TeardownProbe, TextBlock> ProbeDescriptor =
             new ControlDescriptor<TeardownProbe, TextBlock>()
                 .WithUnmount(static (in UnmountContext _, TextBlock probe) =>
                 {
+                    if (!s_tornDownProbes.Add(probe)) s_probesTornDownAgain++;
                     if (s_parkedCleanup != ParkedCleanup.DescriptorThrows || !InParkedContainer(probe))
                         return;
                     s_parkedCleanup = ParkedCleanup.None;
@@ -520,6 +524,8 @@ internal static class TemplatedListOrphanContainerFixtures
         s_parkedCleanup = ParkedCleanup.None;
         s_withRegisteredProbe = false;
         s_probeChildren.Clear();
+        s_tornDownProbes.Clear();
+        s_probesTornDownAgain = 0;
     }
 
     private static ListViewItem? ContainerOf(DependencyObject? node)
@@ -828,6 +834,12 @@ internal static class TemplatedListOrphanContainerFixtures
             H.Check($"{name}_MovedRowResponds", shown?.Text.EndsWith(" local 1", StringComparison.Ordinal) == true,
                 shown?.Text ?? "(moved row not shown)");
 
+            // Removing the list unmounts the rows it still holds, and not the parked ones a second time.
+            host.Mount(static _ => TextBlock("orphan-gone"));
+            await Harness.Render();
+            H.Check($"{name}_RowsUnmountWithTheList", s_live.Count == 0 && s_probesTornDownAgain == 0,
+                $"live={s_live.Count} tornDownAgain={s_probesTornDownAgain}");
+
             host.Dispose();
             Reset();
         }
@@ -872,6 +884,7 @@ internal static class TemplatedListOrphanContainerFixtures
             s_setPresent!(false);
             await Harness.Render(300);
             H.Check("UnmountCollapsed_ListUnmounted", FindList(H) is null);
+            H.Check("UnmountCollapsed_RowsUnmounted", s_live.Count == 0, $"live={s_live.Count}");
             H.Check("UnmountCollapsed_SweepDropped", list is { ShownWatch: null, PostLayoutSweep: null, LoadedWatch: null });
             host.Dispose();
             Reset();

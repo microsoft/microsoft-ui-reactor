@@ -49,6 +49,7 @@ public class DescriptorHandler<TElement, TControl> : IElementHandler<TElement, T
     private readonly bool _hasPropUnmount;
     private readonly bool _forcesTag;
     private readonly bool _observesSetters;
+    private readonly List<PropEntry<TElement, TControl>>? _childEntries;
 
     public DescriptorHandler(ControlDescriptor<TElement, TControl> descriptor)
     {
@@ -61,11 +62,29 @@ public class DescriptorHandler<TElement, TControl> : IElementHandler<TElement, T
             _hasPropUnmount |= entry.HasUnmount;
             _forcesTag |= entry.ForcesTagAtMount;
             _observesSetters |= entry.ObservesSetters;
+            if (entry.OwnsChild) (_childEntries ??= []).Add(entry);
         }
         // An entry that tags lazily only knows its own teardown. A children strategy (TabView's
         // tab items) is also torn down through the tag, which the generic walk doesn't replace.
         if (_hasPropUnmount && descriptor.Children is not (null or None<TElement, TControl>))
             _forcesTag = true;
+    }
+
+    bool IDescriptorBackedHandler.HasChildEntries => _childEntries is not null;
+
+    bool IDescriptorBackedHandler.HidesEntryChild(UIElement control, Element element)
+    {
+        if (_childEntries is null || control is not TControl typed) return false;
+        foreach (var entry in _childEntries)
+            if (entry.HidesChild(typed, (TElement)element)) return true;
+        return false;
+    }
+
+    void IDescriptorBackedHandler.VisitEntryChildren(UIElement control, Action<UIElement> visit)
+    {
+        if (_childEntries is null || control is not TControl typed) return;
+        foreach (var entry in _childEntries)
+            entry.VisitChild(typed, visit);
     }
 
     /// <summary>The descriptor this handler interprets. Exposed for tests
@@ -270,4 +289,12 @@ public class DescriptorHandler<TElement, TControl> : IElementHandler<TElement, T
 /// </summary>
 internal interface IDescriptorBackedHandler
 {
+    /// <summary>Whether a property entry owns a child element (<see cref="PropEntry{TElement,TControl}.OwnsChild"/>).</summary>
+    bool HasChildEntries { get; }
+
+    /// <summary>Whether <paramref name="element"/> declares an entry-owned child the engine's child walk doesn't find on <paramref name="control"/>.</summary>
+    bool HidesEntryChild(UIElement control, Element element);
+
+    /// <summary>Visits the mounted children the property entries own.</summary>
+    void VisitEntryChildren(UIElement control, Action<UIElement> visit);
 }

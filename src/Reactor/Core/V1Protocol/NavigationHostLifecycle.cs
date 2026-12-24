@@ -276,6 +276,9 @@ internal static class NavigationHostLifecycle
                 return null;
             }
 
+            // Only now: a cancelled restore is tried again on every pass, and this can ask for one.
+            if (wasCacheHit) reconciler.CachedPageRestored = true;
+
             // Update node state immediately
             node.CurrentChildElement = newChildElement;
             node.CurrentChildControl = newChildControl;

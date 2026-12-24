@@ -77,3 +77,11 @@ internal interface IContextCapturingFactory
 {
     ContextCapture? ContextCapture { get; set; }
 }
+
+/// <summary>The non-generic side of <see cref="ElementFactory{T}"/>.</summary>
+internal interface IRowFactory
+{
+    /// <summary>Called as the host is unmounted, before its rows are: from now on the factory
+    /// mounts and unmounts nothing.</summary>
+    void StopRealizing();
+}

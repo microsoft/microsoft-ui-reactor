@@ -9,7 +9,7 @@ SDK and, for packaged apps, Developer Mode. You do not need to clone the
 Reactor repository: the package is on NuGet.org, and the project templates
 ship in the Windows App SDK template pack.
 
-> **Public preview.** `Microsoft.UI.Reactor` 0.1.0-preview.18 is on
+> **Public preview.** `Microsoft.UI.Reactor` 0.1.0-preview.19 is on
 > NuGet.org. The project templates ship in the official Windows App SDK
 > `dotnet new` pack (`Microsoft.WindowsAppSDK.WinUI.CSharp.Templates`).
 > Broader signed distribution is tracked in
@@ -205,7 +205,7 @@ directly, and `#:` directives at the top of the file give the settings that a
 project file would otherwise hold:
 
 ```csharp
-#:package Microsoft.UI.Reactor@0.1.0-preview.18
+#:package Microsoft.UI.Reactor@0.1.0-preview.19
 #:package Microsoft.Windows.SDK.BuildTools.WinApp@0.7.0
 #:property OutputType=WinExe
 #:property TargetFramework=net10.0-windows10.0.22621.0
@@ -307,7 +307,7 @@ instead, create a console project and edit the `.csproj`:
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' And ('$(Platform)' == '' Or '$(Platform)' == 'AnyCPU')">$(NETCoreSdkPortableRuntimeIdentifier)</RuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.UI.Reactor" Version="0.1.0-preview.18" />
+    <PackageReference Include="Microsoft.UI.Reactor" Version="0.1.0-preview.19" />
   </ItemGroup>
 </Project>
 ```

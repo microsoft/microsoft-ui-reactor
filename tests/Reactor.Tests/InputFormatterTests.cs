@@ -45,6 +45,37 @@ public class InputFormatterTests
     // ════════════════════════════════════════════════════════════════
 
     [Fact]
+    public void Phone_LongPaste_CapsOnlyUsFormattingAndKeepsUnicodeDigits()
+    {
+        var digits = "\u066112345678901";
+        var input = new string(' ', 300) + digits;
+        var us = InputFormatter.PhoneUS;
+        Assert.Equal(new FormatResult("(\u066112) 345-6789", 14), us.Format(input, 0));
+        Assert.Equal(digits, us.Parse(input));
+        Assert.Equal("+44 " + digits, InputFormatter.PhoneIntl("+44").Format(input, 0).Output);
+    }
+
+    [Fact]
+    public void SparsePaste_DiscardedCharactersDoNotSizeTemporaryBuffers()
+    {
+        var input = new string('x', 100_000) + "12";
+        var phone = InputFormatter.PhoneIntl("+44");
+        var currency = InputFormatter.Currency();
+        phone.Parse(input);
+        phone.Format("12", 0);
+        currency.Format("12", 0);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var parsed = phone.Parse(input);
+        var formatted = phone.Format(input, 0);
+        var amount = currency.Format(input, 0);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal("12", parsed);
+        Assert.Equal("+44 12", formatted.Output);
+        Assert.Equal("$12", amount.Output);
+        Assert.InRange(bytes, 0, 4096);
+    }
+
+    [Fact]
     public void PhoneIntl_Adds_Country_Code()
     {
         var f = InputFormatter.PhoneIntl("+44");
@@ -85,6 +116,15 @@ public class InputFormatterTests
         var f = InputFormatter.Currency("$");
         var result = f.Format("123.456", 7);
         Assert.Equal("$123.45", result.Output);
+    }
+
+    [Fact]
+    public void Currency_PreservesPartialFractionsAndOverflowingIntegers()
+    {
+        var f = InputFormatter.Currency();
+        Assert.Equal("$1,234.", f.Format("1,234..56", 0).Output);
+        Assert.Equal("$.5", f.Format(".5.67", 0).Output);
+        Assert.Equal("$12345678901234567890.12", f.Format("12345678901234567890.1a23", 0).Output);
     }
 
     [Fact]

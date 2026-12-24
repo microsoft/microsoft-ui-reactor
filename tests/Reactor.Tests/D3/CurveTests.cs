@@ -62,8 +62,16 @@ public class CurveTests
     {
         var path = GenerateWithCurve(D3Curve.Natural,
             [(0, 0), (10, 10), (20, 0), (30, 10)]);
-        Assert.NotNull(path);
-        Assert.Contains("C", path);
+        Assert.Equal("M0,0C3.333,5.556,6.667,11.111,10,10C13.333,8.889,16.667,1.111,20,0C23.333,-1.111,26.667,4.444,30,10", path);
+    }
+
+    [Fact]
+    public void CurveNatural_LongLineHasEvenlySpacedControlPoints()
+    {
+        var data = Enumerable.Range(0, 65).Select(i => (3.0 * i, 6.0 * i + 1)).ToArray();
+        var expected = "M0,1" + string.Concat(Enumerable.Range(0, 64).Select(i =>
+            $"C{3 * i + 1},{6 * i + 3},{3 * i + 2},{6 * i + 5},{3 * i + 3},{6 * i + 7}"));
+        Assert.Equal(expected, GenerateWithCurve(D3Curve.Natural, data));
     }
 
     [Fact]

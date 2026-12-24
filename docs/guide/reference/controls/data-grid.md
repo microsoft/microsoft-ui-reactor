@@ -1159,7 +1159,11 @@ public void SetFilter(FilterDescriptor filter)
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `filter` | [`FilterDescriptor`](../data/descriptors.md#filterdescriptor) |  |
+| `filter` | [`FilterDescriptor`](../data/descriptors.md#filterdescriptor) | The filter whose [`FilterDescriptor.Field`](../data/descriptors.md#field) identifies the column by [`FieldDescriptor.Name`](../data/descriptors.md#name). |
+
+**Remarks**
+
+The grid's client-side fallback ignores fields without a declared column; hidden columns remain filterable. Data sources with [`DataSourceCapabilities.ServerFilter`](../data/enums.md#values) resolve fields themselves.
 
 #### `SetFocus`
 
@@ -1263,8 +1267,12 @@ public void ToggleSort(string field, bool additive = false)
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `field` | `string` |  |  |
-| `additive` | `bool` | `false` |  |
+| `field` | `string` |  | The column's [`FieldDescriptor.Name`](../data/descriptors.md#name). |
+| `additive` | `bool` | `false` | Whether to preserve other sorted columns. |
+
+**Remarks**
+
+The grid's client-side fallback ignores fields without a declared column; hidden columns remain sortable. Data sources with [`DataSourceCapabilities.ServerSort`](../data/enums.md#values) resolve fields themselves.
 
 #### `UpdateEditingValue`
 

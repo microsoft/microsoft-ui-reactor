@@ -63,8 +63,7 @@ public readonly record struct SourceLocation(string FilePath, int LineNumber, in
         // Deliberately not Path.GetFileName: a deterministic-build path uses '/'
         // separators even on Windows, and a Windows-authored path uses '\'.
         // Scan for either so both round-trip to a bare file name.
-        int slash = FilePath.LastIndexOfAny(new[] { '/', '\\' });
-        string name = slash >= 0 ? FilePath.Substring(slash + 1) : FilePath;
+        var name = FilePath.AsSpan(Diagnostics.ReactorPerfTrace.FileNameStart(FilePath));
         return $"{name}:{LineNumber}";
     }
 }

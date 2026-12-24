@@ -2179,27 +2179,32 @@ public static partial class Factories
     private static Element[] FilterChildren(Element?[] children)
     {
         // Fast path: check if any nulls or GroupElements need expansion
-        bool needsExpansion = false;
-        for (int i = 0; i < children.Length; i++)
-        {
-            if (children[i] is null or GroupElement or EmptyElement)
-            {
-                needsExpansion = true;
-                break;
-            }
-        }
+        int prefix = 0;
+        while (prefix < children.Length && children[prefix] is not (null or GroupElement or EmptyElement))
+            prefix++;
         // Fast path: no nulls / GroupElement / EmptyElement → return the caller's
         // array instance directly (zero-copy). See the array-ownership contract
         // in this method's <remarks>: callers must not retain and then mutate an
         // array passed to a container factory.
-        if (!needsExpansion) return (Element[])(object)children;
+        if (prefix == children.Length) return (Element[])(object)children;
+
+        // Dropping only trailing placeholders leaves all slot ids implicit.
+        int end = children.Length;
+        while (end > prefix && children[end - 1] is null or EmptyElement)
+            end--;
+        if (end == prefix)
+        {
+            var kept = new Element[prefix];
+            Array.Copy(children, kept, prefix);
+            return kept;
+        }
 
         // #173 — slow path: two passes (count, then fill an exactly-sized array)
         // instead of growing a List and copying it with ToArray(). Flattens one
         // level of GroupElement and drops null / EmptyElement, matching the prior
         // behavior exactly.
-        int count = 0;
-        for (int i = 0; i < children.Length; i++)
+        int count = prefix;
+        for (int i = prefix; i < end; i++)
         {
             if (children[i] is GroupElement group)
             {
@@ -2223,7 +2228,7 @@ public static partial class Factories
         // registered: it says nothing the reconciler doesn't assume.
         bool identity = true;
         int idx = 0;
-        for (int i = 0; i < children.Length; i++)
+        for (int i = 0; i < end; i++)
         {
             if (children[i] is GroupElement group)
             {

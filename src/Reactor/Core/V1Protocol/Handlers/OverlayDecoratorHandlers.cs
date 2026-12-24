@@ -163,6 +163,8 @@ internal sealed class PopupHandler : IDecoratorElementHandler<PopupElement>
         if (control is WinUI.StackPanel wrapper
             && wrapper.Children.OfType<WinPrim.Popup>().FirstOrDefault() is { } popup)
         {
+            // An open still waiting for the wrapper to load must not outlive the popup.
+            OverlayLifecycle.CancelPendingPopupOpen(wrapper);
             if (popup.Child is UIElement popupChild)
                 ctx.Reconciler.UnmountChild(popupChild);
             popup.Child = null;

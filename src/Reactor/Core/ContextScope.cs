@@ -14,9 +14,16 @@ internal sealed class ContextScope
 
     internal void Push(IReadOnlyDictionary<ContextBase, object?> values)
     {
-        foreach (var (ctx, val) in values)
+        foreach (var (ctx, val) in values.UnboxedEntries())
             _stack.Add((ctx, val));
         if (values.Count > 0) _everHadValues = true;
+        _version++;
+    }
+
+    internal void Push(ContextBase context, object? value)
+    {
+        _stack.Add((context, value));
+        _everHadValues = true;
         _version++;
     }
 

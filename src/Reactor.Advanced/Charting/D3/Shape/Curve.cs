@@ -1,5 +1,7 @@
 // Port of d3-shape/src/curve/ — ISC License, Copyright 2010-2023 Mike Bostock
 
+using System.Buffers;
+
 namespace Microsoft.UI.Reactor.Charting.D3;
 
 /// <summary>
@@ -241,13 +243,28 @@ internal sealed class CurveNatural : ICurve
         if (n == 1) { _path.MoveTo(_xs[0], _ys[0]); return; }
         if (n == 2) { _path.MoveTo(_xs[0], _ys[0]); _path.LineTo(_xs[1], _ys[1]); return; }
 
-        var px = ControlPoints(_xs);
-        var py = ControlPoints(_ys);
-
-        _path.MoveTo(_xs[0], _ys[0]);
-        for (int i = 0; i < n - 1; i++)
+        int segments = n - 1;
+        int length = checked(4 * segments);
+        double[]? rented = null;
+        Span<double> points = length <= 128
+            ? stackalloc double[length]
+            : (rented = ArrayPool<double>.Shared.Rent(length)).AsSpan(0, length);
+        try
         {
-            _path.BezierCurveTo(px[0][i], py[0][i], px[1][i], py[1][i], _xs[i + 1], _ys[i + 1]);
+            var x1 = points[..segments];
+            var x2 = points.Slice(segments, segments);
+            var y1 = points.Slice(2 * segments, segments);
+            var y2 = points[(3 * segments)..];
+            ControlPoints(_xs, x1, x2);
+            ControlPoints(_ys, y1, y2);
+
+            _path.MoveTo(_xs[0], _ys[0]);
+            for (int i = 0; i < segments; i++)
+                _path.BezierCurveTo(x1[i], y1[i], x2[i], y2[i], _xs[i + 1], _ys[i + 1]);
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<double>.Shared.Return(rented);
         }
     }
 
@@ -259,49 +276,41 @@ internal sealed class CurveNatural : ICurve
 
     /// <summary>
     /// Computes control points for a natural cubic spline.
-    /// Returns [cp1[], cp2[]] arrays of length n-1.
+    /// The right-hand side and diagonal double as the two output buffers.
     /// </summary>
-    private static double[][] ControlPoints(List<double> x)
+    private static void ControlPoints(List<double> x, Span<double> p1, Span<double> p2)
     {
         int n = x.Count - 1;
-        var a = new double[n];
-        var b = new double[n];
-        var r = new double[n];
+        var r = p1;
+        var b = p2;
 
-        a[0] = 0;
         b[0] = 2;
         r[0] = x[0] + 2 * x[1];
 
         for (int i = 1; i < n - 1; i++)
         {
-            a[i] = 1;
             b[i] = 4;
             r[i] = 4 * x[i] + 2 * x[i + 1];
         }
 
-        a[n - 1] = 2;
         b[n - 1] = 7;
         r[n - 1] = 8 * x[n - 1] + x[n];
 
         // Thomas algorithm (tridiagonal solve)
         for (int i = 1; i < n; i++)
         {
-            double m = a[i] / b[i - 1];
+            double m = (i == n - 1 ? 2 : 1) / b[i - 1];
             b[i] -= m;
             r[i] -= m * r[i - 1];
         }
 
-        var p1 = new double[n];
         p1[n - 1] = r[n - 1] / b[n - 1];
         for (int i = n - 2; i >= 0; i--)
             p1[i] = (r[i] - p1[i + 1]) / b[i];
 
-        var p2 = new double[n];
         for (int i = 0; i < n - 1; i++)
             p2[i] = 2 * x[i + 1] - p1[i + 1];
         p2[n - 1] = (x[n] + p1[n - 1]) / 2;
-
-        return [p1, p2];
     }
 }
 

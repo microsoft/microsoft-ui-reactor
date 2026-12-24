@@ -56,9 +56,12 @@ public sealed class MaskEngine
     /// Applies the mask to raw input, producing a formatted output.
     /// Literal characters are auto-inserted at the correct positions.
     /// </summary>
-    public string Apply(string input, char placeholder = '_')
+    public string Apply(string input, char placeholder = '_') =>
+        string.Create(_tokens.Length, (Engine: this, input, placeholder),
+            static (result, state) => state.Engine.Apply(result, state.input, state.placeholder));
+
+    private void Apply(Span<char> result, string input, char placeholder)
     {
-        var result = new char[_tokens.Length];
         int inputIndex = 0;
 
         for (int i = 0; i < _tokens.Length; i++)
@@ -100,8 +103,6 @@ public sealed class MaskEngine
                 result[i] = placeholder;
             }
         }
-
-        return new string(result);
     }
 
     /// <summary>
@@ -109,16 +110,18 @@ public sealed class MaskEngine
     /// </summary>
     public string GetRawValue(string formatted, char placeholder = '_')
     {
-        var result = new List<char>();
-        for (int i = 0; i < Math.Min(formatted.Length, _tokens.Length); i++)
+        int length = Math.Min(formatted.Length, _tokens.Length);
+        Span<char> result = length <= 256 ? stackalloc char[length] : new char[length];
+        int written = 0;
+        for (int i = 0; i < length; i++)
         {
             if (_tokens[i].Type == MaskTokenType.Literal)
                 continue;
             if (formatted[i] == placeholder)
                 continue;
-            result.Add(formatted[i]);
+            result[written++] = formatted[i];
         }
-        return new string(result.ToArray());
+        return new string(result[..written]);
     }
 
     /// <summary>

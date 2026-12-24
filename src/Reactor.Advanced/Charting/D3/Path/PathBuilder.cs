@@ -13,7 +13,7 @@ namespace Microsoft.UI.Reactor.Charting.D3;
 public sealed class PathBuilder
 {
     private readonly StringBuilder _sb = new();
-    private readonly int? _digits;
+    private readonly double? _scale;
     private double? _x0, _y0; // start of current subpath
     private double? _x1, _y1; // current point
 
@@ -24,24 +24,16 @@ public sealed class PathBuilder
 
     public PathBuilder(int? digits = null)
     {
-        _digits = digits;
+        _scale = digits is int d ? Math.Pow(10, d) : null;
     }
 
-    private string F(double v)
-    {
-        if (_digits is int d)
-        {
-            double k = Math.Pow(10, d);
-            return (Math.Round(v * k) / k).ToString(CultureInfo.InvariantCulture);
-        }
-        return v.ToString(CultureInfo.InvariantCulture);
-    }
+    private double Round(double v) => _scale is double k ? Math.Round(v * k) / k : v;
 
     public PathBuilder MoveTo(double x, double y)
     {
         _x0 = _x1 = x;
         _y0 = _y1 = y;
-        _sb.Append($"M{F(x)},{F(y)}");
+        _sb.Append(CultureInfo.InvariantCulture, $"M{Round(x)},{Round(y)}");
         return this;
     }
 
@@ -60,7 +52,7 @@ public sealed class PathBuilder
     {
         _x1 = x;
         _y1 = y;
-        _sb.Append($"L{F(x)},{F(y)}");
+        _sb.Append(CultureInfo.InvariantCulture, $"L{Round(x)},{Round(y)}");
         return this;
     }
 
@@ -68,7 +60,7 @@ public sealed class PathBuilder
     {
         _x1 = x;
         _y1 = y;
-        _sb.Append($"Q{F(x1)},{F(y1)},{F(x)},{F(y)}");
+        _sb.Append(CultureInfo.InvariantCulture, $"Q{Round(x1)},{Round(y1)},{Round(x)},{Round(y)}");
         return this;
     }
 
@@ -76,7 +68,7 @@ public sealed class PathBuilder
     {
         _x1 = x;
         _y1 = y;
-        _sb.Append($"C{F(x1)},{F(y1)},{F(x2)},{F(y2)},{F(x)},{F(y)}");
+        _sb.Append(CultureInfo.InvariantCulture, $"C{Round(x1)},{Round(y1)},{Round(x2)},{Round(y2)},{Round(x)},{Round(y)}");
         return this;
     }
 
@@ -94,7 +86,7 @@ public sealed class PathBuilder
         {
             // Path is empty — move to (x1, y1)
             _x1 = x1; _y1 = y1;
-            _sb.Append($"M{F(x1)},{F(y1)}");
+            _sb.Append(CultureInfo.InvariantCulture, $"M{Round(x1)},{Round(y1)}");
         }
         else if (!(l01_2 > Epsilon))
         {
@@ -104,7 +96,7 @@ public sealed class PathBuilder
         {
             // Collinear or zero radius — draw line to (x1, y1)
             _x1 = x1; _y1 = y1;
-            _sb.Append($"L{F(x1)},{F(y1)}");
+            _sb.Append(CultureInfo.InvariantCulture, $"L{Round(x1)},{Round(y1)}");
         }
         else
         {
@@ -119,14 +111,14 @@ public sealed class PathBuilder
 
             if (Math.Abs(t01 - 1) > Epsilon)
             {
-                _sb.Append($"L{F(x1 + t01 * x01)},{F(y1 + t01 * y01)}");
+                _sb.Append(CultureInfo.InvariantCulture, $"L{Round(x1 + t01 * x01)},{Round(y1 + t01 * y01)}");
             }
 
             double endX = x1 + t21 * x21;
             double endY = y1 + t21 * y21;
             _x1 = endX; _y1 = endY;
             int sweep = y01 * x20 > x01 * y20 ? 1 : 0;
-            _sb.Append($"A{F(r)},{F(r)},0,0,{sweep},{F(endX)},{F(endY)}");
+            _sb.Append(CultureInfo.InvariantCulture, $"A{Round(r)},{Round(r)},0,0,{sweep},{Round(endX)},{Round(endY)}");
         }
         return this;
     }
@@ -144,11 +136,11 @@ public sealed class PathBuilder
 
         if (_x1 is null)
         {
-            _sb.Append($"M{F(x0)},{F(y0)}");
+            _sb.Append(CultureInfo.InvariantCulture, $"M{Round(x0)},{Round(y0)}");
         }
         else if (Math.Abs(_x1.Value - x0) > Epsilon || Math.Abs(_y1!.Value - y0) > Epsilon)
         {
-            _sb.Append($"L{F(x0)},{F(y0)}");
+            _sb.Append(CultureInfo.InvariantCulture, $"L{Round(x0)},{Round(y0)}");
         }
 
         if (r == 0) return this;
@@ -159,7 +151,7 @@ public sealed class PathBuilder
         {
             // Full circle — two arcs
             double mx = x - dx, my = y - dy;
-            _sb.Append($"A{F(r)},{F(r)},0,1,{cw},{F(mx)},{F(my)}A{F(r)},{F(r)},0,1,{cw},{F(x0)},{F(y0)}");
+            _sb.Append(CultureInfo.InvariantCulture, $"A{Round(r)},{Round(r)},0,1,{cw},{Round(mx)},{Round(my)}A{Round(r)},{Round(r)},0,1,{cw},{Round(x0)},{Round(y0)}");
             _x1 = x0; _y1 = y0;
         }
         else if (da > Epsilon)
@@ -167,7 +159,7 @@ public sealed class PathBuilder
             double endX = x + r * Math.Cos(a1);
             double endY = y + r * Math.Sin(a1);
             int largeArc = da >= Pi ? 1 : 0;
-            _sb.Append($"A{F(r)},{F(r)},0,{largeArc},{cw},{F(endX)},{F(endY)}");
+            _sb.Append(CultureInfo.InvariantCulture, $"A{Round(r)},{Round(r)},0,{largeArc},{cw},{Round(endX)},{Round(endY)}");
             _x1 = endX; _y1 = endY;
         }
 
@@ -178,7 +170,7 @@ public sealed class PathBuilder
     {
         _x0 = _x1 = x;
         _y0 = _y1 = y;
-        _sb.Append($"M{F(x)},{F(y)}h{F(w)}v{F(h)}h{F(-w)}Z");
+        _sb.Append(CultureInfo.InvariantCulture, $"M{Round(x)},{Round(y)}h{Round(w)}v{Round(h)}h{Round(-w)}Z");
         return this;
     }
 

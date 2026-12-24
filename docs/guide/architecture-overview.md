@@ -134,6 +134,9 @@ sees one shape per concept.
 ```csharp
 public UIElement GetElement(ElementFactoryGetArgs args)
 {
+    // An ItemsView accepts no other root.
+    if (_stopped) return new ItemContainer();
+
     // Resolve the realized data → (key, dataIndex). Three paths:
     //   1. Spec 042: args.Data is ReactorRow — read both off the row.
     //   2. Legacy: args.Data is int — index directly, synthetic key.
@@ -347,14 +350,15 @@ private UIElement? ReconcilePass(
         _hotReloadRetryActive = HotReloadRetryPending;
         HotReloadRetryPending = false;
         _ambientRequestedTheme = theme;
-
-        // The controls from each component that asked for a render up to the root. The skip
-        // checks let the pass through them, even when their elements are unchanged.
-        PopulateDirtyAncestorPath(existingControl);
     }
     try {
     try
     {
+        // The controls from each component that asked for a render up to the root. The skip
+        // checks let the pass through them, even when their elements are unchanged. Inside the
+        // try: it can run a custom handler's child accessors.
+        if (_debugReconcileDepth == 1)
+            PopulateDirtyAncestorPath(existingControl);
         UIElement? result;
         if (newElement is null or EmptyElement)
         {

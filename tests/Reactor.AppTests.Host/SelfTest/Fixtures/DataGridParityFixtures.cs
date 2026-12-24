@@ -589,19 +589,45 @@ internal static class DataGridParityFixtures
         public override async Task RunAsync()
         {
             var source = new ListBackedSource(CreateItems(200), DataSourceCapabilities.None);
+            var columns = CreateColumns().Where(c => c.Name != "Title").Concat(new FieldDescriptor[]
+            {
+                new() { Name = "Rank", FieldType = typeof(int), GetValue = o => -((ParityItem)o).Id },
+                new() { Name = "Department", FieldType = typeof(string), GetValue = o => ((ParityItem)o).Dept },
+            }).ToArray();
             DataGridState<ParityItem>? state = null;
+            Action<IReadOnlyList<FieldDescriptor>>? setColumns = null;
+            Action<int>? rerenderColumns = null;
+            Action<string>? setTitleSuffix = null;
+            Func<object, object?>? titleGetter = null;
+            var columnRenders = 0;
 
             var host = H.CreateHost();
             host.Mount(ctx =>
             {
-                var grid = DataGrid(source: source, columns: CreateColumns(), rowHeight: 36).Height(500);
+                var (currentColumns, updateColumns) = ctx.UseState<IReadOnlyList<FieldDescriptor>>(columns);
+                setColumns = updateColumns;
+                var (renderTick, setRenderTick) = ctx.UseState(0);
+                rerenderColumns = setRenderTick;
+                var (titleSuffix, updateTitleSuffix) = ctx.UseState(string.Empty);
+                setTitleSuffix = updateTitleSuffix;
+                // Capture parent state in a new closure on every render, even when its value is unchanged.
+                var renderedColumns = currentColumns.Select(column =>
+                {
+                    if (column.Name != "Title") return column;
+                    FieldDescriptor title = Column<ParityItem>("Title", item => item.Title + titleSuffix,
+                        width: 160 + renderTick);
+                    titleGetter = title.GetValue;
+                    return title;
+                }).ToArray();
+                columnRenders++;
+                var grid = DataGrid(source: source, columns: renderedColumns, rowHeight: 36).Height(500);
                 return grid with { Props = grid.Props with { OnStateReadyInternal = s => state = s } };
             });
 
             H.Check("Fallback_Mounted",
                 await Harness.WaitFor(() => state is not null && H.FindTextContaining("Emp-000000") is not null,
                     maxPasses: 25, perPassMs: 20));
-            if (state is null) return;
+            if (state is null || setColumns is null || rerenderColumns is null || setTitleSuffix is null) return;
 
             state.ToggleSort("Name");
             state.ToggleSort("Name"); // descending
@@ -621,6 +647,117 @@ internal static class DataGridParityFixtures
                 state.LoadedItems.Select(i => i.Dept).All(d => d == "Dept-3")
                 && state.LoadedItems.Select(i => i.Name).SequenceEqual(
                     state.LoadedItems.Select(i => i.Name).OrderByDescending(n => n, StringComparer.Ordinal)));
+
+            // The same grid can receive a new column from its parent. Its next query must
+            // use that column's accessor rather than the mount-time column set.
+            var mountedState = state;
+            setColumns(columns.Append(Column<ParityItem>("Title", p => p.Title, width: 160)).ToArray());
+            H.Check("Fallback_AddedColumnRenderedWithoutRemount",
+                await Harness.WaitFor(() => ReferenceEquals(state, mountedState)
+                        && H.FindTextContaining("Title") is not null,
+                    maxPasses: 25, perPassMs: 20));
+            state.ClearAllFilters();
+            state.ToggleSort("Title");
+            state.ToggleSort("Title");
+            var titleSortedIds = CreateItems(200).OrderByDescending(i => i.Title, StringComparer.Ordinal)
+                .Select(i => i.Id).ToArray();
+            H.Check("Fallback_AddedColumnSorts",
+                await Harness.WaitFor(() => state.LoadedItems.Select(i => i.Id).SequenceEqual(titleSortedIds),
+                    maxPasses: 50, perPassMs: 20));
+            state.SetFilter(new FilterDescriptor("Title", FilterOperator.Equals, "Title-7"));
+            H.Check("Fallback_AddedColumnFilters",
+                await Harness.WaitFor(() => state.LoadedItems.Select(i => i.Id)
+                        .SequenceEqual(new[] { 7, 57, 107, 157 }),
+                    maxPasses: 50, perPassMs: 20));
+
+            await Harness.Render();
+            var inlineCalls = source.CallCount;
+            var inlineResource = state.RowsResource;
+            var inlineRenders = columnRenders;
+            var previousTitleGetter = titleGetter;
+            for (var tick = 1; tick <= 2; tick++)
+            {
+                rerenderColumns(tick);
+                await Harness.Render();
+            }
+            H.Check("Fallback_InlineFactoryColumnWasRebuilt",
+                columnRenders >= inlineRenders + 2 && !ReferenceEquals(previousTitleGetter, titleGetter));
+            H.Check("Fallback_InlineColumnsDoNotRefetch",
+                source.CallCount == inlineCalls && ReferenceEquals(state.RowsResource, inlineResource)
+                && state.LoadedItems.Select(i => i.Id).SequenceEqual(new[] { 7, 57, 107, 157 }));
+
+            var capturedCalls = source.CallCount;
+            setTitleSuffix("-updated");
+            await Harness.Render();
+            H.Check("Fallback_CapturedStateWaitsForRefresh",
+                source.CallCount == capturedCalls
+                && state.LoadedItems.Select(i => i.Id).SequenceEqual(new[] { 7, 57, 107, 157 }));
+            await state.LoadDataAsync();
+            H.Check("Fallback_CapturedStateExplicitRefresh",
+                await Harness.WaitFor(() => state.ItemCount == 0, maxPasses: 50, perPassMs: 20));
+            await Harness.Render();
+            H.Check("Fallback_CapturedStateRefetchedOnce", source.CallCount == capturedCalls + 1);
+
+            // These column names aren't CLR properties. They must use their accessors even
+            // when hidden, including in this fixture's NativeAOT run.
+            state.HideColumn("Rank");
+            state.HideColumn("Department");
+            state.ClearAllFilters();
+            state.ToggleSort("Rank");
+            state.SetFilter(new FilterDescriptor("Department", FilterOperator.Equals, "Dept-5"));
+            var expectedIds = CreateItems(200).Where(i => i.Dept == "Dept-5")
+                .Select(i => i.Id).OrderByDescending(id => id).ToArray();
+            H.Check("Fallback_ColumnAccessorsOnScreen",
+                await Harness.WaitFor(() => state.ItemCount == expectedIds.Length
+                        && state.GetItemAt(0)?.Id == expectedIds[0]
+                        && H.FindTextContaining("Emp-000197") is not null,
+                    maxPasses: 50, perPassMs: 20));
+            H.Check("Fallback_ColumnAccessorsDetermineEveryRow",
+                state.LoadedItems.Select(i => i.Id).SequenceEqual(expectedIds));
+            H.Check("Fallback_HiddenColumnsRemainQueryable",
+                state.Columns.All(c => c.Name is not ("Rank" or "Department")));
+
+            async Task CheckColumnQuery(string name, FieldDescriptor[] nextColumns, int[] ids, bool refresh = false)
+            {
+                await Harness.Render();
+                var calls = source.CallCount;
+                var previousIds = state.LoadedItems.Select(item => item.Id).ToArray();
+                setColumns(nextColumns);
+                if (refresh)
+                {
+                    await Harness.Render();
+                    H.Check(name + "_RequiresRefresh", source.CallCount == calls
+                        && state.LoadedItems.Select(item => item.Id).SequenceEqual(previousIds));
+                    await state.LoadDataAsync();
+                }
+                H.Check(name, await Harness.WaitFor(
+                    () => state.LoadedItems.Select(i => i.Id).SequenceEqual(ids),
+                    maxPasses: 50, perPassMs: 20));
+                await Harness.Render();
+                H.Check(name + "_RefetchedOnce", source.CallCount == calls + 1);
+            }
+
+            // Keep the existing Rank sort and Department filter active throughout these changes.
+            columns = columns.Select(column => column.Name == "Rank"
+                ? column with { GetValue = static item => ((ParityItem)item).Id }
+                : column).ToArray();
+            await CheckColumnQuery("Fallback_ActiveSortAccessorRefreshed", columns,
+                expectedIds.Reverse().ToArray(), refresh: true);
+
+            var department = columns.First(column => column.Name == "Department") with
+            {
+                GetValue = static item => ((ParityItem)item).Id % 2 == 0 ? "Dept-5" : "Other",
+            };
+            columns = columns.Select(column => column.Name == "Department" ? department : column).ToArray();
+            var evenIds = Enumerable.Range(0, 200).Where(id => id % 2 == 0).ToArray();
+            await CheckColumnQuery("Fallback_ActiveFilterAccessorRefreshed", columns, evenIds, refresh: true);
+            await CheckColumnQuery("Fallback_ActiveColumnRemoved",
+                columns.Where(column => column.Name != "Department").ToArray(),
+                Enumerable.Range(0, 200).ToArray());
+            await CheckColumnQuery("Fallback_ActiveColumnRestored", columns, evenIds);
+            H.Check("Fallback_ColumnChangesPreserveQueryDescriptors",
+                state.Sorts is [{ Field: "Rank", Direction: SortDirection.Ascending }]
+                && state.Filters is [{ Field: "Department", Operator: FilterOperator.Equals, Value: "Dept-5" }]);
         }
     }
 

@@ -129,12 +129,12 @@ public readonly record struct GridSize
     public static GridSize Parse(string s)
     {
         if (s is null) throw new ArgumentNullException(nameof(s));
-        var trimmed = s.Trim();
+        var trimmed = s.AsSpan().Trim();
         if (trimmed.Length == 0)
             throw new FormatException("Empty grid track string.");
-        if (string.Equals(trimmed, "Auto", StringComparison.OrdinalIgnoreCase))
+        if (trimmed.Equals("Auto", StringComparison.OrdinalIgnoreCase))
             return Auto;
-        if (trimmed == "*")
+        if (trimmed is "*")
             return Star();
         if (trimmed.EndsWith('*'))
         {

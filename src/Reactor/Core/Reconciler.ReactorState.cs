@@ -103,6 +103,10 @@ public sealed partial class Reconciler
         internal (float? Value, bool Deferred) DeclaredOpacity;
         // A navigation transition's completion can still reach the control after it leaves the tree.
         internal bool PoolExcluded;
+        // Visits the children the control holds in slots the engine's child walk doesn't know (see
+        // Reconciler.NoteSlotChildren). Kept here, not in a table of controls: a table would keep a
+        // control alive that is dropped without being unmounted.
+        internal Action<UIElement, Action<UIElement>>? VisitSlots;
         // A connected-animation source: an excluded return still drops the element it hosted.
         internal bool ReleaseWhenExcluded;
         internal ElementTheme? RealizationTheme;
@@ -179,6 +183,8 @@ public sealed partial class Reconciler
         // ops translate into container-level animations rather than full
         // re-realization.
         public Internal.ReactorListState? ListState;
+        // A ListView or GridView whose rows were unmounted with it (see Reconciler.UnmountListRows).
+        internal bool ListRowsUnmounted;
         // Flat item state shares the native control's existing attached state.
         public V1Protocol.ItemsHostState? ItemsHostState;
 
@@ -416,7 +422,9 @@ public sealed partial class Reconciler
     /// downstream code actually reads the element back via
     /// <see cref="GetElementTag(FrameworkElement)"/>.
     ///
-    /// <para>Three things require a live element pointer on the control:</para>
+    /// <para>Three things on the element require a live element pointer on the control (a V1 handler
+    /// also tags one that holds a child only the handler can tear down, see
+    /// <see cref="NoteSlotChildren"/>):</para>
     /// <list type="bullet">
     ///   <item>
     ///     <b>Event trampolines</b> — <see cref="Element.HasCallbacks"/>.
@@ -480,7 +488,7 @@ public sealed partial class Reconciler
     /// </summary>
     internal static void SetElementTagIfNeeded(FrameworkElement control, Element element, bool ownsTeardown)
     {
-        if (ownsTeardown && SkipsCallSiteOnlyTags && element.Extensions is not null
+        if (ownsTeardown && SkipsCallSiteOnlyTags && element.HasExtras
             && control.GetValue(ReactorAttached.StateProperty) is not ReactorState)
         {
             control.SetValue(ReactorAttached.StateProperty, new ReactorState(control) { Element = element });
@@ -517,7 +525,7 @@ public sealed partial class Reconciler
     internal static bool NeedsTag(Element element) =>
         element.HasCallbacks
         || element.Key is not null
-        || (element.Extensions is { } extras && (!SkipsCallSiteOnlyTags || !extras.IsBehaviorallyEmpty))
+        || (element.HasExtras && (!SkipsCallSiteOnlyTags || Element.HasBehavioralExtras(element)))
         || HasReferenceModifiers(element)
         || (IsComponentBoundary(element) && global::Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.Enabled);
 

@@ -16,9 +16,9 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Handlers;
 /// pre-mounts every item with no virtualization, diverging from this behavior).
 ///
 /// <para><c>Children = null</c> because this handler fully owns child
-/// realization. Realized containers are torn down by the recycle arm of
-/// <c>ContainerContentChanging</c>, so the default unmount disposition
-/// suffices.</para>
+/// realization. A row is torn down by the recycle arm of
+/// <c>ContainerContentChanging</c>, and the rows still realized when the grid
+/// goes away by <see cref="Unmount"/>.</para>
 /// </summary>
 internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.GridView>
 {
@@ -46,23 +46,22 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
             {
                 Reconciler.PropagateItemAutomationName(args.ItemContainer, null);
                 if (args.ItemContainer.ContentTemplateRoot is ContentControl oldCc)
-                {
-                    if (oldCc.Content is UIElement oldCtrl)
-                        reconciler.UnmountChild(oldCtrl);
-                    oldCc.Content = null;
-                }
+                    reconciler.UnmountItemView(oldCc, clearContent: true);
                 return;
             }
 
             args.Handled = true;
+            if (Reconciler.AreListRowsUnmounted((WinUI.ListViewBase)sender!)) return;
             var items = (Reconciler.GetElementTag((UIElement)sender!) as GridViewElement)?.Items;
             if (items is not null && args.ItemIndex >= 0 && args.ItemIndex < items.Length
                 && args.ItemContainer.ContentTemplateRoot is ContentControl cc)
             {
                 using var realization = reconciler.EnterRealization((UIElement)sender!);
                 using var realizationTheme = reconciler.EnterRealizationTheme(args.ItemContainer);
+                reconciler.UnmountItemView(cc, clearContent: false);
                 var ctrl = reconciler.Mount(items[args.ItemIndex], requestRerender);
                 cc.Content = ctrl;
+                Reconciler.SetElementTag(cc, items[args.ItemIndex]); // Marks the row as live
                 // Issue #951 — keep .AutomationName(...) on an item view working
                 // the same way it does on the keyed overload.
                 Reconciler.PropagateItemAutomationName(args.ItemContainer, ctrl);
@@ -171,8 +170,8 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
         }
         else
         {
-            // Theme.NotifyResourcesChanged: the kept items still need their theme values
-            // re-applied; reconcile the realized ones in place.
+            // Theme.NotifyResourcesChanged, or a provider or theme change above: the kept items
+            // still need the new values; reconcile the realized ones in place.
             ctx.Reconciler.RefreshRealizedItemContainers(gv, n.Items, ctx.RequestRerender);
         }
 
@@ -205,6 +204,8 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
         }
         Reconciler.ApplySetters(n.Setters, gv);
     }
+
+    public void Unmount(UnmountContext ctx, WinUI.GridView control) => ctx.Reconciler.UnmountListRows(control);
 
     public ChildrenStrategy<GridViewElement, WinUI.GridView>? Children => null;
 }

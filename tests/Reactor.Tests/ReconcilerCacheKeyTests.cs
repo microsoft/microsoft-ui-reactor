@@ -21,6 +21,42 @@ public class ReconcilerCacheKeyTests
     }
 
     [Fact]
+    public void BuildCacheKey_SingleBindingEscapesPropertyAndValue()
+    {
+        var bindings = new Dictionary<string, ThemeRef> { ["A|B=C"] = new(@"D\E") };
+        Assert.Equal(@"Button|A\|B\=C=D\\E", ThemeBindingApplier.BuildCacheKey("Button", bindings));
+    }
+
+    [Theory]
+    [InlineData(null, "TextBlock|Foreground=TextFillColorPrimaryBrush")]
+    [InlineData(37, "37#TextBlock|Foreground=TextFillColorPrimaryBrush")]
+    public void SingleBinding_CacheHitDoesNotAllocateAKey(int? baseId, string expected)
+    {
+        var bindings = new Dictionary<string, ThemeRef> { ["Foreground"] = new("TextFillColorPrimaryBrush") };
+        var cache = new global::System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+        cache[expected] = 1;
+        var lookup = cache.GetAlternateLookup<ReadOnlySpan<char>>();
+        Span<char> buffer = stackalloc char[128];
+        const int iterations = 1024;
+        for (int i = 0; i < 128; i++)
+            lookup.TryGetValue(ThemeBindingApplier.FormatCacheKey("TextBlock", bindings, baseId, buffer, out _), out _);
+
+        int hits = 0;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < iterations; i++)
+        {
+            var key = ThemeBindingApplier.FormatCacheKey("TextBlock", bindings, baseId, buffer, out _);
+            if (lookup.TryGetValue(key, out int value)) hits += value;
+        }
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(iterations, hits);
+        Assert.InRange(allocated, 0, iterations);
+        var fallback = ThemeBindingApplier.FormatCacheKey("TextBlock", bindings, baseId, buffer[..4], out _);
+        Assert.Equal(expected, fallback.ToString());
+    }
+
+    [Fact]
     public void BuildCacheKey_MultipleBindings_Sorted()
     {
         var bindings = new Dictionary<string, ThemeRef>

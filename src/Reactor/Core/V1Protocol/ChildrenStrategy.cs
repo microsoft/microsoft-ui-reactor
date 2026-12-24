@@ -214,13 +214,17 @@ internal interface IItemsBinderStrategy
     /// iterate their realized children and call
     /// <see cref="Reconciler.UnmountChild"/> on each so descendant
     /// Component <c>UseEffect</c> cleanups fire. Keyed-state binders
-    /// (templated lists) no-op here because the reconciler-side keyed
-    /// pipeline (<c>BindKeyedItemsSource</c>) owns container teardown.
-    /// Default no-op is reserved for binders whose realized children are
-    /// torn down elsewhere; positional / hierarchical binders that own
-    /// realization (TabItemsHost, PreMountedItems) override
-    /// it.</summary>
+    /// (templated lists) unmount the rows the control still holds: container
+    /// recycling only covers a row that leaves a list that stays.
+    /// The default no-op is for binders that mount no children.</summary>
     void Unbind(FrameworkElement control, Reconciler reconciler) { }
+
+    /// <summary>Whether <see cref="VisitMountedItems"/> visits anything. A keyed list answers false:
+    /// its rows are realized later, and its context snapshot stands in for them.</summary>
+    bool MountsItems => false;
+
+    /// <summary>Visits the item content <see cref="Bind"/> mounted and reconciles on update.</summary>
+    void VisitMountedItems(FrameworkElement control, Action<UIElement> visit) { }
 }
 
 /// <summary>Non-generic marker the engine dispatcher uses to reach an
@@ -269,6 +273,8 @@ public sealed record TemplatedItemsErased<TElement, TControl>(
         var source = GetSource(typedEl);
         reconciler.BindErasedKeyedItemsSource(typedCtrl, source, requestRerender, isMount);
     }
+
+    void IItemsBinderStrategy.Unbind(FrameworkElement control, Reconciler reconciler) => reconciler.UnmountKeyedItems(control);
 }
 
 /// <summary>Keyed templated-items host for descriptor-driven typed lists
@@ -313,6 +319,8 @@ public sealed record TemplatedItems<TItem, TElement, TControl>(
         var items = GetItems(typedEl);
         reconciler.BindKeyedItemsSource(typedCtrl, items, KeySelector, BuildItemView, requestRerender, isMount, element);
     }
+
+    void IItemsBinderStrategy.Unbind(FrameworkElement control, Reconciler reconciler) => reconciler.UnmountKeyedItems(control);
 }
 
 /// <summary>Escape hatch — the handler drives child reconciliation
@@ -383,8 +391,9 @@ public sealed record TreeChildren<TElement, TControl>(
         // unchanged TreeView that is otherwise skipped. When the node tree has the same shape
         // (the same array, or a fresh but equivalent one from the DSL), keep it rather than
         // rebuilding, which would reset expansion and selection. Text nodes hold no themed content.
-        if (!isMount && reconciler.ResourceRefreshActive
-            && oldElement is TElement oldTyped && SameShape(GetNodes(oldTyped), nodes))
+        // A reused element is also updated when a pass has to look everywhere for a component.
+        if (!isMount && (ReferenceEquals(oldElement, element) || (reconciler.ResourceRefreshActive
+            && oldElement is TElement oldTyped && SameShape(GetNodes(oldTyped), nodes))))
             return;
 
         if (!isMount)
@@ -556,6 +565,14 @@ public sealed record TabItemsHost<TElement, TControl, TItem>(
                 reconciler.UnmountChild(ui);
         }
     }
+
+    bool IItemsBinderStrategy.MountsItems => true;
+
+    void IItemsBinderStrategy.VisitMountedItems(FrameworkElement control, Action<UIElement> visit)
+    {
+        foreach (var content in GetCollection((TControl)control).OfType<WinUI.ContentControl>().Select(static c => c.Content).OfType<UIElement>())
+            visit(content);
+    }
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -724,5 +741,13 @@ public sealed record PreMountedItems<TElement, TControl>(
             if (items[i] is UIElement ctrl)
                 reconciler.UnmountChild(ctrl);
         }
+    }
+
+    bool IItemsBinderStrategy.MountsItems => true;
+
+    void IItemsBinderStrategy.VisitMountedItems(FrameworkElement control, Action<UIElement> visit)
+    {
+        foreach (var page in GetCollection((TControl)control).OfType<UIElement>())
+            visit(page);
     }
 }

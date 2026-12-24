@@ -106,7 +106,7 @@ optional `Microsoft.UI.Reactor.Advanced` package (spec 062 §7). Add the
 package reference and a second `using static`:
 
 ```xml
-<PackageReference Include="Microsoft.UI.Reactor.Advanced" Version="0.1.0-preview.18" />
+<PackageReference Include="Microsoft.UI.Reactor.Advanced" Version="0.1.0-preview.19" />
 ```
 
 ```csharp
@@ -176,6 +176,27 @@ class SortFilterDemo : Component
 ```
 
 ![Sorted and filtered grid](images/data-system/sort-filter.png)
+
+The grid uses its fallback for sorting when the source lacks
+`DataSourceCapabilities.ServerSort`, and for filtering when it lacks
+`ServerFilter`. `ListDataSource` declares both and handles these operations
+using CLR property names.
+
+The fallback reads values through the current declared columns' `GetValue`
+accessors, including hidden columns.
+`SortDescriptor.Field` and `FilterDescriptor.Field` identify a column by its
+`Name`, so computed columns can participate without a matching CLR property.
+Fields with no declared column are ignored by this fallback. With explicit
+columns, it needs no reflection to read the values and supports Native AOT.
+
+If an accessor or its captured state changes, the active client-side query
+doesn't rerun on its own. Raise `DataChanged` from a source that implements
+`IObservableDataSource<T>`, or pass a new source instance, to rerun it.
+
+Keep accessors returning raw values and use `format` for display formatting,
+as the `Price` column above does with `format: "C2"`. An accessor such as
+`p => p.Price.ToString("C2")` returns strings, so the fallback sorts them as
+text instead of numeric prices.
 
 Filtering uses `FilterDescriptor`, whose `FilterOperator` enum has 13
 operators: `Equals`, `NotEquals`, `Contains`, `StartsWith`, `EndsWith`,
@@ -445,10 +466,12 @@ with this.
 > *source*'s `GetRowKey`, not the items). The right shape is
 > `UseMemo(() => new ListDataSource<T>(items, x => (RowKey)x.Id), items)`
 > — the source is recreated only when the underlying list reference
-> changes. The same rule applies to `AutoColumns<T>()` and explicit
-> `Column<T>()` arrays: stable identity matters. The first failure mode
-> is usually "selection disappears whenever I change anything" — that's
-> the source identity churning.
+> changes. The first failure mode is usually "selection disappears whenever
+> I change anything" — that's the source identity churning.
+> Reuse `AutoColumns<T>()` results and explicit `Column<T>()` arrays when
+> practical to avoid rebuilding descriptors. Recreating a column array or
+> accessor alone does not restart the client-side query while its fields
+> remain declared.
 
 ## Patterns
 
