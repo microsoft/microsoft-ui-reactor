@@ -58,7 +58,7 @@
     <!-- MXC sandbox SDK (in-process mxc_ffi native runtime for win-x64/win-arm64) used by
          samples/apps/widget-creator. Stable releases only. -->
     <PackageVersion Include="Microsoft.Mxc.Sdk" Version="1.2.0" />
-    <PackageVersion Include="MessagePack" Version="2.5.307" />
+    <PackageVersion Include="MessagePack" Version="2.5.315" />
   </ItemGroup>
 
   <ItemGroup>
