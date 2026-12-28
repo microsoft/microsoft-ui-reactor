@@ -315,6 +315,163 @@ namespace Reactor.VsExtension.Tests
         }
 
         [Fact]
+        public async Task EmbedSession_PreviewRequests_AreAppliedInSelectionOrder()
+        {
+            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var client = new FakeEmbedClient { PreviewHandler = () => pending.Task };
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+
+            var first = harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            var second = harness.Session.PreviewPickedComponentAsync("Counter", CancellationToken.None);
+            Assert.Equal(new[] { "Todo" }, client.PreviewRequests);
+            Assert.False(second.IsCompleted);
+
+            client.PreviewHandler = null;
+            pending.SetResult(true);
+            await Task.WhenAll(first, second);
+
+            Assert.Equal(new[] { "Todo", "Counter" }, client.PreviewRequests);
+            Assert.Equal("Counter", client.PreviewedComponent);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task EmbedSession_PickFailure_IsVisibleAndNextPickRecovers(bool throws)
+        {
+            var client = new FakeEmbedClient
+            {
+                PreviewHandler = () => throws ? throw new HttpRequestException("preview rejected") : Task.FromResult(false),
+            };
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+
+            await harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+
+            Assert.True(harness.ViewModel.ErrorOverlayVisible);
+            Assert.Equal("Component preview failed", harness.ViewModel.ErrorTitle);
+            Assert.Contains(throws ? "Todo: preview rejected" : "Todo: ", harness.ViewModel.ErrorDetail);
+            Assert.Contains(harness.Logs, line => line.Contains("Component preview failed for Todo"));
+
+            client.PreviewHandler = null;
+            await harness.Session.PreviewPickedComponentAsync("Counter", CancellationToken.None);
+
+            Assert.Equal("Counter", client.PreviewedComponent);
+            Assert.False(harness.ViewModel.ErrorOverlayVisible);
+        }
+
+        [Fact]
+        public async Task EmbedSession_OlderPickFailure_IsNotShownWhenANewerPickIsQueued()
+        {
+            var olderPick = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var newerPick = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var client = new FakeEmbedClient { PreviewHandler = () => olderPick.Task };
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            var first = harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            var second = harness.Session.PreviewPickedComponentAsync("Counter", CancellationToken.None);
+
+            client.PreviewHandler = () => newerPick.Task;
+            olderPick.SetResult(false);
+            await first;
+
+            Assert.False(harness.ViewModel.ErrorOverlayVisible);
+            newerPick.SetResult(true);
+            await second;
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task EmbedSession_StoppedOrDisposed_DoesNotApplyLatePreviewOrNewPicks(bool dispose)
+        {
+            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var client = new FakeEmbedClient { PreviewHandler = () => pending.Task };
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            var preview = harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            var queued = harness.Session.PreviewPickedComponentAsync("Counter", CancellationToken.None);
+            if (dispose)
+            {
+                harness.Session.Dispose();
+            }
+            else
+            {
+                await harness.Session.StopAsync(CancellationToken.None);
+            }
+
+            harness.ViewModel.ShowError("New lifecycle error", "Keep this error");
+            await harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            pending.SetResult(false);
+            await Task.WhenAll(preview, queued);
+
+            Assert.Equal(new[] { "Todo" }, client.PreviewRequests);
+            Assert.Equal("New lifecycle error", harness.ViewModel.ErrorTitle);
+            Assert.Equal("Keep this error", harness.ViewModel.ErrorDetail);
+        }
+
+        [Fact]
+        public async Task EmbedSession_ReplacementClient_IgnoresOldPreviewCompletion()
+        {
+            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var oldClient = new FakeEmbedClient { PreviewHandler = () => pending.Task };
+            var newClient = new FakeEmbedClient();
+            using var harness = new SessionHarness(clients: new[] { oldClient, newClient });
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            var preview = harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+
+            harness.Launchers[0].EmitNewSession(2, 5001, "new-token");
+            await EventuallyAsync(() => newClient.AckCalls == 1 && harness.ViewModel.CurrentStatus == ViewStatus.Embedded);
+            var errorShown = false;
+            harness.ViewModel.PropertyChanged += (_, _) => errorShown |= harness.ViewModel.ErrorOverlayVisible;
+            pending.SetResult(false);
+            await preview;
+            await EventuallyAsync(() => newClient.PreviewedComponent != null);
+
+            Assert.False(errorShown);
+            Assert.Equal(new[] { "Todo" }, oldClient.PreviewRequests);
+            Assert.Equal(new[] { "Todo" }, newClient.PreviewRequests);
+        }
+
+        [Fact]
+        public async Task EmbedSession_RefreshDuringPick_WaitsAndDoesNotSwitchTwice()
+        {
+            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var client = new FakeEmbedClient { PreviewHandler = () => pending.Task };
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            var pick = harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+
+            var refresh = harness.Session.RefreshComponentsAsync(CancellationToken.None);
+            Assert.False(refresh.IsCompleted);
+            pending.SetResult(true);
+            await Task.WhenAll(pick, refresh);
+
+            Assert.Equal("Todo", harness.ViewModel.SelectedComponent);
+            Assert.Equal(new[] { "Todo" }, client.PreviewRequests);
+        }
+
+        [Fact]
+        public async Task EmbedSession_PickDuringRefresh_IsNotUndoneOrRepeated()
+        {
+            var client = new FakeEmbedClient();
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            var components = new TaskCompletionSource<EmbedComponentsResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+            client.ComponentsHandler = () => components.Task;
+            var refresh = harness.Session.RefreshComponentsAsync(CancellationToken.None);
+
+            harness.ViewModel.SelectedComponent = "Todo";
+            var pick = harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            components.SetResult(new EmbedComponentsResponse(new[] { "Counter", "Todo" }, "Counter"));
+            await Task.WhenAll(refresh, pick);
+
+            Assert.Equal("Todo", harness.ViewModel.SelectedComponent);
+            Assert.Equal(new[] { "Todo" }, client.PreviewRequests);
+        }
+
+        [Fact]
         public async Task Lifecycle_SupervisorExits_NoRespawnWithin30s_TransitionsToBuildFailed_WithStderr()
         {
             var harness = new SessionHarness(autoEmitLaunchers: new[] { true, false }, firstSessionTimeout: TimeSpan.FromMilliseconds(50));
@@ -730,6 +887,12 @@ namespace Reactor.VsExtension.Tests
 
             public string? PreviewedComponent { get; private set; }
 
+            public ConcurrentQueue<string> PreviewRequests { get; } = new ConcurrentQueue<string>();
+
+            public Func<Task<bool>>? PreviewHandler { get; set; }
+
+            public Func<Task<EmbedComponentsResponse>>? ComponentsHandler { get; set; }
+
             public bool Disposed { get; private set; }
 
             public Task<ProtocolStatus> StatusAsync(CancellationToken ct = default)
@@ -787,13 +950,20 @@ namespace Reactor.VsExtension.Tests
 
             public Task<EmbedComponentsResponse> GetComponentsAsync(CancellationToken ct = default)
             {
-                return Task.FromResult(new EmbedComponentsResponse(new[] { "Counter", "Todo" }, "Counter"));
+                return ComponentsHandler?.Invoke()
+                    ?? Task.FromResult(new EmbedComponentsResponse(new[] { "Counter", "Todo" }, PreviewedComponent ?? "Counter"));
             }
 
-            public Task<bool> PreviewAsync(string componentName, CancellationToken ct = default)
+            public async Task<bool> PreviewAsync(string componentName, CancellationToken ct = default)
             {
-                PreviewedComponent = componentName;
-                return Task.FromResult(true);
+                PreviewRequests.Enqueue(componentName);
+                var success = PreviewHandler == null || await PreviewHandler();
+                if (success)
+                {
+                    PreviewedComponent = componentName;
+                }
+
+                return success;
             }
 
             public void Dispose()

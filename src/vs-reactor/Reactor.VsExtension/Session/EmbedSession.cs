@@ -21,6 +21,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
     internal sealed class EmbedSession : IDisposable
     {
         private const int MaxAckAttempts = 5;
+        private const string PreviewFailedTitle = "Component preview failed";
         // dotnet watch's first build of a Reactor app (loads 6+ projects + analyzers)
         // commonly takes 30-90s on a cold disk cache. The handshake timer starts the
         // moment we spawn the child, so we need substantial headroom. Override via
@@ -57,6 +58,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
         private readonly TimeSpan _firstSessionTimeout;
         private readonly TimeSpan _hwndTimeout;
         private readonly Func<string, Task> _logAsync;
+        private readonly SemaphoreSlim _previewGate = new SemaphoreSlim(1, 1);
 
         private IReactorChildLauncher? _launcher;
         private IEmbedClient? _client;
@@ -68,6 +70,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
         private int _unexpectedRestartAttempts;
         private string? _lastComponentName;
         private string? _pickedComponent;
+        private int _previewRequestId;
         private string? _lastFailureStderr;
         private int _launchGeneration;
         private TaskCompletionSource<NewSessionEventArgs>? _initialSessionTcs;
@@ -239,51 +242,127 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
                 return;
             }
 
-            var response = await client.GetComponentsAsync(ct).ConfigureAwait(false);
-            await SwitchToMainThreadAsync(ct).ConfigureAwait(true);
-            var picked = _pickedComponent;
-            if (picked == null || !response.Components.Contains(picked, StringComparer.Ordinal))
+            string? reapply = null;
+            var requestId = _previewRequestId;
+            await _previewGate.WaitAsync(ct).ConfigureAwait(false);
+            try
             {
-                _vm.SetComponents(response.Components, response.Current ?? _vm.SelectedComponent);
-                return;
+                if (_disposed || !ReferenceEquals(client, _client))
+                {
+                    return;
+                }
+
+                var response = await client.GetComponentsAsync(ct).ConfigureAwait(false);
+                await SwitchToMainThreadAsync(ct).ConfigureAwait(true);
+                if (_disposed || !ReferenceEquals(client, _client))
+                {
+                    return;
+                }
+
+                if (requestId != _previewRequestId)
+                {
+                    // A newer request is queued behind this refresh, so response.Current is already out of date.
+                    _vm.SetComponents(response.Components, _vm.SelectedComponent);
+                }
+                else if (_pickedComponent is { } picked && response.Components.Contains(picked, StringComparer.Ordinal))
+                {
+                    _vm.SetComponents(response.Components, picked);
+                    reapply = string.Equals(picked, response.Current, StringComparison.Ordinal) ? null : picked;
+                }
+                else
+                {
+                    _vm.SetComponents(response.Components, response.Current ?? _vm.SelectedComponent);
+                }
+            }
+            finally
+            {
+                _previewGate.Release();
             }
 
-            _vm.SetComponents(response.Components, picked);
-            if (!string.Equals(picked, response.Current, StringComparison.Ordinal))
+            if (reapply != null)
             {
                 // dotnet watch restarts the app with its original arguments, and a pick made
-                // during startup had no client to go to.
-                await PreviewComponentAsync(client, picked, ct).ConfigureAwait(false);
+                // during startup had no client to go to. This takes the gate, so it can't run inside it.
+                await PreviewComponentAsync(reapply, ct).ConfigureAwait(false);
             }
         }
 
         /// <summary>Switches the running preview to a component the user picked, and keeps it across restarts.</summary>
-        public async Task PreviewPickedComponentAsync(string componentName, CancellationToken ct)
+        public Task PreviewPickedComponentAsync(string componentName, CancellationToken ct)
         {
             _pickedComponent = componentName;
             _lastComponentName = componentName;
+            return PreviewComponentAsync(componentName, ct);
+        }
+
+        // Requests run one at a time in the order they were made, so an older one can't land last.
+        internal async Task PreviewComponentAsync(string componentName, CancellationToken ct)
+        {
             var client = _client;
-            if (client == null)
+            var lifecycleCts = _lifecycleCts;
+            var generation = _launchGeneration;
+            if (client == null || lifecycleCts == null || !IsCurrentGeneration(generation))
             {
                 return;
             }
 
+            var requestId = ++_previewRequestId;
+            using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(ct, lifecycleCts.Token);
+            var opCt = requestCts.Token;
+            var entered = false;
+            string? failure = null;
             try
             {
-                await PreviewComponentAsync(client, componentName, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
-            {
-                Log("Switching to " + componentName + " failed: " + ex.Message);
-            }
-        }
+                await _previewGate.WaitAsync(opCt).ConfigureAwait(false);
+                entered = true;
+                if (!IsCurrentClient())
+                {
+                    return;
+                }
 
-        private async Task PreviewComponentAsync(IEmbedClient client, string componentName, CancellationToken ct)
-        {
-            if (!await client.PreviewAsync(componentName, ct).ConfigureAwait(false))
-            {
-                Log("The preview could not switch to " + componentName + ".");
+                if (!await client.PreviewAsync(componentName, opCt).ConfigureAwait(false))
+                {
+                    failure = "The app could not switch to it. If you just added the component, wait for the build to finish and pick it again.";
+                }
             }
+            catch (OperationCanceledException) when (opCt.IsCancellationRequested)
+            {
+                ct.ThrowIfCancellationRequested();
+                return;
+            }
+            catch (Exception ex)
+            {
+                failure = ex.Message;
+            }
+            finally
+            {
+                if (entered)
+                {
+                    _previewGate.Release();
+                }
+            }
+
+            if (failure != null)
+            {
+                Log(PreviewFailedTitle + " for " + componentName + ": " + failure);
+            }
+
+            await SwitchToMainThreadAsync(CancellationToken.None).ConfigureAwait(true);
+            if (!IsCurrentClient() || requestId != _previewRequestId)
+            {
+                return;
+            }
+
+            if (failure != null)
+            {
+                _vm.ShowError(PreviewFailedTitle, componentName + ": " + failure);
+            }
+            else if (_vm.ErrorTitle == PreviewFailedTitle)
+            {
+                _vm.ClearError();
+            }
+
+            bool IsCurrentClient() => IsCurrentGeneration(generation) && ReferenceEquals(client, _client);
         }
 
         public async Task OnActiveDocumentChangedAsync(string? path, CancellationToken ct = default)
@@ -320,7 +399,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
 
                 if (_client != null && !_vm.IsManuallyPinned && !string.IsNullOrEmpty(selected) && !string.Equals(previous, selected, StringComparison.Ordinal))
                 {
-                    await _client.PreviewAsync(selected!, ct).ConfigureAwait(false);
+                    await PreviewComponentAsync(selected!, ct).ConfigureAwait(false);
                 }
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))

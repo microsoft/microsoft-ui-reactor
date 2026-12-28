@@ -125,7 +125,7 @@ If not, the tool window opens empty. Open a component file, then select
 | **Preview Active File** | Starts the preview for the project that contains the active file. Use it to switch to another project. |
 | **Stop Preview** | Stops the app. |
 | **Force Reload** (toolbar), **↻** (next to the picker) | Stops the app and starts it again. Use it when a build, a hot reload, or the start-up handshake gets stuck. |
-| Component picker | Lists the components of the project. By default it follows the active editor and shows the first component in that file. When you pick a component yourself, it stays selected until you pick another one. |
+| Component picker | Lists the components of the project. Picking one switches the preview without restarting the app. By default it follows the active editor and shows the first component in that file. When you pick a component yourself, it stays selected until you pick another one. |
 | **Reactor Preview** output pane | Shows the `dotnet watch` output, the port and token handshake, and errors. Check it first when something goes wrong. |
 
 The picker only follows files in the project that is running. A file from
