@@ -391,6 +391,53 @@ namespace Reactor.VsExtension.Tests
         }
 
         [Fact]
+        public async Task EmbedSession_FailedPick_IsNotRetriedByForceReload()
+        {
+            var reloaded = new FakeEmbedClient();
+            using var harness = new SessionHarness(clients: new[] { new FakeEmbedClient { PreviewHandler = () => Task.FromResult(false) }, reloaded });
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            await EventuallyAsync(() => harness.ViewModel.SelectedComponent == "Counter");
+            harness.ViewModel.SelectedComponent = "Todo";
+            await EventuallyAsync(() => harness.ViewModel.PreviewErrorVisible);
+
+            await harness.Session.ForceReloadAsync(harness.ViewModel.SelectedComponent, CancellationToken.None);
+            await EventuallyAsync(() => harness.ViewModel.Components.Count == 2);
+            await harness.Session.RefreshComponentsAsync(CancellationToken.None);
+
+            Assert.Equal("Counter", harness.Launchers[1].Options?.ComponentName);
+            Assert.Empty(reloaded.PreviewRequests);
+            Assert.Equal("Counter", harness.ViewModel.SelectedComponent);
+        }
+
+        [Fact]
+        public async Task EmbedSession_StartOnFile_ShowsThatFilesComponentAfterAnEarlierPick()
+        {
+            var root = CreateProjectWorkspace("StartOnFile");
+            try
+            {
+                var csproj = Path.Combine(root, "App.csproj");
+                File.WriteAllText(csproj, "<Project />");
+                var file = Path.Combine(root, "Todo.cs");
+                File.WriteAllText(file, "public class Todo : Component { }");
+                var client = new FakeEmbedClient();
+                using var harness = new SessionHarness(client: client, csprojPath: csproj);
+                harness.ViewModel.SetComponents(new[] { "Counter", "Todo" });
+                harness.ViewModel.SelectedComponent = "Counter";
+                Assert.True(harness.ViewModel.IsManuallyPinned);
+
+                await harness.Session.StartOnFileAsync(file, CancellationToken.None);
+                await EventuallyAsync(() => client.PreviewedComponent == "Todo");
+
+                Assert.Equal("Todo", harness.ViewModel.SelectedComponent);
+                Assert.False(harness.ViewModel.IsManuallyPinned);
+            }
+            finally
+            {
+                DeleteDirectory(root);
+            }
+        }
+
+        [Fact]
         public async Task EmbedSession_RejectedPick_DoesNotChangeWhatACrashRestartLaunches()
         {
             var client = new FakeEmbedClient { PreviewHandler = () => Task.FromResult(false) };
@@ -528,7 +575,7 @@ namespace Reactor.VsExtension.Tests
                 await EventuallyAsync(() => dispatcher.Invoke(() => harness.ViewModel.SelectedComponent == "Counter"));
                 await Task.Run(() => harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None), TestContext.Current.CancellationToken);
 
-                var asked = new ManualResetEventSlim();
+                using var asked = new ManualResetEventSlim();
                 client.ComponentsHandler = () =>
                 {
                     asked.Set();

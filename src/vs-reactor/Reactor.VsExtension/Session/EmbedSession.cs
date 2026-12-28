@@ -158,6 +158,17 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
             return StartCoreAsync(componentName, ct, resetRestartBudget: true);
         }
 
+        /// <summary>
+        /// Starts the app, then shows the component in <paramref name="activeFile"/>. The editor tracker
+        /// only reports a file when it becomes active, so it won't report one that already is.
+        /// </summary>
+        public async Task StartOnFileAsync(string activeFile, CancellationToken ct)
+        {
+            var start = StartAsync(null, ct);
+            await OnActiveDocumentChangedAsync(activeFile, ct).ConfigureAwait(true);
+            await start.ConfigureAwait(true);
+        }
+
         public Task StopAsync(CancellationToken ct)
         {
             return StopCoreAsync(sessionConflict: null);
@@ -256,7 +267,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
             await _previewGate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                if (_disposed || !ReferenceEquals(client, _client))
+                if (!ReferenceEquals(client, _client))
                 {
                     return;
                 }
@@ -266,7 +277,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
                 // Switched to directly, so everything up to the start of the reapply runs in one
                 // UI-thread turn and no pick can land in between.
                 await _jtf.SwitchToMainThreadAsync(ct);
-                if (_disposed || !ReferenceEquals(client, _client))
+                if (!ReferenceEquals(client, _client))
                 {
                     return;
                 }
@@ -388,6 +399,8 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
             _vm.SelectRunningComponent(_runningComponent);
             if (showFailure)
             {
+                // The dropdown no longer asks for it, so a reload shouldn't either.
+                _desiredComponent = _runningComponent;
                 _vm.PreviewError = "Can't preview " + componentName + ". " + failure;
             }
 

@@ -147,6 +147,8 @@ $refused = @(
     @{ Case = 'a skipped compliance check'; Timeline = New-FailedPushTimeline @{ ReleaseCompliance = 'skipped' }; Expect = "'ReleaseCompliance' completed/skipped" }
     @{ Case = 'a run without the compliance gate'; Timeline = New-FailedPushTimeline -Without 'ReleaseCompliance'; Expect = 'has no ReleaseCompliance gate' }
     @{ Case = 'a failed SBOM check'; Timeline = New-FailedPushTimeline @{ 'Validate SBoM Manifest' = 'failed'; 'Publish NuGet packages (nuget.org)' = 'skipped' }; Expect = "'Validate SBoM Manifest' completed/failed" }
+    @{ Case = 'a skipped SBOM check'; Timeline = New-FailedPushTimeline @{ 'Validate SBoM Manifest' = 'skipped' }; Expect = 'no evidence that its packages passed the SBOM check' }
+    @{ Case = 'a run without an SBOM check'; Timeline = New-FailedPushTimeline -Without 'Validate SBoM Manifest'; Expect = 'no evidence that its packages passed the SBOM check' }
     @{ Case = 'a push that never ran'; Timeline = New-FailedPushTimeline @{ 'Publish NuGet packages (nuget.org)' = 'skipped' }; Expect = "isn't what failed" }
 )
 foreach ($case in $refused) {

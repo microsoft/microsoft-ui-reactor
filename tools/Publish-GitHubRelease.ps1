@@ -201,6 +201,11 @@ function Assert-OnlyNuGetPushFailed($build, $timeline, $stage) {
     if ($bad.Count -gt 0) {
         throw "Build $($build.id)'s $publishStage stage didn't fail only at the push: $(@($bad | ForEach-Object { "$($_.type) '$($_.name)' $($_.state)/$($_.result)" }) -join ', '). Don't upload its packages by hand."
     }
+    # Skipped is fine for the tasks after the push, but not for the SBOM check before it.
+    $sbom = @($inStage | Where-Object { $_.type -eq 'Task' -and $_.name -match 'Validate SBoM Manifest' })
+    if ($sbom.Count -eq 0 -or @($sbom | Where-Object { $_.result -ne 'succeeded' }).Count -gt 0) {
+        throw "Build $($build.id) has no evidence that its packages passed the SBOM check. Don't upload them by hand."
+    }
     $push = @($inStage | Where-Object { $_.type -eq 'Task' -and $_.PSObject.Properties['task'] -and $_.task -and $_.task.name -eq 'NuGetCommand' })
     if ($push.Count -ne 1 -or $push[0].result -ne 'failed') { throw "Build $($build.id)'s push to nuget.org isn't what failed." }
 }

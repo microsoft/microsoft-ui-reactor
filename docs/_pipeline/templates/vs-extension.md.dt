@@ -134,7 +134,7 @@ project, so it can take a minute or two.
 
 | Control | What it does |
 |---|---|
-| **Preview Active File** | Starts the preview for the project that contains the active file. Use it to switch to another project. |
+| **Preview Active File** | Starts the preview for the project that contains the active file, showing the first component in that file. Use it to switch to another project. |
 | **Stop Preview** | Stops the app. |
 | **Force Reload** (toolbar), **↻** (next to the picker) | Stops the app and starts it again. Use it when a build, a hot reload, or the start-up handshake gets stuck. |
 | Component picker | Lists the components of the project. Picking one switches the preview without restarting the app. By default it follows the active editor and shows the first component in that file. When you pick a component yourself, it stays selected, even after **Force Reload**, until you pick another one or select **Preview Active File**, which goes back to following the editor. |
