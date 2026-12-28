@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -275,6 +276,440 @@ namespace Reactor.VsExtension.Tests
             {
                 DeleteDirectory(root);
             }
+        }
+
+        [Fact]
+        public async Task EmbedSession_PickedComponent_SwitchesPreviewAndSurvivesAppRestart()
+        {
+            var first = new FakeEmbedClient();
+            var restarted = new FakeEmbedClient();
+            using var harness = new SessionHarness(clients: new[] { first, restarted });
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            Assert.Null(first.PreviewedComponent);
+
+            await harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            Assert.Equal("Todo", first.PreviewedComponent);
+
+            // dotnet watch restarts the app, which comes back up on "Counter".
+            harness.Launchers[0].EmitNewSession(2, 5001, "token2");
+            await EventuallyAsync(() => restarted.PreviewedComponent != null);
+
+            Assert.Equal("Todo", restarted.PreviewedComponent);
+            Assert.Equal("Todo", harness.ViewModel.SelectedComponent);
+        }
+
+        [Fact]
+        public async Task EmbedSession_ComponentPickedDuringStartup_IsPreviewedOnceConnected()
+        {
+            var client = new FakeEmbedClient();
+            using var harness = new SessionHarness(client: client, autoEmitLaunchers: new[] { false }, firstSessionTimeout: TimeSpan.FromSeconds(30));
+            var start = harness.Session.StartAsync("Counter", CancellationToken.None);
+            await EventuallyAsync(() => harness.Launchers.Count == 1);
+
+            await harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            Assert.Null(client.PreviewedComponent);
+            harness.Launchers[0].EmitNewSession();
+            await start;
+            await EventuallyAsync(() => client.PreviewedComponent != null);
+
+            Assert.Equal("Todo", client.PreviewedComponent);
+        }
+
+        [Fact]
+        public async Task EmbedSession_PreviewRequests_AreAppliedInSelectionOrder()
+        {
+            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var client = new FakeEmbedClient { PreviewHandler = () => pending.Task };
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+
+            var first = harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            var second = harness.Session.PreviewPickedComponentAsync("Counter", CancellationToken.None);
+            Assert.Equal(new[] { "Todo" }, client.PreviewRequests);
+            Assert.False(second.IsCompleted);
+
+            client.PreviewHandler = null;
+            pending.SetResult(true);
+            await Task.WhenAll(first, second);
+
+            Assert.Equal(new[] { "Todo", "Counter" }, client.PreviewRequests);
+            Assert.Equal("Counter", client.PreviewedComponent);
+        }
+
+        [Fact]
+        public async Task EmbedSession_DropdownPick_SwitchesTheRunningApp()
+        {
+            var client = new FakeEmbedClient();
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            await EventuallyAsync(() => harness.ViewModel.SelectedComponent == "Counter");
+            Assert.Empty(client.PreviewRequests);
+
+            harness.ViewModel.SelectedComponent = "Todo";
+
+            await EventuallyAsync(() => client.PreviewedComponent == "Todo");
+            Assert.Equal(new[] { "Todo" }, client.PreviewRequests);
+            Assert.Single(harness.Launchers);
+        }
+
+        public static TheoryData<int?, string> PickFailures => new TheoryData<int?, string>
+        {
+            { null, "The running app doesn't have this component." },
+            { 503, "The preview is busy." },
+            { 500, "HTTP 500" },
+        };
+
+        [Theory]
+        [MemberData(nameof(PickFailures))]
+        public async Task EmbedSession_PickFailure_IsShownAndTheSameComponentCanBePickedAgain(int? status, string expected)
+        {
+            var client = new FakeEmbedClient
+            {
+                PreviewHandler = () => status is { } code
+                    ? throw new EmbedRequestException((HttpStatusCode)code, "HTTP " + code)
+                    : Task.FromResult(false),
+            };
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            await EventuallyAsync(() => harness.ViewModel.SelectedComponent == "Counter");
+
+            harness.ViewModel.SelectedComponent = "Todo";
+            await EventuallyAsync(() => harness.ViewModel.PreviewErrorVisible);
+
+            Assert.StartsWith("Can't preview Todo. " + expected, harness.ViewModel.PreviewError);
+            Assert.Equal("Counter", harness.ViewModel.SelectedComponent); // what the app still shows
+            Assert.True(harness.ViewModel.EmbeddedHostVisible);
+            Assert.False(harness.ViewModel.ErrorOverlayVisible);
+            Assert.Contains(harness.Logs, line => line.Contains("Component preview failed for Todo"));
+
+            client.PreviewHandler = null;
+            harness.ViewModel.SelectedComponent = "Todo";
+            await EventuallyAsync(() => client.PreviewedComponent == "Todo" && !harness.ViewModel.PreviewErrorVisible);
+
+            Assert.Equal("Todo", harness.ViewModel.SelectedComponent);
+            Assert.Equal(new[] { "Todo", "Todo" }, client.PreviewRequests);
+        }
+
+        [Fact]
+        public async Task EmbedSession_FailedPick_IsNotRetriedByForceReload()
+        {
+            var reloaded = new FakeEmbedClient();
+            using var harness = new SessionHarness(clients: new[] { new FakeEmbedClient { PreviewHandler = () => Task.FromResult(false) }, reloaded });
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            await EventuallyAsync(() => harness.ViewModel.SelectedComponent == "Counter");
+            harness.ViewModel.SelectedComponent = "Todo";
+            await EventuallyAsync(() => harness.ViewModel.PreviewErrorVisible);
+
+            await harness.Session.ForceReloadAsync(harness.ViewModel.SelectedComponent, CancellationToken.None);
+            await EventuallyAsync(() => harness.ViewModel.Components.Count == 2);
+            await harness.Session.RefreshComponentsAsync(CancellationToken.None);
+
+            Assert.Equal("Counter", harness.Launchers[1].Options?.ComponentName);
+            Assert.Empty(reloaded.PreviewRequests);
+            Assert.Equal("Counter", harness.ViewModel.SelectedComponent);
+        }
+
+        [Fact]
+        public async Task EmbedSession_StartOnFile_ShowsThatFilesComponentAfterAnEarlierPick()
+        {
+            var root = CreateProjectWorkspace("StartOnFile");
+            try
+            {
+                var csproj = Path.Combine(root, "App.csproj");
+                File.WriteAllText(csproj, "<Project />");
+                var file = Path.Combine(root, "Todo.cs");
+                File.WriteAllText(file, "public class Todo : Component { }");
+                var client = new FakeEmbedClient();
+                using var harness = new SessionHarness(client: client, csprojPath: csproj);
+                harness.ViewModel.SetComponents(new[] { "Counter", "Todo" });
+                harness.ViewModel.SelectedComponent = "Counter";
+                Assert.True(harness.ViewModel.IsManuallyPinned);
+
+                await harness.Session.StartOnFileAsync(file, CancellationToken.None);
+                await EventuallyAsync(() => client.PreviewedComponent == "Todo");
+
+                Assert.Equal("Todo", harness.ViewModel.SelectedComponent);
+                Assert.False(harness.ViewModel.IsManuallyPinned);
+            }
+            finally
+            {
+                DeleteDirectory(root);
+            }
+        }
+
+        [Fact]
+        public async Task EmbedSession_RejectedPick_DoesNotChangeWhatACrashRestartLaunches()
+        {
+            var client = new FakeEmbedClient { PreviewHandler = () => Task.FromResult(false) };
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            await harness.Session.PreviewPickedComponentAsync("Gone", CancellationToken.None);
+
+            harness.Launchers[0].EmitSupervisorExited();
+            await EventuallyAsync(() => harness.Launchers.Count == 2);
+
+            Assert.Equal("Counter", harness.Launchers[1].Options?.ComponentName);
+        }
+
+        [Fact]
+        public async Task EmbedSession_PickedComponentGoneAfterRestart_ShowsWhatTheAppShows()
+        {
+            var refreshed = false;
+            var restarted = new FakeEmbedClient();
+            restarted.ComponentsHandler = () =>
+            {
+                refreshed = true;
+                return Task.FromResult(new EmbedComponentsResponse(new[] { "Counter" }, "Counter"));
+            };
+            using var harness = new SessionHarness(clients: new[] { new FakeEmbedClient(), restarted });
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            await EventuallyAsync(() => harness.ViewModel.SelectedComponent == "Counter");
+            harness.ViewModel.SelectedComponent = "Todo";
+
+            harness.Launchers[0].EmitNewSession(2, 5001, "token2");
+            await EventuallyAsync(() => refreshed && harness.ViewModel.Components.Count == 1 && harness.ViewModel.SelectedComponent == "Counter");
+
+            Assert.Empty(restarted.PreviewRequests);
+            Assert.False(harness.ViewModel.PreviewErrorVisible);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task EmbedSession_FollowedComponent_SurvivesRestartOrStartup(bool openDuringStartup)
+        {
+            var root = CreateProjectWorkspace("Follow");
+            try
+            {
+                var csproj = Path.Combine(root, "App.csproj");
+                File.WriteAllText(csproj, "<Project />");
+                var file = Path.Combine(root, "Todo.cs");
+                File.WriteAllText(file, "public class Todo : Component { }");
+                var first = new FakeEmbedClient();
+                var restarted = new FakeEmbedClient();
+                using var harness = new SessionHarness(clients: new[] { first, restarted }, csprojPath: csproj, autoEmitLaunchers: new[] { !openDuringStartup }, firstSessionTimeout: TimeSpan.FromSeconds(30));
+                var start = harness.Session.StartAsync("Counter", CancellationToken.None);
+                if (openDuringStartup)
+                {
+                    await EventuallyAsync(() => harness.Launchers.Count == 1);
+                    await harness.Session.OnActiveDocumentChangedAsync(file, CancellationToken.None);
+                    harness.Launchers[0].EmitNewSession();
+                }
+                else
+                {
+                    await start;
+                    await harness.Session.OnActiveDocumentChangedAsync(file, CancellationToken.None);
+                }
+
+                await start;
+                await EventuallyAsync(() => first.PreviewedComponent == "Todo");
+
+                // dotnet watch restarts the app, which comes back up on "Counter".
+                harness.Launchers[0].EmitNewSession(2, 5001, "token2");
+                await EventuallyAsync(() => restarted.PreviewedComponent == "Todo");
+
+                Assert.Equal("Todo", harness.ViewModel.SelectedComponent);
+                Assert.False(harness.ViewModel.IsManuallyPinned);
+            }
+            finally
+            {
+                DeleteDirectory(root);
+            }
+        }
+
+        [Fact]
+        public async Task EmbedSession_FollowingAComponentTheAppLacks_KeepsTheRunningOneWithoutAnError()
+        {
+            var root = CreateProjectWorkspace("FollowMissing");
+            try
+            {
+                var csproj = Path.Combine(root, "App.csproj");
+                File.WriteAllText(csproj, "<Project />");
+                var file = Path.Combine(root, "Unbuilt.cs");
+                File.WriteAllText(file, "public class Unbuilt : Component { }");
+                var client = new FakeEmbedClient { PreviewHandler = () => Task.FromResult(false) };
+                using var harness = new SessionHarness(client: client, csprojPath: csproj);
+                await harness.Session.StartAsync("Counter", CancellationToken.None);
+                await EventuallyAsync(() => harness.ViewModel.SelectedComponent == "Counter");
+
+                await harness.Session.OnActiveDocumentChangedAsync(file, CancellationToken.None);
+
+                Assert.Equal(new[] { "Unbuilt" }, client.PreviewRequests);
+                Assert.Equal("Counter", harness.ViewModel.SelectedComponent);
+                Assert.False(harness.ViewModel.PreviewErrorVisible);
+            }
+            finally
+            {
+                DeleteDirectory(root);
+            }
+        }
+
+        [Fact]
+        public async Task EmbedSession_ExplicitStart_DropsTheEarlierPickAndList()
+        {
+            using var harness = new SessionHarness(autoEmitLaunchers: new[] { false }, firstSessionTimeout: TimeSpan.FromSeconds(30));
+            harness.ViewModel.SetComponents(new[] { "OtherProjectView", "Another" });
+            harness.ViewModel.SelectedComponent = "Another";
+            Assert.True(harness.ViewModel.IsManuallyPinned);
+
+            var start = harness.Session.StartAsync("Counter", CancellationToken.None);
+            await EventuallyAsync(() => harness.Launchers.Count == 1);
+
+            Assert.False(harness.ViewModel.IsManuallyPinned);
+            Assert.Empty(harness.ViewModel.Components);
+            await harness.Session.StopAsync(CancellationToken.None);
+            await start;
+        }
+
+        [Fact]
+        public async Task EmbedSession_PickQueuedOnTheUiThreadDuringRefresh_IsAppliedLast()
+        {
+            // The refresh reapplies "Todo" after a restart. A click that is already waiting for the
+            // UI thread when the refresh gets there must still win.
+            var dispatcher = ReactorEmbedControlViewModelTests.EnsureSharedDispatcher();
+            var client = new FakeEmbedClient();
+            var harness = dispatcher.Invoke(() => new SessionHarness(client: client));
+            try
+            {
+                await Task.Run(() => harness.Session.StartAsync("Counter", CancellationToken.None), TestContext.Current.CancellationToken);
+                await EventuallyAsync(() => dispatcher.Invoke(() => harness.ViewModel.SelectedComponent == "Counter"));
+                await Task.Run(() => harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None), TestContext.Current.CancellationToken);
+
+                using var asked = new ManualResetEventSlim();
+                client.ComponentsHandler = () =>
+                {
+                    asked.Set();
+                    return Task.FromResult(new EmbedComponentsResponse(new[] { "Counter", "Todo" }, "Counter"));
+                };
+                var refresh = Task.CompletedTask;
+                dispatcher.Invoke(() =>
+                {
+                    refresh = Task.Run(() => harness.Session.RefreshComponentsAsync(CancellationToken.None));
+                    asked.Wait();
+                    Thread.Sleep(200); // let the refresh queue for this thread before the click does
+                    dispatcher.BeginInvoke(new Action(() => harness.ViewModel.SelectedComponent = "Counter"));
+                });
+                await refresh;
+                await EventuallyAsync(() => client.PreviewedComponent == "Counter");
+
+                Assert.Equal("Counter", client.PreviewRequests.Last());
+                Assert.Equal("Counter", dispatcher.Invoke(() => harness.ViewModel.SelectedComponent));
+            }
+            finally
+            {
+                dispatcher.Invoke(harness.Dispose);
+            }
+        }
+
+        [Fact]
+        public async Task EmbedSession_OlderPickFailure_IsNotShownWhenANewerPickIsQueued()
+        {
+            var olderPick = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var newerPick = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var client = new FakeEmbedClient { PreviewHandler = () => olderPick.Task };
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            var first = harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            var second = harness.Session.PreviewPickedComponentAsync("Counter", CancellationToken.None);
+
+            client.PreviewHandler = () => newerPick.Task;
+            olderPick.SetResult(false);
+            await first;
+
+            Assert.False(harness.ViewModel.PreviewErrorVisible);
+            newerPick.SetResult(true);
+            await second;
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task EmbedSession_StoppedOrDisposed_DoesNotApplyLatePreviewOrNewPicks(bool dispose)
+        {
+            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var client = new FakeEmbedClient { PreviewHandler = () => pending.Task };
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            var preview = harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            var queued = harness.Session.PreviewPickedComponentAsync("Counter", CancellationToken.None);
+            if (dispose)
+            {
+                harness.Session.Dispose();
+            }
+            else
+            {
+                await harness.Session.StopAsync(CancellationToken.None);
+            }
+
+            harness.ViewModel.ShowError("New lifecycle error", "Keep this error");
+            await harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+            pending.SetResult(false);
+            await Task.WhenAll(preview, queued);
+
+            Assert.Equal(new[] { "Todo" }, client.PreviewRequests);
+            Assert.Equal("New lifecycle error", harness.ViewModel.ErrorTitle);
+            Assert.Equal("Keep this error", harness.ViewModel.ErrorDetail);
+            Assert.False(harness.ViewModel.PreviewErrorVisible);
+        }
+
+        [Fact]
+        public async Task EmbedSession_ReplacementClient_IgnoresOldPreviewCompletion()
+        {
+            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var oldClient = new FakeEmbedClient { PreviewHandler = () => pending.Task };
+            var newClient = new FakeEmbedClient();
+            using var harness = new SessionHarness(clients: new[] { oldClient, newClient });
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            var preview = harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+
+            harness.Launchers[0].EmitNewSession(2, 5001, "new-token");
+            await EventuallyAsync(() => newClient.AckCalls == 1 && harness.ViewModel.CurrentStatus == ViewStatus.Embedded);
+            var errorShown = false;
+            harness.ViewModel.PropertyChanged += (_, _) => errorShown |= harness.ViewModel.PreviewErrorVisible;
+            pending.SetResult(false);
+            await preview;
+            await EventuallyAsync(() => newClient.PreviewedComponent != null);
+
+            Assert.False(errorShown);
+            Assert.Equal(new[] { "Todo" }, oldClient.PreviewRequests);
+            Assert.Equal(new[] { "Todo" }, newClient.PreviewRequests);
+        }
+
+        [Fact]
+        public async Task EmbedSession_RefreshDuringPick_WaitsAndDoesNotSwitchTwice()
+        {
+            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var client = new FakeEmbedClient { PreviewHandler = () => pending.Task };
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            var pick = harness.Session.PreviewPickedComponentAsync("Todo", CancellationToken.None);
+
+            var refresh = harness.Session.RefreshComponentsAsync(CancellationToken.None);
+            Assert.False(refresh.IsCompleted);
+            pending.SetResult(true);
+            await Task.WhenAll(pick, refresh);
+
+            Assert.Equal("Todo", harness.ViewModel.SelectedComponent);
+            Assert.Equal(new[] { "Todo" }, client.PreviewRequests);
+        }
+
+        [Fact]
+        public async Task EmbedSession_PickDuringRefresh_IsNotUndoneOrRepeated()
+        {
+            var client = new FakeEmbedClient();
+            using var harness = new SessionHarness(client: client);
+            await harness.Session.StartAsync("Counter", CancellationToken.None);
+            var components = new TaskCompletionSource<EmbedComponentsResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+            client.ComponentsHandler = () => components.Task;
+            var refresh = harness.Session.RefreshComponentsAsync(CancellationToken.None);
+
+            harness.ViewModel.SelectedComponent = "Todo";
+            components.SetResult(new EmbedComponentsResponse(new[] { "Counter", "Todo" }, "Counter"));
+            await refresh;
+            await EventuallyAsync(() => client.PreviewedComponent == "Todo");
+
+            Assert.Equal("Todo", harness.ViewModel.SelectedComponent);
+            Assert.Equal(new[] { "Todo" }, client.PreviewRequests);
         }
 
         [Fact]
@@ -693,6 +1128,12 @@ namespace Reactor.VsExtension.Tests
 
             public string? PreviewedComponent { get; private set; }
 
+            public ConcurrentQueue<string> PreviewRequests { get; } = new ConcurrentQueue<string>();
+
+            public Func<Task<bool>>? PreviewHandler { get; set; }
+
+            public Func<Task<EmbedComponentsResponse>>? ComponentsHandler { get; set; }
+
             public bool Disposed { get; private set; }
 
             public Task<ProtocolStatus> StatusAsync(CancellationToken ct = default)
@@ -750,13 +1191,20 @@ namespace Reactor.VsExtension.Tests
 
             public Task<EmbedComponentsResponse> GetComponentsAsync(CancellationToken ct = default)
             {
-                return Task.FromResult(new EmbedComponentsResponse(new[] { "Counter", "Todo" }, "Counter"));
+                return ComponentsHandler?.Invoke()
+                    ?? Task.FromResult(new EmbedComponentsResponse(new[] { "Counter", "Todo" }, PreviewedComponent ?? "Counter"));
             }
 
-            public Task<bool> PreviewAsync(string componentName, CancellationToken ct = default)
+            public async Task<bool> PreviewAsync(string componentName, CancellationToken ct = default)
             {
-                PreviewedComponent = componentName;
-                return Task.FromResult(true);
+                PreviewRequests.Enqueue(componentName);
+                var success = PreviewHandler == null || await PreviewHandler();
+                if (success)
+                {
+                    PreviewedComponent = componentName;
+                }
+
+                return success;
             }
 
             public void Dispose()

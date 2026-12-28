@@ -17,6 +17,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -30,7 +31,18 @@
                       Margin="4,2" />
         </DockPanel>
 
-        <Grid Grid.Row="1">
+        <!-- Has its own row because the embedded app's HWND covers anything in the row below. -->
+        <Border Grid.Row="1"
+                Visibility="{Binding PreviewErrorVisible, Converter={StaticResource BoolToVisibility}}"
+                Background="{DynamicResource {x:Static vs:EnvironmentColors.ToolWindowBackgroundBrushKey}}">
+            <TextBlock x:Name="PreviewErrorText"
+                       Text="{Binding PreviewError}"
+                       Foreground="{DynamicResource {x:Static vs:EnvironmentColors.ToolWindowTextBrushKey}}"
+                       AutomationProperties.LiveSetting="Polite"
+                       TextWrapping="Wrap" Margin="6,3" />
+        </Border>
+
+        <Grid Grid.Row="2">
             <!--
                 The placeholder overlay is drawn BENEATH the HwndHostPlaceholder in
                 Z-order, but becomes visible because the host's HWND is hidden
@@ -92,7 +104,7 @@
             </Border>
         </Grid>
 
-        <Border Grid.Row="2"
+        <Border Grid.Row="3"
                 Background="{DynamicResource {x:Static vs:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
                 BorderBrush="{DynamicResource {x:Static vs:EnvironmentColors.ToolWindowBorderBrushKey}}"
                 BorderThickness="0,1,0,0">
