@@ -24,6 +24,13 @@ namespace Microsoft.UI.Reactor;
 public sealed class ReactorTrayIcon : IDisposable
 {
     private static int s_nextId;
+
+    /// <summary>
+    /// How many times any icon was asked to show something. Closing one surface runs app cleanups, and
+    /// a show they make is newer than the one that is waiting for them.
+    /// </summary>
+    internal static int ShowRequests { get; private set; }
+
     private static int s_nextShellIconId = 1;
 
     private readonly string _id;
@@ -340,9 +347,11 @@ public sealed class ReactorTrayIcon : IDisposable
         // ContentFlyout(...) only describes a flyout slot and has no handler of its own.
         if (flyoutContent is ContentFlyoutElement contentFlyout) flyoutContent = contentFlyout.Content;
 
+        int request = ++ShowRequests;
         if (flyoutContent is MenuFlyoutContentElement menu)
         {
             TrayFlyoutHostWindow.HideIfShown();
+            if (request != ShowRequests) return; // a cleanup of the flyout showed something else
             // The focus was in the notification area only if the shell reported the interaction.
             TrayMenuHostWindow.GetOrCreate().Show(menu, _callbacks?.Anchor,
                 _callbacks is { IsDispatching: true } ? ReturnFocusToTray : null);

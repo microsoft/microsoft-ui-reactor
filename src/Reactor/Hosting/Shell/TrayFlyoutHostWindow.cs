@@ -122,9 +122,9 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         if (_disposed) return;
         ArgumentNullException.ThrowIfNull(flyoutContent);
 
-        int generation = ++_generation;
         if (_mounting is not null)
         {
+            _generation++;
             _next = (flyoutContent, at);
             return;
         }
@@ -132,9 +132,13 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         // Tear down the previous mount before re-mounting so the flyout gets
         // a fresh hook state per invocation.
         _next = null;
+        int request = ReactorTrayIcon.ShowRequests;
         DisposeHost();
-        if (generation != _generation) return; // a cleanup showed or hid something
+        // A cleanup that shows something has made a newer request. One that hides the flyout means the
+        // content being torn down, not this one.
+        if (request != ReactorTrayIcon.ShowRequests) return;
 
+        int generation = ++_generation;
         var host = _host = new ReactorHost(_window);
         _mounting = host;
         bool mounted = false;
@@ -151,7 +155,10 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
                 if (ReferenceEquals(_host, host)) _host = null;
                 // A failed cleanup must not hide the error the mount is failing with.
                 try { DisposeQuietly(host); }
-                catch when (!mounted) { }
+                catch (Exception ex) when (!mounted)
+                {
+                    Debug.WriteLine($"[Reactor] TrayFlyout cleanup failed after its mount did: {ex.Message}");
+                }
                 if (!mounted) _ = _window.DispatcherQueue.TryEnqueue(ShowNext);
             }
         }

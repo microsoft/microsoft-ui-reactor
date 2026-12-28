@@ -420,13 +420,30 @@ internal static class TrayMenuFixtures
             }
         }
 
-        private sealed class OpensAMenuWhenUnmounted : Component<ReactorTrayIcon>
+        private sealed record CleanupProps(Action Cleanup);
+
+        private sealed class RunsWhenUnmounted : Component<CleanupProps>
         {
             public override Element Render()
             {
-                UseEffect(() => () => Props.ShowFlyout(MenuItems(MenuItem("From the cleanup"))), Array.Empty<object>());
+                UseEffect(() => () => Props.Cleanup(), Array.Empty<object>());
                 return TextBlock("content");
             }
+        }
+
+        /// <summary>Shows content with that cleanup, then calls <paramref name="replace"/> and checks the result in the same turn.</summary>
+        private async Task FromCleanup(string name, ReactorTrayIcon tray, Action cleanup, Action replace, Func<bool> expected)
+        {
+            tray.ShowFlyout(Component<RunsWhenUnmounted, CleanupProps>(new(cleanup)));
+            if (!TrayFlyoutHostWindow.GetOrCreate().IsShowingForTests)
+                H.Skip(name, "the flyout was dismissed before it could be replaced");
+            else
+            {
+                replace();
+                H.Check(name, expected());
+            }
+            tray.HideFlyout();
+            await WaitUntilHidden();
         }
 
         protected override async Task RunAsync(ReactorTrayIcon tray)
@@ -442,18 +459,26 @@ internal static class TrayMenuFixtures
             tray.HideFlyout();
             await WaitUntilHidden();
 
-            tray.ShowFlyout(Component<OpensAMenuWhenUnmounted, ReactorTrayIcon>(tray));
-            if (!flyout.IsShowingForTests)
-                H.Skip("TrayMenu_FromCleanup_ReplacesContent", "the flyout was dismissed before it could be replaced");
-            else
-            {
-                tray.ShowFlyout(TextBlock("superseded"));
-                H.Check("TrayMenu_FromCleanup_ReplacesContent",
-                    Host.MenuForTests is { Items: [WinUI.MenuFlyoutItem { Text: "From the cleanup" }] }
+            // What a cleanup shows is the newer request, whichever surface it replaces.
+            await FromCleanup("TrayMenu_FromCleanup_MenuReplacesContent", tray,
+                cleanup: () => tray.ShowFlyout(MenuItems(MenuItem("From the cleanup"))),
+                replace: () => tray.ShowFlyout(TextBlock("superseded")),
+                expected: () => Host.MenuForTests is { Items: [WinUI.MenuFlyoutItem { Text: "From the cleanup" }] }
                     && !flyout.IsShowingForTests && flyout.HostForTests is null);
-            }
-            tray.HideFlyout();
-            await WaitUntilHidden();
+            bool shown = false;
+            await FromCleanup("TrayMenu_FromCleanup_ContentReplacesMenu", tray,
+                cleanup: () => { if (!shown) { shown = true; tray.ShowFlyout(TextBlock("From the cleanup")); } },
+                replace: () => tray.ShowFlyout(MenuItems(MenuItem("superseded"))),
+                expected: () => Host.MenuForTests is null && flyout.IsShowingForTests);
+            // What it hides is its own content.
+            await FromCleanup("TrayMenu_FromCleanup_HideKeepsNewContent", tray,
+                cleanup: tray.HideFlyout,
+                replace: () => tray.ShowFlyout(TextBlock("new content")),
+                expected: () => flyout.IsShowingForTests && flyout.HostForTests is not null);
+            await FromCleanup("TrayMenu_FromCleanup_HideKeepsNewMenu", tray,
+                cleanup: tray.HideFlyout,
+                replace: () => tray.ShowFlyout(MenuItems(MenuItem("new menu"))),
+                expected: () => Host.MenuForTests is { Items: [WinUI.MenuFlyoutItem { Text: "new menu" }] });
 
             // Rejected before it replaces anything, even while the open menu would delay the new one.
             var open = await Open(tray, MenuItem("Open"));
