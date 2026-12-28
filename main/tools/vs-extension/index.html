@@ -203,7 +203,8 @@ that derives from <code>Component</code>).</p></div></div><div class="relative [
 The command is also on the <strong>Tools</strong> menu.</p></div></div></div>
 <p>If the active file belongs to a loaded project, the preview starts right away.
 If not, the tool window opens empty. Open a component file, then select
-<strong>Preview Active File</strong> on the tool window’s toolbar.</p>
+<strong>Preview Active File</strong> on the tool window’s toolbar. The first start builds the
+project, so it can take a minute or two.</p>
 <h3 id="tool-window"><a class="blume-heading-anchor" href="#tool-window">Tool window</a></h3>
 <div class="blume-table-scroll" tabindex="0"><table>
 <thead>
@@ -215,7 +216,7 @@ If not, the tool window opens empty. Open a component file, then select
 <tbody>
 <tr>
 <td><strong>Preview Active File</strong></td>
-<td>Starts the preview for the project that contains the active file. Use it to switch to another project.</td>
+<td>Starts the preview for the project that contains the active file, showing the first component in that file. Use it to switch to another project.</td>
 </tr>
 <tr>
 <td><strong>Stop Preview</strong></td>
@@ -227,7 +228,7 @@ If not, the tool window opens empty. Open a component file, then select
 </tr>
 <tr>
 <td>Component picker</td>
-<td>Lists the components of the project. By default it follows the active editor and shows the first component in that file. When you pick a component yourself, it stays selected until you pick another one.</td>
+<td>Lists the components of the project. Picking one switches the preview without restarting the app. By default it follows the active editor and shows the first component in that file. When you pick a component yourself, it stays selected, even after <strong>Force Reload</strong>, until you pick another one or select <strong>Preview Active File</strong>, which goes back to following the editor.</td>
 </tr>
 <tr>
 <td><strong>Reactor Preview</strong> output pane</td>
@@ -244,7 +245,8 @@ start that project instead.</p>
 reload. The embedded window stays where it is.</li>
 <li>A rude edit, such as a change to a record’s shape, makes <code>dotnet watch</code>
 rebuild and start the app again. The extension finds the new process and
-embeds it in the same place, usually within about 10 seconds.</li>
+embeds it in the same place, usually within about 15 seconds. The first time
+can take longer.</li>
 <li>If the <code>dotnet watch</code> process exits on its own, the extension starts it again
 once. If it exits a second time, the tool window shows <strong>Preview crashed</strong>.</li>
 </ul>
