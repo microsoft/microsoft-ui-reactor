@@ -3,9 +3,11 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hosting.Shell;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using WinUI = Microsoft.UI.Xaml.Controls;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -13,12 +15,19 @@ namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 
 /// <summary>
 /// Issue #1978 — <c>ReactorTrayIcon.ShowFlyout(MenuItems(...))</c> opens a native <c>MenuFlyout</c>.
-/// Outside-click dismissal is not covered: it needs the foreground, which a CI desktop may not grant.
+/// Checks that need the foreground are skipped on a desktop that does not grant it.
 /// </summary>
 internal static class TrayMenuFixtures
 {
     internal abstract class TrayMenuFixture(Harness h) : SelfTestFixtureBase(h)
     {
+        [StructLayout(LayoutKind.Sequential)]
+        protected struct RECT { public int Left, Top, Right, Bottom; }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        protected static extern bool GetWindowRect(nint hWnd, out RECT rect);
+
         protected static TrayMenuHostWindow Host => TrayMenuHostWindow.GetOrCreate();
 
         public override async Task RunAsync()
@@ -27,6 +36,7 @@ internal static class TrayMenuFixtures
             ReactorApp.ShutdownPolicy = ShutdownPolicy.Explicit;
             TrayMenuHostWindow.ResetForTests();
             TrayFlyoutHostWindow.ResetForTests();
+            TrayMenuHostWindow.IsTouchForTests = false;
             var tray = ReactorApp.OpenTrayIcon(new TrayIconSpec(
                 WindowIcon.FromPath("definitely-not-a-real-icon.ico"), "Reactor tray menu selftest"));
             try
@@ -38,6 +48,7 @@ internal static class TrayMenuFixtures
                 tray.HideFlyout();
                 await Harness.WaitForWithin(() => Host.MenuForTests is null, 5000);
                 tray.Close();
+                TrayMenuHostWindow.IsTouchForTests = null;
                 TrayMenuHostWindow.ResetForTests();
                 TrayFlyoutHostWindow.ResetForTests();
             }
@@ -50,22 +61,24 @@ internal static class TrayMenuFixtures
         /// takes the foreground, which a desktop in use can do at any time, so a dismissed one is
         /// shown again.
         /// </summary>
-        protected static async Task<WinUI.MenuFlyout?> Open(ReactorTrayIcon tray, params MenuFlyoutItemBase[] items)
+        protected static Task<WinUI.MenuFlyout?> Open(ReactorTrayIcon tray, params MenuFlyoutItemBase[] items) =>
+            Open(tray, FlyoutPlacementMode.Auto, items);
+
+        protected static async Task<WinUI.MenuFlyout?> Open(
+            ReactorTrayIcon tray, FlyoutPlacementMode placement, params MenuFlyoutItemBase[] items)
         {
             WinUI.MenuFlyout? menu = null;
             for (int attempt = 0; attempt < 3; attempt++)
             {
-                tray.ShowFlyout(MenuItems(items));
+                tray.ShowFlyout(MenuItems(placement, items));
                 menu = Host.MenuForTests;
-                if (await Harness.WaitForWithin(() => menu is { IsOpen: true } && Height(menu) > 0, 2000)) break;
+                if (await Harness.WaitForWithin(() => menu is { IsOpen: true, Items: [FrameworkElement { ActualHeight: > 0 }, ..] }, 2000)) break;
             }
             return menu;
         }
 
         protected static Task<bool> WaitUntilHidden() =>
             Harness.WaitForWithin(() => Host.MenuForTests is null && !Host.IsAnchorVisibleForTests, 5000);
-
-        protected static double Height(WinUI.MenuFlyout menu) => ((WinUI.MenuFlyoutItem)menu.Items[0]).ActualHeight;
 
         protected static void Invoke(WinUI.MenuFlyout menu) =>
             ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(menu.Items[0])
@@ -88,6 +101,14 @@ internal static class TrayMenuFixtures
             H.Check("TrayMenu_ItemsUseCompactPadding", first is { Items: [var open, WinUI.MenuFlyoutSubItem sub, ..] }
                 && open.Padding == compact && sub.Padding == compact && sub.Items[0].Padding == compact);
 
+            TrayMenuHostWindow.IsTouchForTests = true;
+            var touch = await Open(tray, MenuItem("Open"), MenuSubItem("Settings", MenuItem("Nested")));
+            TrayMenuHostWindow.IsTouchForTests = false;
+            // The heights set here, not just the result: WinUI may pick the tall layout by itself.
+            H.Check("TrayMenu_TouchItemsAreTall", touch is { Items: [WinUI.MenuFlyoutItem { MinHeight: 40, ActualHeight: >= 39 },
+                WinUI.MenuFlyoutSubItem { MinHeight: 40, Items: [{ MinHeight: 40 }] }] });
+            first = await Open(tray, MenuItem("First"));
+
             // Showing again replaces the open menu, and the first menu's late Closed leaves it alone.
             var second = await Open(tray, MenuItem("Second"));
             await Harness.WaitForWithin(() => first?.IsOpen != true, 5000);
@@ -98,9 +119,172 @@ internal static class TrayMenuFixtures
             tray.HideFlyout();
             H.Check("TrayMenu_HideFlyoutCloses", await WaitUntilHidden() && second?.IsOpen == false);
 
-            tray.ShowFlyout(MenuItems(FlyoutPlacementMode.BottomEdgeAlignedLeft, MenuItem("Placed")));
-            H.Check("TrayMenu_PlacementReachesTheMenu",
-                Host.MenuForTests?.Placement == FlyoutPlacementMode.BottomEdgeAlignedLeft);
+        }
+    }
+
+    internal class AnchorAndPlacement(Harness h) : TrayMenuFixture(h)
+    {
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetLayeredWindowAttributes(nint hwnd, out uint key, out byte alpha, out uint flags);
+
+        protected override async Task RunAsync(ReactorTrayIcon tray)
+        {
+            TrayIconComInterop.GetCursorPos(out var before);
+            tray.ShowFlyout(MenuItems(MenuItem("Default")));
+            TrayIconComInterop.GetCursorPos(out var cursor);
+            GetWindowRect(Host.HwndForTests, out var rect);
+            var work = TrayPlacement.WorkAreaAt(cursor);
+            H.Check("TrayMenu_Anchor_IsOnePixel", rect.Right - rect.Left == 1 && rect.Bottom - rect.Top == 1,
+                $"{rect.Right - rect.Left}x{rect.Bottom - rect.Top}");
+            H.Check("TrayMenu_Anchor_IsTransparent",
+                GetLayeredWindowAttributes(Host.HwndForTests, out _, out var alpha, out _) && alpha == 0);
+            if (before.x == cursor.x && before.y == cursor.y)
+            {
+                var expected = TrayPlacement.ClampToWorkArea(cursor, 1, 1, work);
+                H.Check("TrayMenu_Anchor_IsAtTheCursor", rect.Left == expected.X && rect.Top == expected.Y,
+                    $"anchor {rect.Left},{rect.Top} expected {expected.X},{expected.Y}");
+            }
+            else H.Skip("TrayMenu_Anchor_IsAtTheCursor", "the cursor moved while the menu was being shown");
+
+            // Room for the menu on both sides of the anchor, so neither position gets flipped.
+            const int Room = 600;
+            if (rect.Left - work.X < Room || work.X + work.Width - rect.Left < Room)
+            {
+                H.Skip("TrayMenu_Placement", "the cursor is too close to a screen edge");
+                return;
+            }
+            var menu = await Open(tray, MenuItem("Default"));
+            H.Check("TrayMenu_Placement_DefaultOpensRightOfTheCursor", menu is { IsOpen: true } && Left(menu) >= 0);
+            menu = await Open(tray, FlyoutPlacementMode.LeftEdgeAlignedTop, MenuItem("Left"));
+            H.Check("TrayMenu_Placement_IsHonored", menu is { IsOpen: true } && Left(menu) < 0,
+                $"left={(menu is { IsOpen: true } ? Left(menu) : double.NaN)}");
+        }
+
+        /// <summary>Where the first item starts, relative to the anchor.</summary>
+        private static double Left(WinUI.MenuFlyout menu) =>
+            menu.Items[0].TransformToVisual(null).TransformPoint(default).X;
+    }
+
+    internal class OpensWhereTheIconWasClicked(Harness h) : TrayMenuFixture(h)
+    {
+        private const uint WM_CONTEXTMENU = 0x007B;
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool PostMessageW(nint hWnd, uint msg, nint wParam, nint lParam);
+
+        protected override async Task RunAsync(ReactorTrayIcon tray)
+        {
+            // A touch or keyboard activation leaves the cursor elsewhere, so the shell's position is used.
+            TrayIconComInterop.GetCursorPos(out var cursor);
+            var work = TrayPlacement.WorkAreaAt(cursor);
+            var clicked = new TrayIconComInterop.POINT
+            {
+                x = work.X + (cursor.x < work.X + work.Width / 2 ? work.Width - 200 : 200),
+                y = work.Y + work.Height / 2,
+            };
+            Element content = MenuItems(MenuItem("Menu"));
+            tray.RightClick += (_, _) => tray.ShowFlyout(content);
+
+            Click();
+            H.Check("TrayMenu_Clicked_MenuOpensThere", await Harness.WaitForWithin(
+                () => Host.MenuForTests is not null && IsAt(Host.HwndForTests, clicked), 5000));
+
+            content = TextBlock("content");
+            Click();
+            H.Check("TrayMenu_Clicked_FlyoutOpensThere", await Harness.WaitForWithin(
+                () => IsAt(WinRT.Interop.WindowNative.GetWindowHandle(TrayFlyoutHostWindow.GetOrCreate().WindowForTests), clicked,
+                    TrayFlyoutHostWindow.GetOrCreate().WindowForTests.AppWindow.Size, work), 5000));
+
+            void Click() => PostMessageW(TrayHiddenWindow.GetOrCreate().Hwnd, TrayHiddenWindow.TrayCallbackMessage,
+                (nint)(uint)(((clicked.y & 0xFFFF) << 16) | (clicked.x & 0xFFFF)),
+                (nint)((tray.ShellIconIdForTests << 16) | WM_CONTEXTMENU));
+        }
+
+        private static bool IsAt(nint hwnd, TrayIconComInterop.POINT point) =>
+            GetWindowRect(hwnd, out var rect) && rect.Left == point.x && rect.Top == point.y;
+
+        private static bool IsAt(nint hwnd, TrayIconComInterop.POINT point,
+            global::Windows.Graphics.SizeInt32 size, global::Windows.Graphics.RectInt32 work)
+        {
+            var expected = TrayPlacement.ClampToWorkArea(point, size.Width, size.Height, work);
+            return GetWindowRect(hwnd, out var rect) && rect.Left == expected.X && rect.Top == expected.Y;
+        }
+    }
+
+    internal class HideWhileOpeningOrClosing(Harness h) : TrayMenuFixture(h)
+    {
+        protected override async Task RunAsync(ReactorTrayIcon tray)
+        {
+            // The host is new, so its window has not loaded and the menu cannot be open yet.
+            int opened = 0;
+            Show("BeforeLoad");
+            bool waiting = Host.MenuForTests?.IsOpen == false;
+            tray.HideFlyout();
+            await Harness.Render(200);
+            H.Check("TrayMenu_Hide_BeforeFirstLoad", waiting && opened == 0 && await WaitUntilHidden(),
+                $"waiting={waiting} opened={opened}");
+
+            // Replacing: WinUI is still closing the first menu when the second one is hidden.
+            var first = await Open(tray, MenuItem("First"));
+            H.Check("TrayMenu_Hide_Precondition", first?.IsOpen == true);
+            Show("Replacement");
+            tray.HideFlyout();
+            H.Check("TrayMenu_Hide_ReplacementHides", await WaitUntilHidden());
+            await Harness.Render(300);
+            H.Check("TrayMenu_Hide_ReplacementNeverOpens", opened == 0 && first?.IsOpen == false, $"opened={opened}");
+
+            // Closing: the clicked item's callback is still waiting for Closed.
+            int calls = 0;
+            var menu = await Open(tray, MenuItem("Go", () => calls++));
+            if (menu is { IsOpen: true }) Invoke(menu);
+            tray.HideFlyout();
+            await WaitUntilHidden();
+            H.Check("TrayMenu_Hide_KeepsClickedCallback", calls == 1, $"calls={calls}");
+
+            void Show(string text)
+            {
+                tray.ShowFlyout(MenuItems(MenuItem(text)));
+                Host.MenuForTests!.Opened += (_, _) => opened++;
+            }
+        }
+    }
+
+    internal class ForegroundDecidesDismissal(Harness h) : TrayMenuFixture(h)
+    {
+        protected override async Task RunAsync(ReactorTrayIcon tray)
+        {
+            var menu = await Open(tray, MenuSubItem("More", MenuItem("Nested")), MenuItem("Other"));
+            if (menu is not { IsOpen: true } || ForegroundWindow.Get() != Host.HwndForTests)
+            {
+                H.Skip("TrayMenu_Foreground", "this process can't take the foreground here");
+                return;
+            }
+            // Opening a submenu this way deactivates the anchor window for a moment.
+            var sub = (WinUI.MenuFlyoutSubItem)menu.Items[0];
+            var expand = (IExpandCollapseProvider)FrameworkElementAutomationPeer.CreatePeerForElement(sub)
+                .GetPattern(PatternInterface.ExpandCollapse);
+            expand.Expand();
+            await Harness.WaitForWithin(() => sub.Items[0] is WinUI.MenuFlyoutItem { ActualHeight: > 0 }, 5000);
+            await Harness.Render(200);
+            H.Check("TrayMenu_Foreground_SubmenuKeepsMenuOpen", menu.IsOpen && ReferenceEquals(Host.MenuForTests, menu)
+                && expand.ExpandCollapseState == ExpandCollapseState.Expanded);
+
+            var other = new Window { Title = "Tray menu selftest" };
+            try
+            {
+                other.Activate();
+                var hwnd = global::WinRT.Interop.WindowNative.GetWindowHandle(other);
+                if (await Harness.WaitForWithin(() => ForegroundWindow.Get() == hwnd, 5000))
+                    H.Check("TrayMenu_Foreground_LosingItClosesMenu", await WaitUntilHidden() && !menu.IsOpen);
+                else
+                    H.Skip("TrayMenu_Foreground_LosingItClosesMenu", "the other window didn't become the foreground window");
+            }
+            finally
+            {
+                other.Close();
+            }
         }
     }
 
@@ -193,8 +377,24 @@ internal static class TrayMenuFixtures
             H.Check("TrayMenu_ContentUsesFlyoutWindow", TrayFlyoutHostWindow.GetOrCreate().HostForTests is not null);
             H.Check("TrayMenu_ContentReplacesMenu", await WaitUntilHidden() && menu?.IsOpen == false);
 
+            // The end state only: the content flyout also closes itself when the menu takes the foreground.
+            var flyout = TrayFlyoutHostWindow.GetOrCreate();
+            tray.ShowFlyout(ContentFlyout(TextBlock("unwrapped")));
+            H.Check("TrayMenu_MenuReplacesContent_Precondition", flyout.IsShowingForTests);
+            await Harness.Render(50);
+            H.Check("TrayMenu_ContentFlyoutIsUnwrapped", HasText(flyout.WindowForTests.Content, "unwrapped"));
+            if (!flyout.IsShowingForTests) tray.ShowFlyout(TextBlock("content"));
             tray.ShowFlyout(MenuItems(MenuItem("Menu")));
-            H.Check("TrayMenu_MenuReplacesContent", !TrayFlyoutHostWindow.GetOrCreate().IsShowingForTests);
+            H.Check("TrayMenu_MenuReplacesContent", !flyout.IsShowingForTests && flyout.HostForTests is null);
+        }
+
+        private static bool HasText(DependencyObject? root, string text)
+        {
+            if (root is null) return false;
+            if (root is WinUI.TextBlock block && block.Text == text) return true;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+                if (HasText(VisualTreeHelper.GetChild(root, i), text)) return true;
+            return false;
         }
     }
 }

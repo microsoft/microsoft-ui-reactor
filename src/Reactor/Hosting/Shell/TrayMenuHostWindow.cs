@@ -1,10 +1,11 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using WinPrim = Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using WinUI = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Hosting.Shell;
@@ -17,7 +18,8 @@ namespace Microsoft.UI.Reactor.Hosting.Shell;
 /// <remarks>
 /// The window is created on the first tray menu and reused: it is hidden between menus and never
 /// closed by the user (Alt+F4 closes the menu instead). Each <see cref="Show"/> is its own
-/// <see cref="Session"/>, so a late <c>Closed</c> from a replaced menu cannot hide the next one.
+/// <see cref="Session"/>. WinUI queues a menu shown while another one is still closing, and a queued
+/// menu cannot be canceled, so a replacement is held here until the previous menu has closed.
 /// </remarks>
 internal sealed class TrayMenuHostWindow : IDisposable
 {
@@ -26,15 +28,22 @@ internal sealed class TrayMenuHostWindow : IDisposable
     private readonly Window _window;
     private readonly AppWindow _appWindow;
     private readonly nint _hwnd;
+    private readonly DispatcherQueue _dispatcher = DispatcherQueue.GetForCurrentThread();
     private readonly WinUI.Grid _anchor = new();
+    // The session last asked for, open or waiting to open.
     private Session? _session;
+    // The session whose menu WinUI has open or is still closing. Differs from _session while a menu
+    // is being replaced or after a waiting one was hidden.
+    private Session? _native;
     private bool _disposed;
 
     /// <summary>One shown menu, and the item callbacks waiting for it to close.</summary>
     private sealed class Session
     {
         internal required WinUI.MenuFlyout Menu { get; init; }
+        internal required FlyoutPlacementMode Placement { get; init; }
         internal List<Action> Pending { get; } = [];
+        internal bool Shown { get; set; }
         internal bool Closed { get; set; }
     }
 
@@ -56,6 +65,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
     internal WinUI.MenuFlyout? MenuForTests => _session?.Menu;
     internal nint HwndForTests => _hwnd;
     internal bool IsAnchorVisibleForTests => _appWindow.IsVisible;
+    internal static bool? IsTouchForTests { get; set; }
 
     private TrayMenuHostWindow()
     {
@@ -95,82 +105,101 @@ internal sealed class TrayMenuHostWindow : IDisposable
         _anchor.Loaded += OnAnchorLoaded;
     }
 
-    /// <summary>Open <paramref name="content"/> as a menu at the cursor, replacing the open one. UI-thread only.</summary>
-    public void Show(MenuFlyoutContentElement content)
+    /// <summary>
+    /// Open <paramref name="content"/> as a menu at <paramref name="at"/> or else at the cursor,
+    /// replacing the open one. UI-thread only.
+    /// </summary>
+    public void Show(MenuFlyoutContentElement content, TrayIconComInterop.POINT? at = null)
     {
         ArgumentNullException.ThrowIfNull(content);
         if (_disposed) return;
 
-        var previous = _session;
-        var session = CreateMenuSession(content);
-        _session = session;
-        previous?.Menu.Hide();
+        _session = CreateMenuSession(content);
+        _native?.Menu.Hide();
 
         try
         {
-            if (TrayIconComInterop.GetCursorPos(out var cursor))
-                _appWindow.MoveAndResize(TrayPlacement.ClampToWorkArea(cursor, 1, 1, TrayPlacement.WorkAreaAt(cursor)));
+            if (TrayPlacement.TryResolve(at, out var point))
+                _appWindow.MoveAndResize(TrayPlacement.ClampToWorkArea(point, 1, 1, TrayPlacement.WorkAreaAt(point)));
         }
         catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayMenu position failed: {ex.Message}"); }
 
         _window.Activate();
         _ = SetForegroundWindow(_hwnd);
-
-        // The anchor has no XamlRoot until its first load; OnAnchorLoaded opens the menu then.
-        if (_anchor.IsLoaded) Open(session);
+        OpenWhenReady();
     }
 
     /// <summary>Dismiss the menu. Idempotent.</summary>
     public void Hide()
     {
         if (_session is not { } session) return;
-        if (session.Menu.IsOpen)
+        if (session.Shown)
         {
-            session.Menu.Hide(); // OnMenuClosed finishes the session.
+            if (!session.Closed) session.Menu.Hide(); // OnMenuClosed finishes the session, and runs a clicked item's callback.
             return;
         }
-        // Shown before the anchor's first load, so there is no menu to close yet.
-        if (!session.Closed) EndSession(session);
+        _session = null;
+        HideAnchorWhenIdle();
+    }
+
+    /// <summary>
+    /// Opens the requested menu once the anchor has a <c>XamlRoot</c> (its first load) and the previous
+    /// menu has closed. Called again from each of those events.
+    /// </summary>
+    private void OpenWhenReady()
+    {
+        if (_disposed || _native is not null || _session is not { Shown: false } session || !_anchor.IsLoaded) return;
+        session.Shown = true;
+        // WinUI ignores the placement of a menu shown at a position. The anchor is at the point the
+        // menu was asked for, so an explicit placement is relative to it.
+        if (FlyoutPlacement.ShouldApply(session.Placement)) session.Menu.ShowAt(_anchor);
+        else session.Menu.ShowAt(_anchor, new FlyoutShowOptions { Position = new global::Windows.Foundation.Point(0, 0) });
+        _native = session;
     }
 
     private Session CreateMenuSession(MenuFlyoutContentElement content)
     {
-        var session = new Session { Menu = new WinUI.MenuFlyout { ShouldConstrainToRootBounds = false } };
+        var session = new Session
+        {
+            Menu = new WinUI.MenuFlyout { ShouldConstrainToRootBounds = false },
+            Placement = content.Placement,
+        };
         FlyoutPlacement.Apply(session.Menu, content.Placement);
         foreach (var item in TrayMenuItems.DeferCallbacks(content.Items, callback => Defer(session, callback)))
             session.Menu.Items.Add(MenuCommandFactory.CreateMenuFlyoutItem(item));
 
-        // WinUI uses the compact padding only when the window has already seen mouse, pen or keyboard
-        // input. The shell gets the click on a tray icon, so this window has seen none and its first
-        // menu would open with the taller touch padding.
-        if (Application.Current.Resources.TryGetValue("MenuFlyoutItemThemePaddingNarrow", out var value)
+        // WinUI sizes items by the last input this window has seen, but the shell gets the click on a tray
+        // icon: the first menu would be tall for the mouse, and one opened after the window has had the
+        // focus compact for a tap. Decide it here instead.
+        if (IsTouchForTests ?? TrayIconComInterop.IsCursorSuppressed())
+            ForEachItem(session.Menu.Items, static item => item.MinHeight = TouchItemHeight);
+        else if (Application.Current.Resources.TryGetValue("MenuFlyoutItemThemePaddingNarrow", out var value)
             && value is Thickness padding)
-            ApplyPadding(session.Menu.Items, padding);
+            ForEachItem(session.Menu.Items, item => item.Padding = padding);
 
         session.Menu.Closed += (_, _) => OnMenuClosed(session);
         return session;
     }
 
-    private static void ApplyPadding(IList<WinUI.MenuFlyoutItemBase> items, Thickness padding)
+    // The height of an item with WinUI's touch padding. A minimum height, because the compact visual
+    // state overrides Padding.
+    private const double TouchItemHeight = 40;
+
+    /// <summary>Applies <paramref name="size"/> to the items that show text, submenus included.</summary>
+    private static void ForEachItem(IList<WinUI.MenuFlyoutItemBase> items, Action<WinUI.MenuFlyoutItemBase> size)
     {
         foreach (var item in items)
         {
-            if (item is WinUI.MenuFlyoutItem or WinUI.MenuFlyoutSubItem) item.Padding = padding;
-            if (item is WinUI.MenuFlyoutSubItem sub) ApplyPadding(sub.Items, padding);
+            if (item is WinUI.MenuFlyoutItem or WinUI.MenuFlyoutSubItem) size(item);
+            if (item is WinUI.MenuFlyoutSubItem sub) ForEachItem(sub.Items, size);
         }
     }
 
-    private void OnAnchorLoaded(object sender, RoutedEventArgs e)
-    {
-        if (_session is { Closed: false, Menu.IsOpen: false } session) Open(session);
-    }
-
-    private void Open(Session session) =>
-        session.Menu.ShowAt(_anchor, new WinPrim.FlyoutShowOptions { Position = new global::Windows.Foundation.Point(0, 0) });
+    private void OnAnchorLoaded(object sender, RoutedEventArgs e) => OpenWhenReady();
 
     private void Defer(Session session, Action callback)
     {
-        if (session.Closed) _ = _window.DispatcherQueue.TryEnqueue(() => RunCallback(callback));
+        if (session.Closed) _ = _dispatcher.TryEnqueue(() => RunCallback(callback));
         else session.Pending.Add(callback);
     }
 
@@ -178,18 +207,22 @@ internal sealed class TrayMenuHostWindow : IDisposable
     {
         if (session.Closed) return;
         session.Closed = true;
-        // Out of the Closed event as well, so a callback can end the app without WinUI on the stack.
-        _ = _window.DispatcherQueue.TryEnqueue(() =>
+        // Out of the Closed event as well, so neither a callback nor the next menu runs with WinUI
+        // still closing this one.
+        _ = _dispatcher.TryEnqueue(() =>
         {
+            _native = null;
             try
             {
                 foreach (var callback in session.Pending) RunCallback(callback);
             }
             finally
             {
+                if (ReferenceEquals(_session, session)) _session = null;
+                OpenWhenReady();
                 // After the callbacks: while the anchor is in the foreground, a window that an item
                 // opens can still take the foreground from it.
-                EndSession(session);
+                HideAnchorWhenIdle();
             }
         });
     }
@@ -198,16 +231,14 @@ internal sealed class TrayMenuHostWindow : IDisposable
     // from a dispatcher callback, so offer it to the app here. An exception the app declines goes on.
     private static void RunCallback(Action callback)
     {
+        using var propagationScope = RenderErrorDispatch.EnterPropagationScope();
         try { callback(); }
-        catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex) && RenderErrorDispatch.TryReportUnhandled(ex)) { }
+        catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex)) { RenderErrorDispatch.RaiseUnhandled(ex); }
     }
 
-    private void EndSession(Session session)
+    private void HideAnchorWhenIdle()
     {
-        session.Closed = true;
-        if (!ReferenceEquals(_session, session)) return;
-        _session = null;
-        if (_disposed) return;
+        if (_disposed || _session is not null || _native is not null) return;
         try { _appWindow.Hide(); }
         catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayMenu Hide failed: {ex.Message}"); }
     }
@@ -217,7 +248,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         if (args.WindowActivationState != WindowActivationState.Deactivated || _session is not { } session) return;
         // Opening a submenu through UI Automation deactivates the anchor for a moment, so look at
         // where the foreground settled before closing the menu.
-        _ = _window.DispatcherQueue.TryEnqueue(() =>
+        _ = _dispatcher.TryEnqueue(() =>
         {
             if (ReferenceEquals(_session, session) && !OwnsForeground()) Hide();
         });
@@ -241,7 +272,8 @@ internal sealed class TrayMenuHostWindow : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        _session?.Menu.Hide();
+        _session = null;
+        _native?.Menu.Hide();
         _disposed = true;
         _window.Activated -= OnActivated;
         _appWindow.Closing -= OnClosing;

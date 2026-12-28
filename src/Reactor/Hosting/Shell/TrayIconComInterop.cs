@@ -101,4 +101,23 @@ internal static class TrayIconComInterop
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetCursorPos(out POINT lpPoint);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CURSORINFO { public int cbSize; public uint flags; public nint hCursor; public POINT ptScreenPos; }
+
+    private const uint CURSOR_SUPPRESSED = 0x00000002;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorInfo(ref CURSORINFO pci);
+
+    /// <summary>
+    /// Whether the user is on touch or pen: Windows hides the mouse cursor from the first contact until
+    /// the mouse moves again. The shell's tray callback does not say which device was used.
+    /// </summary>
+    public static bool IsCursorSuppressed()
+    {
+        var info = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+        return GetCursorInfo(ref info) && (info.flags & CURSOR_SUPPRESSED) != 0;
+    }
 }

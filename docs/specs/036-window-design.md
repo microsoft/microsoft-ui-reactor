@@ -969,7 +969,7 @@ public sealed class ReactorTrayIcon : IDisposable
     public void Close();   // == Dispose; removes the icon from the tray
 }
 
-// On ReactorApp / ReactorAppContext:
+// On ReactorApp:
 public static ReactorTrayIcon OpenTrayIcon(TrayIconSpec spec);
 public static IReadOnlyList<ReactorTrayIcon> TrayIcons { get; }
 public static ReactorTrayIcon? FindTrayIcon(WindowKey key);
@@ -979,16 +979,21 @@ public static event EventHandler<ReactorTrayIcon>? TrayIconClosed;
 
 `ShowFlyout` has two forms, chosen by the element it is given (issue #1978):
 
-- `MenuItems(...)` opens a native `MenuFlyout` at the cursor, anchored to an
+- `MenuItems(...)` opens a native `MenuFlyout`, anchored to an
   invisible window that is reused between menus. Item callbacks run from the
   dispatcher after the menu has closed: WinUI raises `Click` before it closes the
-  menu, and the app may exit from the callback. Items use the compact mouse
-  padding, because the shell receives the click and WinUI has seen no input to
-  choose it from.
-- Any other element is mounted in a fixed-size flyout window.
+  menu, and the app may exit from the callback. Items are
+  compact for the mouse and tall for touch. Reactor decides that itself, because
+  the shell receives the click and WinUI has no input to go by.
+- Any other element is mounted in a fixed-size flyout window, through the
+  reconciler exactly like the rest of Reactor.
 
-The flyout content goes through the reconciler exactly like the rest
-of Reactor — the API takes an `Element`, not a WinUI control.
+Both open at the position the shell reports with the click when they are shown
+from a click handler, and at the mouse cursor otherwise. Touch and the keyboard
+do not move the cursor, so it can be far from the icon.
+
+Both take an `Element`, not a WinUI control. The menu form does not involve the
+reconciler: it translates the `MenuItems(...)` records to WinUI items each time.
 Implementation borrows from `WinUIEx.TrayIcon` (`Shell_NotifyIcon` +
 a hidden popup window for the flyout `XamlRoot`); the hidden window
 is internal and never exposed to app code.
@@ -1396,7 +1401,7 @@ ReactorApp.Run(ctx =>
     var tray = ReactorApp.OpenTrayIcon(new TrayIconSpec(/* … */));
     tray.Click += (_, _) => /* show / hide window */;
 
-    ctx.OpenWindow(
+    ReactorApp.OpenWindow(
         new WindowSpec(Key: "main", Title: "Chat", Width: 480, Height: 720),
         () => new ChatShell());
 });

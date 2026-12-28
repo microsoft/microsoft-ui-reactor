@@ -56,6 +56,26 @@ public class TrayMenuTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_Click_Position_Is_Known_Only_While_Its_Handler_Runs(bool throws)
+    {
+        TrayIconComInterop.POINT? seen = null;
+        var entry = new TrayCallbackEntry();
+        entry.OnRightClick = () =>
+        {
+            seen = entry.Anchor;
+            if (throws) throw new InvalidOperationException("handler failed");
+        };
+
+        TrayNotificationRouter.DispatchGuarded(entry, TrayCallbackKind.RightClick,
+            new TrayIconComInterop.POINT { x = -30, y = 40 });
+
+        Assert.Equal((-30, 40), (seen!.Value.x, seen.Value.y));
+        Assert.Null(entry.Anchor);
+    }
+
+    [Theory]
     [InlineData(100, 200, 100, 200)]     // fits: opens at the cursor
     [InlineData(1910, 200, 1640, 200)]   // right edge
     [InlineData(100, 1070, 100, 680)]    // bottom edge, below the work area (over the taskbar)

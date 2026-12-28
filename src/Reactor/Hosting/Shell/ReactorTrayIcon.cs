@@ -51,6 +51,9 @@ public sealed class ReactorTrayIcon : IDisposable
     /// </summary>
     internal nint CurrentHIcon => _hIcon;
 
+    /// <summary>The id the shell sends back in this icon's callbacks. Test-only accessor.</summary>
+    internal uint ShellIconIdForTests => _shellIconId;
+
     /// <summary>The icon bitmap source. Mutating triggers a shell re-apply.</summary>
     [UIThreadOnly]
     public WindowIcon Icon
@@ -309,13 +312,15 @@ public sealed class ReactorTrayIcon : IDisposable
     }
 
     /// <summary>
-    /// Show a menu or a Reactor <see cref="Element"/> at the cursor. UI-thread
-    /// only. Closes automatically when the user clicks outside it. Showing
+    /// Show a menu or a Reactor <see cref="Element"/>. It opens where the icon
+    /// was clicked or tapped when called from a click handler, and at the
+    /// mouse cursor otherwise. UI-thread only. Closes automatically when the user clicks outside it. Showing
     /// one replaces the menu or flyout that is open.
     /// (spec 036 §7.1, §11.4)
     /// </summary>
     /// <param name="flyoutContent">
-    /// <c>MenuItems(...)</c> opens a native WinUI <c>MenuFlyout</c>. Any other
+    /// <c>MenuItems(...)</c> opens a native WinUI <c>MenuFlyout</c>, placed
+    /// relative to that point when it is given a placement. Any other
     /// element is reconciled into a fixed-size flyout window, in a context
     /// without an owning window (<see cref="RenderContext.UseWindow"/>
     /// returns null inside).
@@ -332,15 +337,18 @@ public sealed class ReactorTrayIcon : IDisposable
         ThreadAffinity.ThrowIfNotOnUIThread(nameof(ShowFlyout));
         if (_disposed) return;
 
+        // ContentFlyout(...) only describes a flyout slot and has no handler of its own.
+        if (flyoutContent is ContentFlyoutElement contentFlyout) flyoutContent = contentFlyout.Content;
+
         if (flyoutContent is MenuFlyoutContentElement menu)
         {
             TrayFlyoutHostWindow.HideIfShown();
-            TrayMenuHostWindow.GetOrCreate().Show(menu);
+            TrayMenuHostWindow.GetOrCreate().Show(menu, _callbacks?.Anchor);
             return;
         }
 
         TrayMenuHostWindow.HideIfShown();
-        TrayFlyoutHostWindow.GetOrCreate().Show(flyoutContent);
+        TrayFlyoutHostWindow.GetOrCreate().Show(flyoutContent, _callbacks?.Anchor);
     }
 
     /// <summary>Dismiss the tray menu or flyout. UI-thread only. Idempotent.</summary>

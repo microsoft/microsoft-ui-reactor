@@ -9,6 +9,17 @@ namespace Microsoft.UI.Reactor.Hosting.Shell;
 /// </summary>
 internal static class TrayPlacement
 {
+    /// <summary>
+    /// <paramref name="at"/>, or the cursor position when there is none. False when the cursor position
+    /// is not available either.
+    /// </summary>
+    internal static bool TryResolve(TrayIconComInterop.POINT? at, out TrayIconComInterop.POINT point)
+    {
+        if (at is not { } known) return TrayIconComInterop.GetCursorPos(out point);
+        point = known;
+        return true;
+    }
+
     /// <summary>The work area of the monitor nearest to <paramref name="point"/>, in physical pixels.</summary>
     internal static RectInt32 WorkAreaAt(TrayIconComInterop.POINT point) =>
         DisplayArea.GetFromPoint(new PointInt32(point.x, point.y), DisplayAreaFallback.Nearest)?.WorkArea

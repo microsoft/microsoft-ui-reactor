@@ -75,7 +75,7 @@ class TrayMenuHost : Component
 
             void onClick(object? s, EventArgs e) => BringBack();
 
-            // MenuItems opens a native menu at the cursor. An item's
+            // MenuItems opens a native menu at the icon. An item's
             // callback runs after the menu has closed.
             void onRightClick(object? s, EventArgs e) => tray.ShowFlyout(MenuItems(
                 MenuItem("Open Contoso Sync", BringBack),

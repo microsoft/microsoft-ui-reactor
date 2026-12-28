@@ -85,9 +85,11 @@ internal static class TrayNotificationRouter
     /// synchronous first render or a disposing flyout host — is not swallowed: it keeps
     /// going out, as from any other Reactor frame (issue #1291).
     /// </summary>
-    internal static void DispatchGuarded(TrayCallbackEntry entry, TrayCallbackKind kind)
+    internal static void DispatchGuarded(
+        TrayCallbackEntry entry, TrayCallbackKind kind, TrayIconComInterop.POINT? anchor = null)
     {
         using var propagationScope = Core.RenderErrorDispatch.EnterPropagationScope();
+        entry.Anchor = anchor;
         try
         {
             Dispatch(entry, kind);
@@ -95,6 +97,10 @@ internal static class TrayNotificationRouter
         catch (Exception ex) when (!Core.RenderErrorDispatch.IsPropagating(ex))
         {
             global::System.Diagnostics.Debug.WriteLine($"[Reactor] TrayCallback dispatch threw: {ex.Message}");
+        }
+        finally
+        {
+            entry.Anchor = null;
         }
     }
 }

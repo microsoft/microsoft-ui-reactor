@@ -172,7 +172,7 @@ internal sealed class TrayHiddenWindow : IDisposable
         }
     }
 
-    private void DispatchCallback(uint id, uint mouseMessage)
+    private void DispatchCallback(uint id, uint mouseMessage, TrayIconComInterop.POINT anchor)
     {
         // Snapshot under copy-on-write read; dispatch on UI thread.
         var entries = Volatile.Read(ref _entries);
@@ -193,7 +193,7 @@ internal sealed class TrayHiddenWindow : IDisposable
             // mouse messages are deliberately not routed (issue #1180).
             // DispatchGuarded swallows ordinary callback failures but lets a
             // declined RenderError.Propagate() keep going out (issue #1291).
-            TrayNotificationRouter.DispatchGuarded(hit, TrayNotificationRouter.Classify(mouseMessage)));
+            TrayNotificationRouter.DispatchGuarded(hit, TrayNotificationRouter.Classify(mouseMessage), anchor));
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
@@ -227,7 +227,13 @@ internal sealed class TrayHiddenWindow : IDisposable
                         //   lParam = MAKELPARAM(notification, iconId)
                         var notif = (uint)((lParam) & 0xFFFF);
                         var iconId = (uint)((lParam >> 16) & 0xFFFF);
-                        self.DispatchCallback(iconId, notif);
+                        // Signed: monitors left of or above the primary one have negative coordinates.
+                        var anchor = new TrayIconComInterop.POINT
+                        {
+                            x = (short)(wParam & 0xFFFF),
+                            y = (short)((wParam >> 16) & 0xFFFF),
+                        };
+                        self.DispatchCallback(iconId, notif, anchor);
                         return 0;
                     }
                     if (self._taskbarCreatedMsg != 0 && msg == self._taskbarCreatedMsg)
@@ -357,6 +363,11 @@ internal sealed class TrayHiddenWindow : IDisposable
 internal sealed class TrayCallbackEntry
 {
     public uint Id { get; set; }
+    /// <summary>
+    /// Where the interaction being dispatched happened, in physical pixels, or null outside a callback.
+    /// The mouse cursor is no substitute: touch and the keyboard leave it where it was.
+    /// </summary>
+    public TrayIconComInterop.POINT? Anchor { get; set; }
     public Action? OnClick { get; set; }
     public Action? OnDoubleClick { get; set; }
     public Action? OnRightClick { get; set; }

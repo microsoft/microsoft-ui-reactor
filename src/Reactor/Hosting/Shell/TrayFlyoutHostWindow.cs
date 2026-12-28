@@ -108,9 +108,9 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
 
     /// <summary>
     /// Mount the flyout content via a fresh <see cref="ReactorHost"/>, position
-    /// the window at the current cursor, and activate it. UI-thread only.
+    /// the window at <paramref name="at"/> or else at the cursor, and activate it. UI-thread only.
     /// </summary>
-    public void Show(Element flyoutContent)
+    public void Show(Element flyoutContent, TrayIconComInterop.POINT? at = null)
     {
         if (_disposed) return;
         ArgumentNullException.ThrowIfNull(flyoutContent);
@@ -121,7 +121,7 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         _host = new ReactorHost(_window);
         _host.Mount(_ => flyoutContent);
 
-        // Position at the current cursor (a stand-in for the tray-icon anchor
+        // Position where the icon was clicked, or at the current cursor (a stand-in for the tray-icon anchor
         // — Shell_NotifyIconGetRect would be more accurate but requires the
         // owning icon's hWnd/uID and is a follow-up). Size is denominated in
         // DIPs and scaled to the *destination* monitor's DPI so the flyout is
@@ -133,7 +133,7 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         const int LogicalHeight = 360;
         try
         {
-            if (TrayIconComInterop.GetCursorPos(out var pt))
+            if (TrayPlacement.TryResolve(at, out var pt))
             {
                 uint dpi = GetDpiForMonitorSafe(pt);
                 int width  = (int)Math.Round(LogicalWidth  * dpi / 96.0);
