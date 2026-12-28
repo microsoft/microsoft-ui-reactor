@@ -169,6 +169,25 @@ namespace Reactor.VsExtension.Tests
         }
 
         [Fact]
+        public async Task Preview_UnknownComponent_ReturnsFalse()
+        {
+            var handler = new StubHandler(_ => JsonResponse(HttpStatusCode.NotFound, "{\"ok\":false}"));
+            using var client = new EmbedClient(4444, "tok", handler);
+
+            Assert.False(await client.PreviewAsync("Gone", TestContext.Current.CancellationToken));
+        }
+
+        [Fact]
+        public async Task Preview_Busy_ThrowsWithTheStatus()
+        {
+            var handler = new StubHandler(_ => JsonResponse(HttpStatusCode.ServiceUnavailable, "{}"));
+            using var client = new EmbedClient(4444, "tok", handler);
+
+            var error = await Assert.ThrowsAsync<EmbedRequestException>(() => client.PreviewAsync("Counter", TestContext.Current.CancellationToken));
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, error.StatusCode);
+        }
+
+        [Fact]
         public async Task Preview_PostsCorrectBody()
         {
             var handler = new StubHandler(_ => JsonResponse(HttpStatusCode.OK, "{}"));

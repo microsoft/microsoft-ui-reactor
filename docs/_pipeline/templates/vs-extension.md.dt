@@ -127,7 +127,8 @@ a separate Experimental instance (`/RootSuffix Exp`) with the extension loaded.
 
 If the active file belongs to a loaded project, the preview starts right away.
 If not, the tool window opens empty. Open a component file, then select
-**Preview Active File** on the tool window's toolbar.
+**Preview Active File** on the tool window's toolbar. The first start builds the
+project, so it can take a minute or two.
 
 ### Tool window
 
@@ -136,7 +137,7 @@ If not, the tool window opens empty. Open a component file, then select
 | **Preview Active File** | Starts the preview for the project that contains the active file. Use it to switch to another project. |
 | **Stop Preview** | Stops the app. |
 | **Force Reload** (toolbar), **↻** (next to the picker) | Stops the app and starts it again. Use it when a build, a hot reload, or the start-up handshake gets stuck. |
-| Component picker | Lists the components of the project. Picking one switches the preview without restarting the app. By default it follows the active editor and shows the first component in that file. When you pick a component yourself, it stays selected until you pick another one. |
+| Component picker | Lists the components of the project. Picking one switches the preview without restarting the app. By default it follows the active editor and shows the first component in that file. When you pick a component yourself, it stays selected, even after **Force Reload**, until you pick another one or select **Preview Active File**, which goes back to following the editor. |
 | **Reactor Preview** output pane | Shows the `dotnet watch` output, the port and token handshake, and errors. Check it first when something goes wrong. |
 
 The picker only follows files in the project that is running. A file from
@@ -149,7 +150,8 @@ start that project instead.
   reload. The embedded window stays where it is.
 - A rude edit, such as a change to a record's shape, makes `dotnet watch`
   rebuild and start the app again. The extension finds the new process and
-  embeds it in the same place, usually within about 10 seconds.
+  embeds it in the same place, usually within about 15 seconds. The first time
+  can take longer.
 - If the `dotnet watch` process exits on its own, the extension starts it again
   once. If it exits a second time, the tool window shows **Preview crashed**.
 

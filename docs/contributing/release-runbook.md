@@ -274,7 +274,10 @@ The build and its signed packages are still good, so don't re-tag and don't star
    again. Packages that already reached NuGet.org are skipped.
 
 If nobody can replace the key in time, a package owner can upload the packages by hand, with the
-release owner's agreement:
+release owner's agreement. This is only for a run whose publish was approved and whose
+**Publish NuGet packages (nuget.org)** task is what failed. If the approval was denied, or a
+compliance or SBOM check failed, don't upload anything: that's a decision or a finding, not an
+outage. Check that in the run before you start, because a NuGet.org version can't be taken back:
 
 1. Download the `drop_build_main` artifact from the failed OneBranch run. Never use the GitHub
    `Package` workflow's packages: they're unsigned, and a NuGet.org version can't be replaced.
@@ -283,8 +286,9 @@ release owner's agreement:
 3. Upload them at <https://www.nuget.org/packages/manage/upload>, `Microsoft.UI.Reactor` first
    because the other two depend on it, then the `.snupkg` files. They can take several minutes to appear.
 4. Create the GitHub release with `-BuildId <the failed run's id> -ManualNuGetUpload`. The script
-   then accepts that run if every other stage succeeded, and stops unless each file in
-   NuGet.org's packages matches the signed one.
+   then accepts that run if it was approved and only the push failed. It stops unless NuGet.org's
+   packages have Microsoft's author signature and every file in them matches the signed one. It
+   can't check the `.snupkg` files, so confirm those yourself.
 
 The key still has to be replaced before the next release.
 

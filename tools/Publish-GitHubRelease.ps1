@@ -14,12 +14,14 @@
       1. Finds the succeeded Official run for the tag (or takes -BuildId). It checks the run was
          built from the tag's commit, with the version parameter left as 'auto', and that its
          Production_PublishNuGet stage succeeded, so nothing is released before nuget.org has it.
-         With -ManualNuGetUpload it instead requires that stage to be the only one that failed,
-         and compares nuget.org's packages with the run's signed ones after step 4.
+         With -ManualNuGetUpload it instead requires that the stage was approved and that its
+         push to nuget.org is the only thing that failed. After step 4 it checks nuget.org's
+         packages: Microsoft author signature, and the same files as the run's signed ones.
       2. Downloads its drop_build_main and drop_build_vsix artifacts.
       3. Picks the release assets: the three .nupkg files, reactor-skill-kit-<version>.zip and
          Reactor.VsExtension.vsix.
-         .snupkg symbol packages are not attached (they go to nuget.org with the push).
+         .snupkg symbol packages are not attached (they go to nuget.org with the push,
+         or are uploaded there by hand after a -ManualNuGetUpload).
       4. Verifies each asset is Microsoft-signed: the NuGet author signature on every .nupkg,
          Authenticode on every .dll/.exe inside the packages, the kit and the VSIX and on the
          kit's PowerShell scripts, and the VSIX's OPC package signature (covers every part,
@@ -40,9 +42,9 @@
     the tag. The same checks apply either way.
 
 .PARAMETER ManualNuGetUpload
-    For a run whose Production_PublishNuGet stage failed and whose signed packages a package
-    owner then uploaded to nuget.org by hand. Needs -BuildId. Every other stage must have
-    succeeded, and every file in nuget.org's packages must match the run's.
+    For a run whose push to nuget.org failed after the publish was approved, and whose signed
+    packages a package owner then uploaded by hand. Needs -BuildId. Everything else in the run
+    must have succeeded, and every file in nuget.org's packages must match the run's.
 
 .PARAMETER Repository
     The GitHub repository to create the release in.
@@ -162,11 +164,45 @@ function Assert-PublishStageSucceeded($build, $timeline) {
         if ($others.Count -eq 0 -or $bad.Count -gt 0) {
             throw "Build $($build.id) has other stages that didn't succeed: $(@($bad | ForEach-Object { "$($_.identifier) $($_.state)/$($_.result)" }) -join ', ')."
         }
+        Assert-OnlyNuGetPushFailed $build $timeline $stage[0]
         return
     }
     if ($stage[0].state -ne 'completed' -or $stage[0].result -ne 'succeeded') {
         throw "Build $($build.id)'s $publishStage stage is $($stage[0].state)/$($stage[0].result). Release only after it succeeds."
     }
+}
+
+# A denied approval or a failed compliance or SBOM check fails the publish stage too, and none of
+# those may be worked around by uploading by hand. So the approval and both gates must have passed,
+# and the NuGet push task must be the only one that failed.
+function Assert-OnlyNuGetPushFailed($build, $timeline, $stage) {
+    $inStage = [System.Collections.Generic.List[object]]::new()
+    $parents = @($stage.id)
+    while ($parents.Count -gt 0) {
+        $children = @($timeline.records | Where-Object { $_.parentId -and $_.parentId -in $parents })
+        foreach ($child in $children) { $inStage.Add($child) }
+        $parents = @($children | ForEach-Object { $_.id })
+    }
+
+    $approvals = @($inStage | Where-Object { $_.type -eq 'Checkpoint.Approval' })
+    if ($approvals.Count -eq 0) { throw "Build $($build.id) has no approval for $publishStage. -ManualNuGetUpload is only for a publish that was approved." }
+    foreach ($gate in 'ApprovalService', 'ReleaseCompliance') {
+        if (@($inStage | Where-Object { $_.type -eq 'Phase' -and $_.identifier -eq "$publishStage.$gate" }).Count -ne 1) {
+            throw "Build $($build.id) has no $gate gate in $publishStage, so there is no evidence it passed."
+        }
+    }
+
+    # The push task fails its job and phase with it. Skipped tasks are the ones after the failure.
+    $isPush = { ($_.type -eq 'Task' -and $_.PSObject.Properties['task'] -and $_.task -and $_.task.name -eq 'NuGetCommand') -or
+        ($_.type -in 'Phase', 'Job' -and $_.identifier -in "$publishStage.push", "$publishStage.push.push") }
+    $bad = @($inStage | Where-Object { -not (& $isPush) } | Where-Object {
+        $_.state -ne 'completed' -or $_.result -notin 'succeeded', 'succeededWithIssues', 'skipped' -or
+        ($_.result -eq 'skipped' -and $_.type -ne 'Task') })
+    if ($bad.Count -gt 0) {
+        throw "Build $($build.id)'s $publishStage stage didn't fail only at the push: $(@($bad | ForEach-Object { "$($_.type) '$($_.name)' $($_.state)/$($_.result)" }) -join ', '). Don't upload its packages by hand."
+    }
+    $push = @($inStage | Where-Object { $_.type -eq 'Task' -and $_.PSObject.Properties['task'] -and $_.task -and $_.task.name -eq 'NuGetCommand' })
+    if ($push.Count -ne 1 -or $push[0].result -ne 'failed') { throw "Build $($build.id)'s push to nuget.org isn't what failed." }
 }
 
 function Get-TagCommit {
@@ -251,8 +287,10 @@ function Assert-SamePackageContents([string] $signed, [string] $published, [stri
     $expected = Get-PackageFileHashes $signed
     $actual = Get-PackageFileHashes $published
     if ($expected.Count -eq 0) { throw "$name from the build has no files." }
-    $different = @(@($expected.Keys) + @($actual.Keys) | Sort-Object -Unique -CaseSensitive |
-        Where-Object { -not $expected.ContainsKey($_) -or -not $actual.ContainsKey($_) -or $expected[$_] -ne $actual[$_] })
+    # Ordinal: Sort-Object -Unique compares by culture, which can treat two different names as one.
+    $names = [System.Collections.Generic.HashSet[string]]::new([string[]] @($expected.Keys), [System.StringComparer]::Ordinal)
+    $names.UnionWith([string[]] @($actual.Keys))
+    $different = @($names | Where-Object { -not $expected.ContainsKey($_) -or -not $actual.ContainsKey($_) -or $expected[$_] -ne $actual[$_] })
     if ($different.Count -gt 0) {
         throw "nuget.org's $name is not the package this build signed. Different files: $($different -join ', ')."
     }
@@ -272,8 +310,10 @@ function Assert-PackagesOnNuGetOrg([string[]] $assets, [string] $scratch) {
         } catch {
             throw "Could not download $name from nuget.org. It can take several minutes to appear after an upload. $($_.Exception.Message)"
         }
+        Assert-MicrosoftNuGetAuthor $published "nuget.org's $name"
         Assert-SamePackageContents $signed[0] $published $name
     }
+    Write-Warning "This can't check symbols. Make sure the three .snupkg files were uploaded to nuget.org too."
 }
 
 # 'draft' or 'published' when a release for the tag exists, else $null.

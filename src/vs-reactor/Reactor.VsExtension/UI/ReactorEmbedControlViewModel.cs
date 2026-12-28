@@ -23,6 +23,7 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
         private bool _errorOverlayVisible;
         private string _errorTitle = string.Empty;
         private string _errorDetail = string.Empty;
+        private string _previewError = string.Empty;
         private bool _buildingVisible;
         private bool _placeholderVisible = true;
         private bool _embeddedHostVisible;
@@ -97,6 +98,24 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
             get => _errorDetail;
             private set => SetProperty(ref _errorDetail, value);
         }
+
+        /// <summary>
+        /// Why the last component switch failed, or empty. Shown in its own row above the preview:
+        /// the app keeps running, and its HWND would cover the error overlay.
+        /// </summary>
+        public string PreviewError
+        {
+            get => _previewError;
+            internal set
+            {
+                if (SetProperty(ref _previewError, value))
+                {
+                    OnPropertyChanged(nameof(PreviewErrorVisible));
+                }
+            }
+        }
+
+        public bool PreviewErrorVisible => _previewError.Length > 0;
 
         public bool BuildingVisible
         {
@@ -199,6 +218,7 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
             EmbeddedHostVisible = status == EmbedStatus.Embedded || status == EmbedStatus.Building;
             PlaceholderVisible = !EmbeddedHostVisible;
             UpdatePlaceholderMessage(status);
+            PreviewError = string.Empty;
 
             if (status == EmbedStatus.BuildFailed)
             {
@@ -271,6 +291,15 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
             }
 
             SetSelectedComponent(nextSelection, manualPin: false);
+        }
+
+        /// <summary>Selects what the app is showing. Unlike a user's pick, it neither pins nor switches the preview.</summary>
+        internal void SelectRunningComponent(string? component)
+        {
+            if (component != null && Components.Contains(component))
+            {
+                SetSelectedComponent(component, manualPin: false);
+            }
         }
 
         public void OnPlaceholderResized(Rect rect)

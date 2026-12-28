@@ -49,6 +49,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Embed
 
         Task<EmbedComponentsResponse> GetComponentsAsync(CancellationToken ct = default);
 
+        /// <summary>Switches the app to a component. False when the app doesn't have it.</summary>
         Task<bool> PreviewAsync(string componentName, CancellationToken ct = default);
     }
 
@@ -222,7 +223,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Embed
             using (var response = await PostJsonAsync("preview", new { component = componentName }, ct).ConfigureAwait(false))
             {
                 var body = await ReadBodyAsync(response, ct).ConfigureAwait(false);
-                if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+                if (response.StatusCode == HttpStatusCode.NotFound)
                 {
                     return false;
                 }

@@ -38,7 +38,7 @@ Conventions for contributors:
 
 - **The component dropdown in the Visual Studio extension works.** Picking a component now switches
   the preview, and the pick survives an app restart. The dropdown also shows the running component
-  instead of going blank, and the preview follows the active file again
+  instead of going blank, the preview follows the active file again, and a switch that fails says why
   ([#1975](https://github.com/microsoft/microsoft-ui-reactor/issues/1975), spec 056).
 
 ### Security

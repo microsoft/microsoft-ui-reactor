@@ -34,8 +34,13 @@
    devenv /RootSuffix Exp /updateconfiguration
    ```
 
-5. Item 6 needs a ComboBox, which Minesweeper doesn't have. Add one to a component temporarily,
-   or use another sample for that item.
+   On Visual Studio 18.8 this can finish its work but never exit. See
+   [below](#devenv-updateconfiguration-hangs-on-visual-studio-188). After about two minutes, end that
+   `devenv` process and carry on.
+
+5. Items 6 and 7 need more than Minesweeper has. It has no ComboBox, and its other components take
+   props, so they can't render on their own. Temporarily add two small components without props, each
+   in its own file and one with a ComboBox. The solution has to be saved for the preview to start by itself.
 
 ## Checklist
 
@@ -49,7 +54,7 @@ hot reload and the first respawn in a session are slower too. Record the times y
 - [ ] 4. Type into a TextBox. Backspace/arrow keys work.
 - [ ] 5. Tab traversal between focusable controls works.
 - [ ] 6. ComboBox opens a popup; the popup may extend outside the placeholder rect.
-- [ ] 7. The dropdown shows the running component. Opening another component's file switches to it. Then pick a component in the dropdown: the preview switches, and stays on it when you open other files, after ↻ and after item 9's respawn. The dropdown must show the right name each time, not just the preview.
+- [ ] 7. The dropdown shows the running component. Opening another component's file switches to it. Then pick a component in the dropdown: the preview switches, and stays on it when you open other files, after ↻ and after item 9's respawn. The dropdown must show the right name each time, not just the preview. Then restart the preview from the menu, open a new component file that doesn't compile, and pick its component: a message appears above the preview, the app stays usable, and the dropdown goes back to the running component.
 - [ ] 8. Edit a Render body, save → embedded UI refreshes in place (L1 hot reload). The first one can take over 15s.
 - [ ] 9. Change a type's shape (for example, add an interface to a component), save → child respawns within ~15s (the first one can take about 40s), placeholder HWND survives (L2 respawn).
 - [ ] 10. Click ↻ → status returns to "Live" within ~15s.

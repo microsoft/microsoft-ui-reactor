@@ -346,14 +346,42 @@ namespace Reactor.VsExtension.Tests
 
                 vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Counter");
                 vm.OnActiveDocumentChanged("Todo.cs", new[] { "Todo" });
+                Assert.Equal("Todo", dropdown.SelectedItem);
                 vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Todo");
                 Assert.Empty(picked);
+                Assert.False(vm.IsManuallyPinned);
 
                 dropdown.SelectedItem = "Counter";
 
                 Assert.Equal(new[] { "Counter" }, picked);
                 Assert.True(vm.IsManuallyPinned);
             });
+        }
+
+        [Fact]
+        public void Control_ShowsPreviewErrorOutsideThePreviewArea()
+        {
+            // The embedded app's HWND covers any WPF content that shares its row.
+            EnsureSharedDispatcher().Invoke(() =>
+            {
+                var control = new ReactorEmbedControl();
+                control.ViewModel.TransitionTo(EmbedStatus.Embedded);
+                var text = (TextBlock)control.FindName("PreviewErrorText");
+                var row = (Border)text.Parent;
+                RunPendingBindings();
+                Assert.Equal(Visibility.Collapsed, row.Visibility);
+
+                control.ViewModel.PreviewError = "Can't preview Todo.";
+                RunPendingBindings();
+
+                Assert.Equal(Visibility.Visible, row.Visibility);
+                Assert.Equal("Can't preview Todo.", text.Text);
+                Assert.Equal(Visibility.Visible, control.Placeholder.Visibility);
+                Assert.Same(row.Parent, ((Grid)control.Placeholder.Parent).Parent);
+                Assert.NotEqual(Grid.GetRow(row), Grid.GetRow((Grid)control.Placeholder.Parent));
+            });
+
+            static void RunPendingBindings() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
         // Binds a ComboBox the way ReactorEmbedControl.xaml does.
@@ -374,7 +402,7 @@ namespace Reactor.VsExtension.Tests
         private static readonly object _dispatcherLock = new object();
         private static System.Windows.Threading.Dispatcher? _sharedDispatcher;
 
-        private static System.Windows.Threading.Dispatcher EnsureSharedDispatcher()
+        internal static System.Windows.Threading.Dispatcher EnsureSharedDispatcher()
         {
             lock (_dispatcherLock)
             {

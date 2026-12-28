@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -21,7 +22,6 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
     internal sealed class EmbedSession : IDisposable
     {
         private const int MaxAckAttempts = 5;
-        private const string PreviewFailedTitle = "Component preview failed";
         // dotnet watch's first build of a Reactor app (loads 6+ projects + analyzers)
         // commonly takes 30-90s on a cold disk cache. The handshake timer starts the
         // moment we spawn the child, so we need substantial headroom. Override via
@@ -69,7 +69,9 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
         private bool _ownerModeFallbackUsed;
         private int _unexpectedRestartAttempts;
         private string? _lastComponentName;
-        private string? _pickedComponent;
+        // What the user wants to see: a dropdown pick, or else the component in the active file.
+        private string? _desiredComponent;
+        private string? _runningComponent;
         private int _previewRequestId;
         private string? _lastFailureStderr;
         private int _launchGeneration;
@@ -134,6 +136,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
             _firstSessionTimeout = firstSessionTimeout ?? DefaultFirstSessionTimeout;
             _hwndTimeout = hwndTimeout ?? DefaultHwndTimeout;
             _logAsync = logAsync ?? (_ => Task.CompletedTask);
+            _vm.ComponentPicked += OnComponentPicked;
         }
 
         public string CsprojPath { get; }
@@ -146,6 +149,12 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
 
         public Task StartAsync(string? componentName, CancellationToken ct)
         {
+            // An explicit start follows the active file again, even after an earlier dropdown pick,
+            // and the dropdown may still list another project's components.
+            _desiredComponent = null;
+            _runningComponent = null;
+            _vm.ClearPin();
+            _vm.SetComponents(Array.Empty<string>());
             return StartCoreAsync(componentName, ct, resetRestartBudget: true);
         }
 
@@ -253,21 +262,25 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
                 }
 
                 var response = await client.GetComponentsAsync(ct).ConfigureAwait(false);
-                await SwitchToMainThreadAsync(ct).ConfigureAwait(true);
+
+                // Switched to directly, so everything up to the start of the reapply runs in one
+                // UI-thread turn and no pick can land in between.
+                await _jtf.SwitchToMainThreadAsync(ct);
                 if (_disposed || !ReferenceEquals(client, _client))
                 {
                     return;
                 }
 
+                _runningComponent = response.Current;
                 if (requestId != _previewRequestId)
                 {
                     // A newer request is queued behind this refresh, so response.Current is already out of date.
                     _vm.SetComponents(response.Components, _vm.SelectedComponent);
                 }
-                else if (_pickedComponent is { } picked && response.Components.Contains(picked, StringComparer.Ordinal))
+                else if (_desiredComponent is { } desired && response.Components.Contains(desired, StringComparer.Ordinal))
                 {
-                    _vm.SetComponents(response.Components, picked);
-                    reapply = string.Equals(picked, response.Current, StringComparison.Ordinal) ? null : picked;
+                    _vm.SetComponents(response.Components, desired);
+                    reapply = string.Equals(desired, response.Current, StringComparison.Ordinal) ? null : desired;
                 }
                 else
                 {
@@ -281,22 +294,26 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
 
             if (reapply != null)
             {
-                // dotnet watch restarts the app with its original arguments, and a pick made
+                // dotnet watch restarts the app with its original arguments, and a component chosen
                 // during startup had no client to go to. This takes the gate, so it can't run inside it.
-                await PreviewComponentAsync(reapply, ct).ConfigureAwait(false);
+                await PreviewComponentAsync(reapply, showFailure: true, ct).ConfigureAwait(false);
             }
         }
 
-        /// <summary>Switches the running preview to a component the user picked, and keeps it across restarts.</summary>
-        public Task PreviewPickedComponentAsync(string componentName, CancellationToken ct)
+        private void OnComponentPicked(object? sender, string componentName)
         {
-            _pickedComponent = componentName;
-            _lastComponentName = componentName;
-            return PreviewComponentAsync(componentName, ct);
+            SafeAsync.Run(_jtf, () => PreviewPickedComponentAsync(componentName, CancellationToken.None), "ComponentPicked");
+        }
+
+        /// <summary>Switches the running preview to a component the user picked, and keeps it across restarts.</summary>
+        internal Task PreviewPickedComponentAsync(string componentName, CancellationToken ct)
+        {
+            _desiredComponent = componentName;
+            return PreviewComponentAsync(componentName, showFailure: true, ct);
         }
 
         // Requests run one at a time in the order they were made, so an older one can't land last.
-        internal async Task PreviewComponentAsync(string componentName, CancellationToken ct)
+        private async Task PreviewComponentAsync(string componentName, bool showFailure, CancellationToken ct)
         {
             var client = _client;
             var lifecycleCts = _lifecycleCts;
@@ -322,13 +339,21 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
 
                 if (!await client.PreviewAsync(componentName, opCt).ConfigureAwait(false))
                 {
-                    failure = "The app could not switch to it. If you just added the component, wait for the build to finish and pick it again.";
+                    failure = "The running app doesn't have this component. If you just added it, wait for the build to finish, then pick it again.";
+                }
+                else if (IsCurrentClient())
+                {
+                    _runningComponent = componentName;
                 }
             }
             catch (OperationCanceledException) when (opCt.IsCancellationRequested)
             {
                 ct.ThrowIfCancellationRequested();
                 return;
+            }
+            catch (EmbedRequestException ex) when (ex.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                failure = "The preview is busy. Wait a moment, then pick it again.";
             }
             catch (Exception ex)
             {
@@ -344,22 +369,26 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
 
             if (failure != null)
             {
-                Log(PreviewFailedTitle + " for " + componentName + ": " + failure);
+                Log("Component preview failed for " + componentName + ": " + failure);
             }
 
-            await SwitchToMainThreadAsync(CancellationToken.None).ConfigureAwait(true);
+            await _jtf.SwitchToMainThreadAsync();
             if (!IsCurrentClient() || requestId != _previewRequestId)
             {
                 return;
             }
 
-            if (failure != null)
+            if (failure == null)
             {
-                _vm.ShowError(PreviewFailedTitle, componentName + ": " + failure);
+                _vm.PreviewError = string.Empty;
+                return;
             }
-            else if (_vm.ErrorTitle == PreviewFailedTitle)
+
+            // Name the component that is really running, which also lets the user pick this one again.
+            _vm.SelectRunningComponent(_runningComponent);
+            if (showFailure)
             {
-                _vm.ClearError();
+                _vm.PreviewError = "Can't preview " + componentName + ". " + failure;
             }
 
             bool IsCurrentClient() => IsCurrentGeneration(generation) && ReferenceEquals(client, _client);
@@ -392,14 +421,20 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
                     return;
                 }
 
-                await SwitchToMainThreadAsync(ct).ConfigureAwait(true);
+                await _jtf.SwitchToMainThreadAsync(ct);
                 var previous = _vm.SelectedComponent;
                 _vm.OnActiveDocumentChanged(path, components);
                 var selected = _vm.SelectedComponent;
-
-                if (_client != null && !_vm.IsManuallyPinned && !string.IsNullOrEmpty(selected) && !string.Equals(previous, selected, StringComparison.Ordinal))
+                if (_vm.IsManuallyPinned || string.IsNullOrEmpty(selected))
                 {
-                    await PreviewComponentAsync(selected!, ct).ConfigureAwait(false);
+                    return;
+                }
+
+                _desiredComponent = selected;
+                if (!string.Equals(previous, selected, StringComparison.Ordinal))
+                {
+                    // Not every component in a file is one the app can show yet, so opening one isn't an error.
+                    await PreviewComponentAsync(selected!, showFailure: false, ct).ConfigureAwait(false);
                 }
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
@@ -434,6 +469,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
             }
 
             _disposed = true;
+            _vm.ComponentPicked -= OnComponentPicked;
             _stopping = true;
             Interlocked.Increment(ref _launchGeneration);
             _lifecycleCts?.Cancel();
