@@ -23,10 +23,12 @@
    devenv /RootSuffix Exp
    ```
 
-   A new hive first asks you to sign in. You can skip that.
+   A new hive first asks you to sign in. You can skip that. If it shows an account window that
+   closes Visual Studio when you dismiss it, start the normal Visual Studio once, then try again.
 
-4. If **View > Other Windows > Reactor Preview** is missing, close the Experimental instance,
-   merge the menus, then start it again:
+4. If **View > Other Windows > Reactor Preview** is missing, or Visual Studio says the
+   `ReactorPackage` package did not load correctly (this happens after replacing an older version),
+   close the Experimental instance, update its configuration, then start it again:
 
    ```powershell
    devenv /RootSuffix Exp /updateconfiguration
@@ -47,7 +49,7 @@ hot reload and the first respawn in a session are slower too. Record the times y
 - [ ] 4. Type into a TextBox. Backspace/arrow keys work.
 - [ ] 5. Tab traversal between focusable controls works.
 - [ ] 6. ComboBox opens a popup; the popup may extend outside the placeholder rect.
-- [ ] 7. The dropdown shows the running component. Opening another component's file switches to it. Then pick a component in the dropdown: the preview switches, and stays on it when you open other files and after ↻.
+- [ ] 7. The dropdown shows the running component. Opening another component's file switches to it. Then pick a component in the dropdown: the preview switches, and stays on it when you open other files, after ↻ and after item 9's respawn. The dropdown must show the right name each time, not just the preview.
 - [ ] 8. Edit a Render body, save → embedded UI refreshes in place (L1 hot reload). The first one can take over 15s.
 - [ ] 9. Change a type's shape (for example, add an interface to a component), save → child respawns within ~15s (the first one can take about 40s), placeholder HWND survives (L2 respawn).
 - [ ] 10. Click ↻ → status returns to "Live" within ~15s.

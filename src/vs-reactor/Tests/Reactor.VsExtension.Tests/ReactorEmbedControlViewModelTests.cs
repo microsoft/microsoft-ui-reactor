@@ -330,6 +330,7 @@ namespace Reactor.VsExtension.Tests
                 vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Todo");
 
                 Assert.Equal("Todo", dropdown.SelectedItem);
+                Assert.Equal("Todo", dropdown.SelectionBoxItem); // the text the closed dropdown shows
                 Assert.Equal("Todo", vm.SelectedComponent);
                 Assert.False(vm.IsManuallyPinned);
             });

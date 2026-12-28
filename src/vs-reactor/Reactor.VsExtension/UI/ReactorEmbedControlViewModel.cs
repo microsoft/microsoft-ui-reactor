@@ -16,7 +16,6 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
     public sealed class ReactorEmbedControlViewModel : PropertyChangedBase
     {
         private bool _manuallyPinned;
-        private bool _rebuildingComponents;
         private string? _selectedComponent;
         private EmbedStatus _status = EmbedStatus.Idle;
         private string _statusText = EmbedStatusInfo.GetText(EmbedStatus.Idle);
@@ -47,8 +46,8 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
             get => _selectedComponent;
             set
             {
-                // Clearing Components makes the bound ComboBox write null here. That isn't a pick.
-                if (_rebuildingComponents || value == null)
+                // A bound ComboBox writes null when its selected item goes away. That isn't a pick.
+                if (value == null)
                 {
                     return;
                 }
@@ -248,18 +247,13 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
         {
             var componentList = components.Where(component => !string.IsNullOrWhiteSpace(component)).Distinct(StringComparer.Ordinal).ToList();
             var previousSelection = SelectedComponent;
-            _rebuildingComponents = true;
-            try
+
+            // Deselect first. If the selection didn't change, the ComboBox would keep it but show no text.
+            SetSelectedComponent(null, manualPin: false);
+            Components.Clear();
+            foreach (var component in componentList)
             {
-                Components.Clear();
-                foreach (var component in componentList)
-                {
-                    Components.Add(component);
-                }
-            }
-            finally
-            {
-                _rebuildingComponents = false;
+                Components.Add(component);
             }
 
             string? nextSelection = null;
@@ -276,11 +270,7 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
                 nextSelection = componentList.FirstOrDefault();
             }
 
-            if (!SetSelectedComponent(nextSelection, manualPin: false))
-            {
-                // The rebuild emptied the ComboBox, so it has to read the unchanged selection again.
-                OnPropertyChanged(nameof(SelectedComponent));
-            }
+            SetSelectedComponent(nextSelection, manualPin: false);
         }
 
         public void OnPlaceholderResized(Rect rect)
@@ -356,16 +346,14 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
             }
         }
 
-        private bool SetSelectedComponent(string? value, bool manualPin)
+        private void SetSelectedComponent(string? value, bool manualPin)
         {
-            var changed = SetProperty(ref _selectedComponent, value, nameof(SelectedComponent));
+            SetProperty(ref _selectedComponent, value, nameof(SelectedComponent));
             if (manualPin && !_manuallyPinned)
             {
                 _manuallyPinned = true;
                 OnPropertyChanged(nameof(IsManuallyPinned));
             }
-
-            return changed;
         }
 
         private void RunOnMainThread(Action action)
