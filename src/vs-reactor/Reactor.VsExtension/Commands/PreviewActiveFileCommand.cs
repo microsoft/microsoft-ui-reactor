@@ -64,11 +64,11 @@ namespace Microsoft.UI.Reactor.VsExtension.Commands
                     return;
                 }
 
-                await ShowToolWindowAndStartAsync(csproj, componentName: null).ConfigureAwait(true);
+                await ShowToolWindowAndStartAsync(csproj, activePath).ConfigureAwait(true);
             }, "PreviewActiveFileCommand");
         }
 
-        internal static async Task ShowToolWindowAndStartAsync(string csprojPath, string? componentName)
+        internal static async Task ShowToolWindowAndStartAsync(string csprojPath, string activeFile)
         {
             var package = ReactorPackage.Instance;
             if (package == null)
@@ -81,7 +81,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Commands
             if (window?.Frame is IVsWindowFrame frame)
             {
                 ErrorHandler.ThrowOnFailure(frame.Show());
-                window.Control.StartSession(csprojPath, componentName);
+                window.Control.StartSession(csprojPath, activeFile);
             }
         }
     }
