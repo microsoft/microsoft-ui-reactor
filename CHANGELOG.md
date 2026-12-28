@@ -36,6 +36,14 @@ Conventions for contributors:
 
 ### Fixed
 
+- **Closed `CommandBarFlyout` commands survive garbage collection (issue #1957).**
+  A full or allocation-driven gen2 collection while the flyout was closed could
+  clear command labels and make `ShowAt` fail with `COMException` 0x80004005.
+  The target now retains its generated primary and secondary command controls
+  while the flyout is installed, including while closed. Command updates replace
+  the retained controls, and flyout release and target teardown drop the references
+  so old commands and their callbacks do not accumulate.
+
 ### Security
 
 ## [0.1.0-preview.19] — 2026-12-23

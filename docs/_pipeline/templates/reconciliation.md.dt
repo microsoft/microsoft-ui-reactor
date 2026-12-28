@@ -278,6 +278,22 @@ dropped without an unmount (app code removing it, a failed mount) keeps a native
 cycle, which the runtime's reference-tracker walk collects at the next full
 GC. Native attached state, not wrapper identity, remains authoritative.
 
+`CommandBarFlyout` commands are created by `MenuCommandFactory` rather than mounted
+from `Element` records, so they do not use the mounted-control `Wrapper` cache.
+The target's `ReactorState.CommandBarFlyoutCommands` instead holds the owning
+flyout and its generated primary and secondary command controls. These strong
+references stay in place while the flyout is installed, including while closed:
+a native command collection alone can let a full GC reset the closed flyout's
+commands (issue #1957).
+
+Rebuilding commands replaces this snapshot rather than accumulating old controls
+and callbacks. Releasing the matching flyout, unmounting or detaching the target,
+and pool return clear the references; host disposal clears them on targets reached
+by its wrapper-release walk. Merely closing the flyout keeps the snapshot for the
+next open. See the [flyout guide](dialogs-and-flyouts.md#commandbarflyout) for the
+author-facing behavior and `CommandBarFlyoutCollectionFixtures` for the GC and
+collectibility checks.
+
 `ReactorState` also carries the per-element `ModifierEventHandlerState`
 (the routed-input family — `.OnPointerPressed` and friends — allocated
 lazily) and a per-control `ControlEventStateBox` for control-intrinsic

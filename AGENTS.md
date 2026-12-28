@@ -84,6 +84,8 @@ Echo handling is a documented hybrid (spec-047 §8.3). Synchronous, exact-compar
 
 `ReactorState.Wrapper` keeps the control's managed projection alive so CsWinRT reuses it on `UIElementCollection` reads instead of building a new one each time. Unmount, detach and pool return clear it, and host disposal clears what its tree walk reaches. A subtree dropped without an unmount keeps a native → state → wrapper → native cycle that the runtime's reference-tracker walk collects at the next full GC, so it is not a leak. Native attached state, never wrapper identity, remains authoritative.
 
+`CommandBarFlyout` commands are created by `MenuCommandFactory`, outside the mounted-element path. The target's `ReactorState.CommandBarFlyoutCommands` retains their wrappers and the owning flyout while installed, including while closed (#1957). Rebuilding commands replaces the snapshot; matching flyout release, target teardown and host disposal clear it. GC-survival fixtures must not retain command controls in test locals across collection; see `CommandBarFlyoutCollectionFixtures` and `TESTING.md`.
+
 ## Key Conventions
 
 ### Elements are immutable records
