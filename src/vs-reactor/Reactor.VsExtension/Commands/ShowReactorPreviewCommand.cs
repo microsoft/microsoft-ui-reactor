@@ -95,7 +95,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Commands
                 }
 
                 await OutputChannel.WriteLineAsync("Reactor Preview opened; auto-starting against " + csproj).ConfigureAwait(true);
-                window.Control.StartSession(csproj);
+                window.Control.StartSession(csproj, activePath);
             }, "ShowReactorPreviewCommand");
         }
 

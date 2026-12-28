@@ -350,7 +350,7 @@ namespace Microsoft.UI.Reactor.VsExtension.Session
 
                 if (!await client.PreviewAsync(componentName, opCt).ConfigureAwait(false))
                 {
-                    failure = "The running app doesn't have this component. If you just added it, wait for the build to finish, then pick it again.";
+                    failure = "The running app doesn't have this component. If you just added it, pick it again once the build finishes, or select ↻ to rebuild the app.";
                 }
                 else if (IsCurrentClient())
                 {

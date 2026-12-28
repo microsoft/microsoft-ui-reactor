@@ -359,6 +359,30 @@ namespace Reactor.VsExtension.Tests
         }
 
         [Fact]
+        public void VM_BoundDropdown_GoingBackAfterAFailedPick_IsNotAnotherPick()
+        {
+            RunWithBoundDropdown((vm, dropdown) =>
+            {
+                var picked = new List<string>();
+                vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Counter");
+                vm.ComponentPicked += (_, component) =>
+                {
+                    picked.Add(component);
+                    dropdown.Dispatcher.BeginInvoke(new Action(() => vm.SelectRunningComponent("Counter")));
+                };
+
+                for (var i = 1; i <= 2; i++)
+                {
+                    dropdown.SelectedItem = "Todo";
+                    dropdown.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+                    Assert.Equal(Enumerable.Repeat("Todo", i), picked);
+                    Assert.Equal("Counter", dropdown.SelectionBoxItem);
+                }
+            });
+        }
+
+        [Fact]
         public void Control_ShowsPreviewErrorOutsideThePreviewArea()
         {
             // The embedded app's HWND covers any WPF content that shares its row.

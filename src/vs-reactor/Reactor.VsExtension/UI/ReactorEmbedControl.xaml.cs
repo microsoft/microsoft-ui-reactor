@@ -35,7 +35,7 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
 
         private IntPtr PlaceholderHwnd => Placeholder?.PlaceholderHwnd ?? IntPtr.Zero;
 
-        internal void StartSession(string csprojPath, string? activeFile = null)
+        internal void StartSession(string csprojPath, string activeFile)
         {
             var package = ReactorPackage.Instance;
             if (package == null)
@@ -66,9 +66,7 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
                 ownerMode: false);
             AttachSession(session);
             _session = session;
-            SafeAsync.Run(package.Jtf, () => activeFile == null
-                ? session.StartAsync(null, CancellationToken.None)
-                : session.StartOnFileAsync(activeFile, CancellationToken.None), "StartSession");
+            SafeAsync.Run(package.Jtf, () => session.StartOnFileAsync(activeFile, CancellationToken.None), "StartSession");
         }
 
         internal void Stop()
