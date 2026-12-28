@@ -343,7 +343,9 @@ public sealed class ReactorTrayIcon : IDisposable
         if (flyoutContent is MenuFlyoutContentElement menu)
         {
             TrayFlyoutHostWindow.HideIfShown();
-            TrayMenuHostWindow.GetOrCreate().Show(menu, _callbacks?.Anchor, ReturnFocusToTray);
+            // The focus was in the notification area only if the shell reported the interaction.
+            TrayMenuHostWindow.GetOrCreate().Show(menu, _callbacks?.Anchor,
+                _callbacks is { IsDispatching: true } ? ReturnFocusToTray : null);
             return;
         }
 

@@ -405,34 +405,63 @@ internal static class TrayMenuFixtures
 
     internal class ReplacedOrFailedShow(Harness h) : TrayMenuFixture(h)
     {
+        private static int s_cleanups;
+
         private sealed class OpensAMenuWhenMounted : Component<ReactorTrayIcon>
         {
             public override Element Render()
             {
-                UseEffect(() => Props.ShowFlyout(MenuItems(MenuItem("From the effect"))), Array.Empty<object>());
+                UseEffect(() =>
+                {
+                    Props.ShowFlyout(MenuItems(MenuItem("From the effect")));
+                    return () => s_cleanups++;
+                }, Array.Empty<object>());
+                return TextBlock("content");
+            }
+        }
+
+        private sealed class OpensAMenuWhenUnmounted : Component<ReactorTrayIcon>
+        {
+            public override Element Render()
+            {
+                UseEffect(() => () => Props.ShowFlyout(MenuItems(MenuItem("From the cleanup"))), Array.Empty<object>());
                 return TextBlock("content");
             }
         }
 
         protected override async Task RunAsync(ReactorTrayIcon tray)
         {
+            s_cleanups = 0;
+            tray.ShowFlyout(TextBlock("visible content being replaced"));
             tray.ShowFlyout(Component<OpensAMenuWhenMounted, ReactorTrayIcon>(tray));
             var flyout = TrayFlyoutHostWindow.GetOrCreate();
             H.Check("TrayMenu_FromFirstEffect_ReplacesContent",
                 await Harness.WaitForWithin(() => Host.MenuForTests is not null, 5000)
                 && !flyout.IsShowingForTests && flyout.HostForTests is null && !flyout.WindowForTests.AppWindow.IsVisible);
+            H.Check("TrayMenu_FromFirstEffect_RunsItsCleanup", s_cleanups == 1, $"cleanups={s_cleanups}");
             tray.HideFlyout();
             await WaitUntilHidden();
 
-            // WinUI rejects a placement outside its enum, after the anchor has been shown.
-            await Open(tray, MenuItem("Load the anchor"));
+            tray.ShowFlyout(Component<OpensAMenuWhenUnmounted, ReactorTrayIcon>(tray));
+            if (!flyout.IsShowingForTests)
+                H.Skip("TrayMenu_FromCleanup_ReplacesContent", "the flyout was dismissed before it could be replaced");
+            else
+            {
+                tray.ShowFlyout(TextBlock("superseded"));
+                H.Check("TrayMenu_FromCleanup_ReplacesContent",
+                    Host.MenuForTests is { Items: [WinUI.MenuFlyoutItem { Text: "From the cleanup" }] }
+                    && !flyout.IsShowingForTests && flyout.HostForTests is null);
+            }
             tray.HideFlyout();
             await WaitUntilHidden();
+
+            // Rejected before it replaces anything, even while the open menu would delay the new one.
+            var open = await Open(tray, MenuItem("Open"));
             Exception? thrown = null;
             try { tray.ShowFlyout(MenuItems((FlyoutPlacementMode)99, MenuItem("Never opens"))); }
-            catch (Exception ex) when (ex is ArgumentException or COMException) { thrown = ex; }
+            catch (ArgumentOutOfRangeException ex) { thrown = ex; }
             H.Check("TrayMenu_FailedShow_Throws", thrown is not null);
-            H.Check("TrayMenu_FailedShow_HidesTheAnchor", Host.MenuForTests is null && !Host.IsAnchorVisibleForTests);
+            H.Check("TrayMenu_FailedShow_KeepsTheOpenMenu", ReferenceEquals(Host.MenuForTests, open));
             var next = await Open(tray, MenuItem("Next"));
             H.Check("TrayMenu_FailedShow_CanShowAgain", next?.IsOpen == true);
         }

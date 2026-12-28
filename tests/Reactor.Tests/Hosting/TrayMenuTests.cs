@@ -71,7 +71,7 @@ public class TrayMenuTests
         TrayNotificationRouter.DispatchGuarded(entry, TrayCallbackKind.RightClick,
             new TrayIconComInterop.POINT { x = -30, y = 40 });
 
-        Assert.Equal((-30, 40), (seen!.Value.x, seen.Value.y));
+        Assert.Equal(new TrayIconComInterop.POINT { x = -30, y = 40 }, seen);
         Assert.Null(entry.Anchor);
     }
 
@@ -79,17 +79,22 @@ public class TrayMenuTests
     public void A_Nested_Callback_Keeps_The_Position_Of_The_Enclosing_One()
     {
         TrayIconComInterop.POINT? inner = null, afterInner = null;
+        bool dispatchingAfterInner = false;
         var entry = new TrayCallbackEntry();
         entry.OnClick = () => inner = entry.Anchor;
         entry.OnRightClick = () =>
         {
             TrayNotificationRouter.DispatchGuarded(entry, TrayCallbackKind.Click, new TrayIconComInterop.POINT { x = 1 });
             afterInner = entry.Anchor;
+            dispatchingAfterInner = entry.IsDispatching;
         };
 
         TrayNotificationRouter.DispatchGuarded(entry, TrayCallbackKind.RightClick, new TrayIconComInterop.POINT { x = 2 });
 
-        Assert.Equal((1, 2), (inner!.Value.x, afterInner!.Value.x));
+        Assert.Equal(new TrayIconComInterop.POINT { x = 1 }, inner);
+        Assert.Equal(new TrayIconComInterop.POINT { x = 2 }, afterInner);
+        Assert.True(dispatchingAfterInner);
+        Assert.False(entry.IsDispatching);
     }
 
     [Theory]
@@ -103,8 +108,7 @@ public class TrayMenuTests
 
         var anchor = TrayPlacement.ContextMenuAnchor(new TrayIconComInterop.POINT { x = x, y = y }, icon);
 
-        Assert.NotNull(anchor);
-        Assert.Equal((expectedX, expectedY), (anchor.Value.x, anchor.Value.y));
+        Assert.Equal(new TrayIconComInterop.POINT { x = expectedX, y = expectedY }, anchor);
         Assert.Null(TrayPlacement.ContextMenuAnchor(new TrayIconComInterop.POINT { x = x, y = y }, icon: null));
     }
 

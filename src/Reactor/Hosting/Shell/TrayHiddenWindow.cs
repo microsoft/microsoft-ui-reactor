@@ -374,6 +374,8 @@ internal sealed class TrayCallbackEntry
     /// The mouse cursor is no substitute: touch and the keyboard leave it where it was.
     /// </summary>
     public TrayIconComInterop.POINT? Anchor { get; set; }
+    /// <summary>Whether a callback is being dispatched, which <see cref="Anchor"/> can't always tell.</summary>
+    public bool IsDispatching { get; set; }
     public Action? OnClick { get; set; }
     public Action? OnDoubleClick { get; set; }
     public Action? OnRightClick { get; set; }

@@ -37,6 +37,8 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     private bool _isShowing;
     // Bumped by every Show and Hide, so a Show can tell that its content's first effects replaced it.
     private int _generation;
+    // The host inside its first Mount. Its effects have no cleanups to run until that returns.
+    private ReactorHost? _mounting;
 
     /// <summary>Acquire the per-process host, creating it on first call. UI-thread only.</summary>
     public static TrayFlyoutHostWindow GetOrCreate()
@@ -119,19 +121,23 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
 
         // Tear down the previous mount before re-mounting so the flyout gets
         // a fresh hook state per invocation.
-        DisposeHost();
         int generation = ++_generation;
+        DisposeHost();
+        if (generation != _generation) return; // a cleanup showed or hid something
+
         var host = _host = new ReactorHost(_window);
-        host.Mount(_ => flyoutContent);
-        if (generation != _generation)
+        var enclosing = _mounting;
+        _mounting = host;
+        try { host.Mount(_ => flyoutContent); }
+        finally { _mounting = enclosing; }
+        if (generation != _generation) // a first effect did
         {
-            if (ReferenceEquals(_host, host)) DisposeHost();
+            if (ReferenceEquals(_host, host)) _host = null;
+            DisposeQuietly(host);
             return;
         }
 
-        // Position where the icon was clicked, or at the current cursor (a stand-in for the tray-icon anchor
-        // — Shell_NotifyIconGetRect would be more accurate but requires the
-        // owning icon's hWnd/uID and is a follow-up). Size is denominated in
+        // Position where the icon was clicked, or at the current cursor. Size is denominated in
         // DIPs and scaled to the *destination* monitor's DPI so the flyout is
         // visually consistent on mixed-DPI setups; the rect is then clamped to
         // that monitor's work area so we never open off-screen near taskbar
@@ -178,13 +184,19 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     /// <summary>
     /// Detaches and disposes the per-show host. The field is cleared first so a declined
     /// <c>RenderError.Propagate()</c> escaping <see cref="ReactorHost.Dispose"/> (issue #1291)
-    /// can never leave a disposed host behind for a later Show/Hide/Dispose.
+    /// can never leave a disposed host behind for a later Show/Hide/Dispose. A host that is
+    /// still mounting is only detached; <see cref="Show"/> disposes it when its mount returns.
     /// </summary>
     private void DisposeHost()
     {
         var host = _host;
         _host = null;
-        try { host?.Dispose(); } catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex)) { /* best effort; a declined RenderError.Propagate() keeps going out (issue #1291) */ }
+        if (host is not null && !ReferenceEquals(host, _mounting)) DisposeQuietly(host);
+    }
+
+    private static void DisposeQuietly(ReactorHost host)
+    {
+        try { host.Dispose(); } catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex)) { /* best effort; a declined RenderError.Propagate() keeps going out (issue #1291) */ }
     }
 
     private static uint GetDpiForMonitorSafe(TrayIconComInterop.POINT pt)
@@ -238,6 +250,7 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _generation++;
         try { _window.Activated -= OnActivated; } catch { /* best effort */ }
         try { DisposeHost(); }
         finally

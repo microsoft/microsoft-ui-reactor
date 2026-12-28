@@ -114,6 +114,9 @@ internal sealed class TrayMenuHostWindow : IDisposable
     public void Show(MenuFlyoutContentElement content, TrayIconComInterop.POINT? at = null, Action? canceled = null)
     {
         ArgumentNullException.ThrowIfNull(content);
+        // WinUI rejects it only when the menu opens, which can be after this call has returned.
+        if (!Enum.IsDefined(content.Placement))
+            throw new ArgumentOutOfRangeException(nameof(content), content.Placement, "Unknown flyout placement.");
         if (_disposed) return;
 
         _session = CreateMenuSession(content);
@@ -240,7 +243,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
             finally
             {
                 if (ReferenceEquals(_session, session)) _session = null;
-                OpenWhenReady();
+                RunCallback(OpenWhenReady);
                 // After the callbacks: while the anchor is in the foreground, a window that an item
                 // opens can still take the foreground from it.
                 HideAnchorWhenIdle();

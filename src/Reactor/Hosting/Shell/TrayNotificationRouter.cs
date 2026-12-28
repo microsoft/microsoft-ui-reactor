@@ -90,8 +90,8 @@ internal static class TrayNotificationRouter
     {
         using var propagationScope = Core.RenderErrorDispatch.EnterPropagationScope();
         // A handler that pumps messages can receive another callback for the same icon.
-        var enclosing = entry.Anchor;
-        entry.Anchor = anchor;
+        var enclosing = (entry.Anchor, entry.IsDispatching);
+        (entry.Anchor, entry.IsDispatching) = (anchor, true);
         try
         {
             Dispatch(entry, kind);
@@ -102,7 +102,7 @@ internal static class TrayNotificationRouter
         }
         finally
         {
-            entry.Anchor = enclosing;
+            (entry.Anchor, entry.IsDispatching) = enclosing;
         }
     }
 }
