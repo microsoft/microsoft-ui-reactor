@@ -135,13 +135,6 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         {
             if (TrayIconComInterop.GetCursorPos(out var pt))
             {
-                var area = DisplayArea.GetFromPoint(
-                    new global::Windows.Graphics.PointInt32(pt.x, pt.y),
-                    DisplayAreaFallback.Nearest);
-                var work = area?.WorkArea
-                    ?? DisplayArea.Primary?.WorkArea
-                    ?? new global::Windows.Graphics.RectInt32(0, 0, 1920, 1080);
-
                 uint dpi = GetDpiForMonitorSafe(pt);
                 int width  = (int)Math.Round(LogicalWidth  * dpi / 96.0);
                 int height = (int)Math.Round(LogicalHeight * dpi / 96.0);
@@ -149,12 +142,8 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
                 // Clamp the origin so the flyout's full rect stays within the
                 // work area; if the cursor is in the bottom-right corner, the
                 // flyout opens above/left of the cursor instead of off-screen.
-                int x = Math.Min(pt.x, work.X + work.Width  - width);
-                int y = Math.Min(pt.y, work.Y + work.Height - height);
-                if (x < work.X) x = work.X;
-                if (y < work.Y) y = work.Y;
-
-                _appWindow.MoveAndResize(new global::Windows.Graphics.RectInt32(x, y, width, height));
+                _appWindow.MoveAndResize(
+                    TrayPlacement.ClampToWorkArea(pt, width, height, TrayPlacement.WorkAreaAt(pt)));
             }
         }
         catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayFlyout position failed: {ex.Message}"); }

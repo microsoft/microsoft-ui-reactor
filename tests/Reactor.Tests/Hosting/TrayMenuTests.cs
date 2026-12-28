@@ -1,0 +1,81 @@
+using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Hosting.Shell;
+using Windows.Graphics;
+using Xunit;
+using static Microsoft.UI.Reactor.Factories;
+
+namespace Microsoft.UI.Reactor.Tests.Hosting;
+
+/// <summary>Issue #1978 — the pure parts of the tray icon's native menu.</summary>
+public class TrayMenuTests
+{
+    [Fact]
+    public void Callbacks_Run_Only_When_The_Deferral_Releases_Them()
+    {
+        var log = new List<string>();
+        var deferred = new List<Action>();
+        var items = TrayMenuItems.DeferCallbacks(
+        [
+            MenuItem("Open", () => log.Add("open")),
+            MenuSubItem("Settings",
+                MenuSubItem("Nested",
+                    ToggleMenuItem("Toggle", false, on => log.Add($"toggle {on}"))),
+                RadioMenuItem("Radio", "group", false, () => log.Add("radio"))),
+        ], deferred.Add);
+
+        var settings = Assert.IsType<MenuFlyoutSubItemData>(items[1]);
+        var nested = Assert.IsType<MenuFlyoutSubItemData>(settings.Items[0]);
+        Assert.IsType<MenuFlyoutItemData>(items[0]).OnClick!();
+        Assert.IsType<ToggleMenuFlyoutItemData>(nested.Items[0]).OnIsCheckedChanged!(true);
+        Assert.IsType<RadioMenuFlyoutItemData>(settings.Items[1]).OnClick!();
+
+        Assert.Empty(log);
+        foreach (var callback in deferred) callback();
+        Assert.Equal(["open", "toggle True", "radio"], log);
+    }
+
+    [Fact]
+    public void Everything_But_The_Callbacks_Is_Preserved()
+    {
+        MenuFlyoutItemData open = MenuItem("Open", () => { }, "Save") with
+        {
+            IsEnabled = false,
+            AccessKey = "O",
+            Description = "Opens it",
+        };
+        ToggleMenuFlyoutItemData toggle = ToggleMenuItem("Toggle", true, _ => { }, "Pin");
+        MenuFlyoutItemBase[] withoutCallbacks =
+            [MenuItem("Plain"), ToggleMenuItem("Plain"), RadioMenuItem("Plain", "group"), MenuSeparator()];
+
+        var items = TrayMenuItems.DeferCallbacks([open, toggle, .. withoutCallbacks], _ => { });
+
+        Assert.Equal(open with { OnClick = null }, Assert.IsType<MenuFlyoutItemData>(items[0]) with { OnClick = null });
+        Assert.Equal(toggle with { OnIsCheckedChanged = null },
+            Assert.IsType<ToggleMenuFlyoutItemData>(items[1]) with { OnIsCheckedChanged = null });
+        Assert.Equal(withoutCallbacks, items[2..]);
+    }
+
+    [Theory]
+    [InlineData(100, 200, 100, 200)]     // fits: opens at the cursor
+    [InlineData(1910, 200, 1640, 200)]   // right edge
+    [InlineData(100, 1070, 100, 680)]    // bottom edge, below the work area (over the taskbar)
+    [InlineData(-50, -50, 0, 0)]         // above and left
+    public void Placement_Stays_Inside_The_Work_Area(int x, int y, int expectedX, int expectedY)
+    {
+        var rect = TrayPlacement.ClampToWorkArea(
+            new TrayIconComInterop.POINT { x = x, y = y }, 280, 360, new RectInt32(0, 0, 1920, 1040));
+
+        Assert.Equal(new RectInt32(expectedX, expectedY, 280, 360), rect);
+    }
+
+    [Fact]
+    public void Placement_Handles_Monitors_At_Negative_Coordinates_And_Oversized_Content()
+    {
+        var work = new RectInt32(-1920, -1080, 1920, 1040);
+
+        Assert.Equal(new RectInt32(-280, -400, 280, 360), TrayPlacement.ClampToWorkArea(
+            new TrayIconComInterop.POINT { x = -5, y = -45 }, 280, 360, work));
+        Assert.Equal(new RectInt32(-1920, -1080, 4000, 4000), TrayPlacement.ClampToWorkArea(
+            new TrayIconComInterop.POINT { x = -5, y = -45 }, 4000, 4000, work));
+    }
+}

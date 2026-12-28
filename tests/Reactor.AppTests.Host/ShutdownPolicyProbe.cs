@@ -1,6 +1,11 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Hosting.Shell;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using MenuFlyoutItem = Microsoft.UI.Xaml.Controls.MenuFlyoutItem;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Microsoft.UI.Reactor.AppTests.Host;
@@ -128,6 +133,14 @@ internal static class ShutdownPolicyProbe
     /// </remarks>
     internal const string ThrowInMountFlag = "--throw-in-mount";
 
+    /// <summary>
+    /// Exit from a tray menu item while a window is open (issue #1978). The next argument picks the
+    /// call the item makes: <c>reactor</c> for <see cref="ReactorApp.Exit(int)"/>, <c>application</c>
+    /// for <c>Application.Current.Exit()</c>. Both must reach <see cref="LoopExitedMarker"/>. Also
+    /// reports the height of the item, because only a fresh process shows what the first menu looks like.
+    /// </summary>
+    internal const string ExitFromTrayMenuFlag = "--exit-from-tray-menu";
+
     internal const int AliveExitCode = 42;
     internal const int LoopExitedExitCode = 1;
     internal const int UsageExitCode = 64;
@@ -141,6 +154,7 @@ internal static class ShutdownPolicyProbe
     internal const string MountThrewMarker = "MOUNT-THREW";
     internal const string SurvivorMarker = "SURVIVOR";
     internal const string TrayClosedMarker = "TRAY-CLOSED";
+    internal const string TrayMenuExitMarker = "TRAY-MENU-EXIT";
 
     /// <summary>Settle time before the window is closed.</summary>
     private const int SettleMs = 400;
@@ -161,7 +175,7 @@ internal static class ShutdownPolicyProbe
         {
             Console.Error.WriteLine(
                 $"usage: {Flag} <{string.Join('|', Enum.GetNames<ShutdownPolicy>())}> " +
-                $"[{TrayFlag}] [{NoWindowFlag}] [{ReopenFlag}] [{ExcludedWindowFlag}] [{CloseTrayFlag}] [{LegacyRunFlag}] [{ThrowInStartupFlag}] [{ThrowInMountFlag}]");
+                $"[{TrayFlag}] [{NoWindowFlag}] [{ReopenFlag}] [{ExcludedWindowFlag}] [{CloseTrayFlag}] [{LegacyRunFlag}] [{ThrowInStartupFlag}] [{ThrowInMountFlag}] [{ExitFromTrayMenuFlag} <reactor|application>]");
             return UsageExitCode;
         }
 
@@ -177,6 +191,16 @@ internal static class ShutdownPolicyProbe
         ReactorApp.ShutdownPolicy = policy;
         Console.WriteLine(
             $"POLICY {policy} tray={withTray} noWindow={noWindow} reopen={reopen} excluded={excluded} legacy={legacyRun} throws={throwInStartup}");
+
+        var exitFromTrayMenu = Array.IndexOf(args, ExitFromTrayMenuFlag);
+        if (exitFromTrayMenu >= 0)
+        {
+            var throughApplication = args.ElementAtOrDefault(exitFromTrayMenu + 1) == "application";
+            ReactorApp.Run(_ => ExitFromTrayMenu(throughApplication));
+            Console.WriteLine(LoopExitedMarker);
+            Console.Out.Flush();
+            return LoopExitedExitCode;
+        }
 
         if (throwInMount)
         {
@@ -350,6 +374,39 @@ internal static class ShutdownPolicyProbe
         Console.WriteLine(LoopExitedMarker);
         Console.Out.Flush();
         return LoopExitedExitCode;
+    }
+
+    private static void ExitFromTrayMenu(bool throughApplication)
+    {
+        OpenProbeWindow("Shutdown Policy Probe (tray menu)");
+        var tray = ReactorApp.OpenTrayIcon(new TrayIconSpec(
+            WindowIcon.FromRgba(new byte[16 * 16 * 4], 16, 16), "Shutdown Policy Probe"));
+        var timer = ReactorApp.UIDispatcher!.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(SettleMs);
+        timer.Tick += (_, _) =>
+        {
+            var menu = TrayMenuHostWindow.GetOrCreate().MenuForTests;
+            if (menu is null)
+            {
+                tray.ShowFlyout(MenuItems(MenuItem("Quit", () =>
+                {
+                    Console.WriteLine($"{TrayMenuExitMarker} windows={ReactorApp.Windows.Count}");
+                    Console.Out.Flush();
+                    if (throughApplication) Application.Current.Exit();
+                    else ReactorApp.Exit();
+                })));
+                return;
+            }
+            // Not open yet, or dismissed because something else took the foreground. Once it is gone the
+            // branch above shows it again.
+            if (!menu.IsOpen || menu.Items[0] is not MenuFlyoutItem { ActualHeight: > 0 } item) return;
+            timer.Stop();
+            Console.WriteLine(FormattableString.Invariant($"ITEM-HEIGHT {item.ActualHeight}"));
+            Console.Out.Flush();
+            ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(item)
+                .GetPattern(PatternInterface.Invoke)).Invoke();
+        };
+        timer.Start();
     }
 
     private static ReactorWindow OpenProbeWindow(string title, bool excludeFromShutdownPolicy = false) =>

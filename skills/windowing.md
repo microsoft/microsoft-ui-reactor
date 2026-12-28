@@ -182,6 +182,20 @@ Reach for the binary factories when the icon is an embedded resource, a
 download, or drawn at runtime: they avoid writing a temporary file. The bytes
 are copied at construction and held for the `WindowIcon`'s lifetime.
 
+### Tray menus
+
+`ReactorTrayIcon.ShowFlyout(MenuItems(...))` opens a native menu at the cursor. Any other element opens
+in a fixed-size flyout window instead, so don't build a tray menu from buttons.
+
+```csharp
+tray.RightClick += (_, _) => tray.ShowFlyout(MenuItems(
+    MenuItem("Open", ShowMainWindow),
+    MenuSeparator(),
+    MenuItem("Quit", () => ReactorApp.Exit())));
+```
+
+Item callbacks run after the menu has closed. Pass `MenuItems(...)` directly, not through a component.
+
 ### Tall title bar
 
 ```csharp

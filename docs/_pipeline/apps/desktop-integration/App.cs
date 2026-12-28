@@ -75,17 +75,12 @@ class TrayMenuHost : Component
 
             void onClick(object? s, EventArgs e) => BringBack();
 
-            // The flyout is a Reactor element. It opens at the cursor and
-            // closes when it loses focus, for example on a click outside it.
-            void onRightClick(object? s, EventArgs e) => tray.ShowFlyout(
-                VStack(4,
-                    Button("Open Contoso Sync", () =>
-                    {
-                        tray.HideFlyout();
-                        BringBack();
-                    }),
-                    Button("Quit", () => ReactorApp.Exit())
-                ).Padding(8));
+            // MenuItems opens a native menu at the cursor. An item's
+            // callback runs after the menu has closed.
+            void onRightClick(object? s, EventArgs e) => tray.ShowFlyout(MenuItems(
+                MenuItem("Open Contoso Sync", BringBack),
+                MenuSeparator(),
+                MenuItem("Quit", () => ReactorApp.Exit())));
 
             tray.Click += onClick;
             tray.RightClick += onRightClick;

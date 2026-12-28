@@ -977,6 +977,16 @@ public static event EventHandler<ReactorTrayIcon>? TrayIconOpened;
 public static event EventHandler<ReactorTrayIcon>? TrayIconClosed;
 ```
 
+`ShowFlyout` has two forms, chosen by the element it is given (issue #1978):
+
+- `MenuItems(...)` opens a native `MenuFlyout` at the cursor, anchored to an
+  invisible window that is reused between menus. Item callbacks run from the
+  dispatcher after the menu has closed: WinUI raises `Click` before it closes the
+  menu, and the app may exit from the callback. Items use the compact mouse
+  padding, because the shell receives the click and WinUI has seen no input to
+  choose it from.
+- Any other element is mounted in a fixed-size flyout window.
+
 The flyout content goes through the reconciler exactly like the rest
 of Reactor — the API takes an `Element`, not a WinUI control.
 Implementation borrows from `WinUIEx.TrayIcon` (`Shell_NotifyIcon` +
@@ -1318,7 +1328,7 @@ ReactorApp.ShutdownPolicy = ShutdownPolicy.Explicit;
 
 ReactorApp.Run(ctx =>
 {
-    var tray = ctx.OpenTrayIcon(new TrayIconSpec(
+    var tray = ReactorApp.OpenTrayIcon(new TrayIconSpec(
         Key: "main",
         Icon: WindowIcon.FromPath("Assets/tray.ico"),   // or FromBytes / FromRgba
         Tooltip: "Sync Agent — idle"));
@@ -1348,11 +1358,11 @@ ReactorApp.Run(ctx =>
     tray.RightClick += (_, _) => tray.ShowFlyout(BuildContextMenu());
 
     Element BuildContextMenu() =>
-        VStack(
-            Button("Open", () => { ToggleMainWindow(); tray.HideFlyout(); }),
-            Button("Pause sync", () => SyncService.Pause()),
-            Separator(),
-            Button("Quit", () => ReactorApp.Exit()));
+        MenuItems(
+            MenuItem("Open", ToggleMainWindow),
+            MenuItem("Pause sync", () => SyncService.Pause()),
+            MenuSeparator(),
+            MenuItem("Quit", () => ReactorApp.Exit()));
 });
 ```
 
@@ -1363,8 +1373,8 @@ Key behaviors this exercises:
   on surfaces.
 - `OpenTrayIcon` and `OpenWindow` share the same shape. A reader
   who knows one knows the other.
-- The tray icon's right-click flyout content is a Reactor `Element`
-  reconciled into the hidden flyout window.
+- The tray icon's right-click menu is described with `MenuItems(...)` and
+  opens as a native `MenuFlyout` (§11.4).
 - Closing the main window does **not** exit the app — the tray icon
   is still open. `ReactorApp.Exit()` is the only path that ends the
   process under this policy.
@@ -1383,7 +1393,7 @@ ReactorApp.Run(ctx =>
 {
     ReactorApp.ShutdownPolicy = ShutdownPolicy.Explicit;
 
-    var tray = ctx.OpenTrayIcon(new TrayIconSpec(/* … */));
+    var tray = ReactorApp.OpenTrayIcon(new TrayIconSpec(/* … */));
     tray.Click += (_, _) => /* show / hide window */;
 
     ctx.OpenWindow(

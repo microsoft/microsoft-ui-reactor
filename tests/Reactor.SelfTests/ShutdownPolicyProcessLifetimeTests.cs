@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -393,6 +394,34 @@ public class ShutdownPolicyProcessLifetimeTests
         StringAssert.Contains(result.Stdout, AliveMarker,
             $"A handled OpenWindow failure took the whole app down.\n{detail}");
         Assert.AreEqual(AliveExitCode, result.ExitCode, detail);
+    }
+
+    // ── first tray menu of a process, and exiting from it (issue #1978) ─────
+
+    [TestMethod]
+    [DataRow("reactor")]
+    [DataRow("application")]
+    public void First_Tray_Menu_Is_Compact_And_Can_Exit_With_A_Window_Open(string exitCall)
+    {
+        // The issue reports a crash when an item exits from inside its Click. That did not reproduce
+        // here even without the deferral, so the exit half is a regression net, not a proof that the
+        // deferral is needed. TrayMenu_CallbackRunsAfterClose pins the deferral itself.
+        var args = $"{ProbeFlag} Explicit --exit-from-tray-menu {exitCall}";
+        var result = RunHost(HostProcess.FindHostExe(), args);
+        var detail = Detail("Explicit", args, result);
+
+        StringAssert.Contains(result.Stdout, "TRAY-MENU-EXIT windows=1",
+            $"The menu item never ran with a window open, so this run says nothing about exiting from it.\n{detail}");
+        StringAssert.Contains(result.Stdout, LoopExitedMarker,
+            $"Exiting from a tray menu item did not unwind the event loop.\n{detail}");
+        Assert.AreEqual(LoopExitedExitCode, result.ExitCode, detail);
+
+        // WinUI picks the touch padding when a window has seen no input, as in a process whose first
+        // interaction is a click on its tray icon: about 40 DIPs with the item's margin, not 32.
+        var height = Regex.Match(result.Stdout, @"ITEM-HEIGHT ([\d.]+)");
+        Assert.IsTrue(height.Success, $"The probe did not report the item height.\n{detail}");
+        Assert.IsTrue(double.Parse(height.Groups[1].Value, CultureInfo.InvariantCulture) is > 0 and < 36,
+            $"The first tray menu used the touch padding.\n{detail}");
     }
 
     // ── ownership gate (negative case) ─────────────────────────────────────

@@ -28,6 +28,11 @@ Conventions for contributors:
 
 ### Added
 
+- **`ReactorTrayIcon.ShowFlyout(MenuItems(...))` opens a native `MenuFlyout` at the cursor (spec 036
+  §11.4, issue #1978).** It has submenus, keyboard navigation and menu roles, and sizes to its items;
+  before, it showed a render error. Item callbacks run after the menu has closed. Other elements still
+  open in the flyout window.
+
 ### Changed
 
 ### Deprecated
