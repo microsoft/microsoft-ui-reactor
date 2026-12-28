@@ -35,6 +35,8 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     private ReactorHost? _host;
     private bool _disposed;
     private bool _isShowing;
+    // Bumped by every Show and Hide, so a Show can tell that its content's first effects replaced it.
+    private int _generation;
 
     /// <summary>Acquire the per-process host, creating it on first call. UI-thread only.</summary>
     public static TrayFlyoutHostWindow GetOrCreate()
@@ -118,8 +120,14 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         // Tear down the previous mount before re-mounting so the flyout gets
         // a fresh hook state per invocation.
         DisposeHost();
-        _host = new ReactorHost(_window);
-        _host.Mount(_ => flyoutContent);
+        int generation = ++_generation;
+        var host = _host = new ReactorHost(_window);
+        host.Mount(_ => flyoutContent);
+        if (generation != _generation)
+        {
+            if (ReferenceEquals(_host, host)) DisposeHost();
+            return;
+        }
 
         // Position where the icon was clicked, or at the current cursor (a stand-in for the tray-icon anchor
         // — Shell_NotifyIconGetRect would be more accurate but requires the
@@ -156,6 +164,7 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     /// <summary>Hide the flyout without disposing the cached host window. Idempotent.</summary>
     public void Hide()
     {
+        _generation++;
         if (!_isShowing) return;
         _isShowing = false;
         try { _appWindow.Hide(); }

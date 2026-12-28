@@ -273,6 +273,15 @@ internal static class TrayMenuFixtures
             if (foreground) H.Check("TrayMenu_Foreground_CancelIsReported", canceled == 1, $"canceled={canceled}");
             else H.Skip("TrayMenu_Foreground_CancelIsReported", "this process can't take the foreground here");
 
+            Host.Show(MenuItems(MenuItem("Alt+F4")), canceled: () => canceled++);
+            await Harness.WaitForWithin(() => Host.MenuForTests is { IsOpen: true }, 5000);
+            foreground = ForegroundWindow.Get() == Host.HwndForTests;
+            canceled = 0;
+            AnchorSurvivesClose.PressAltF4();
+            await WaitUntilHidden();
+            if (foreground) H.Check("TrayMenu_Foreground_AltF4IsACancel", canceled == 1, $"canceled={canceled}");
+            else H.Skip("TrayMenu_Foreground_AltF4IsACancel", "this process can't take the foreground here");
+
             Host.Show(MenuItems(MenuItem("Hide me")), canceled: () => canceled += 10);
             await Harness.WaitForWithin(() => Host.MenuForTests is { IsOpen: true }, 5000);
             tray.HideFlyout();
@@ -375,6 +384,8 @@ internal static class TrayMenuFixtures
         private const uint WM_SYSCOMMAND = 0x0112;
         private const nint SC_CLOSE = 0xF060;
 
+        internal static void PressAltF4() => PostMessageW(Host.HwndForTests, WM_SYSCOMMAND, SC_CLOSE, 0);
+
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool PostMessageW(nint hWnd, uint msg, nint wParam, nint lParam);
@@ -384,11 +395,46 @@ internal static class TrayMenuFixtures
             var menu = await Open(tray, MenuItem("First"));
             H.Check("TrayMenu_AltF4_Precondition", menu?.IsOpen == true);
 
-            PostMessageW(Host.HwndForTests, WM_SYSCOMMAND, SC_CLOSE, 0); // what Alt+F4 sends
+            PressAltF4();
             H.Check("TrayMenu_AltF4_ClosesMenu", await WaitUntilHidden() && menu?.IsOpen == false);
 
             menu = await Open(tray, MenuItem("Second"));
             H.Check("TrayMenu_AltF4_CanShowAgain", menu?.IsOpen == true);
+        }
+    }
+
+    internal class ReplacedOrFailedShow(Harness h) : TrayMenuFixture(h)
+    {
+        private sealed class OpensAMenuWhenMounted : Component<ReactorTrayIcon>
+        {
+            public override Element Render()
+            {
+                UseEffect(() => Props.ShowFlyout(MenuItems(MenuItem("From the effect"))), Array.Empty<object>());
+                return TextBlock("content");
+            }
+        }
+
+        protected override async Task RunAsync(ReactorTrayIcon tray)
+        {
+            tray.ShowFlyout(Component<OpensAMenuWhenMounted, ReactorTrayIcon>(tray));
+            var flyout = TrayFlyoutHostWindow.GetOrCreate();
+            H.Check("TrayMenu_FromFirstEffect_ReplacesContent",
+                await Harness.WaitForWithin(() => Host.MenuForTests is not null, 5000)
+                && !flyout.IsShowingForTests && flyout.HostForTests is null && !flyout.WindowForTests.AppWindow.IsVisible);
+            tray.HideFlyout();
+            await WaitUntilHidden();
+
+            // WinUI rejects a placement outside its enum, after the anchor has been shown.
+            await Open(tray, MenuItem("Load the anchor"));
+            tray.HideFlyout();
+            await WaitUntilHidden();
+            Exception? thrown = null;
+            try { tray.ShowFlyout(MenuItems((FlyoutPlacementMode)99, MenuItem("Never opens"))); }
+            catch (Exception ex) when (ex is ArgumentException or COMException) { thrown = ex; }
+            H.Check("TrayMenu_FailedShow_Throws", thrown is not null);
+            H.Check("TrayMenu_FailedShow_HidesTheAnchor", Host.MenuForTests is null && !Host.IsAnchorVisibleForTests);
+            var next = await Open(tray, MenuItem("Next"));
+            H.Check("TrayMenu_FailedShow_CanShowAgain", next?.IsOpen == true);
         }
     }
 

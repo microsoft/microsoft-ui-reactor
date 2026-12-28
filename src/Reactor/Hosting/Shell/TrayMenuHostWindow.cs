@@ -132,11 +132,16 @@ internal sealed class TrayMenuHostWindow : IDisposable
         OpenWhenReady();
     }
 
-    /// <summary>Dismiss the menu. Idempotent.</summary>
+    /// <summary>Dismiss the menu for the app, which is not the user canceling it. Idempotent.</summary>
     public void Hide()
     {
+        if (_session is { } session) session.Canceled = null;
+        Dismiss();
+    }
+
+    private void Dismiss()
+    {
         if (_session is not { } session) return;
-        session.Canceled = null; // The app's decision, or the foreground is already elsewhere.
         if (session.Shown)
         {
             if (!session.Closed) session.Menu.Hide(); // OnMenuClosed finishes the session, and runs a clicked item's callback.
@@ -156,8 +161,18 @@ internal sealed class TrayMenuHostWindow : IDisposable
         session.Shown = true;
         // WinUI ignores the placement of a menu shown at a position. The anchor is at the point the
         // menu was asked for, so an explicit placement is relative to it.
-        if (FlyoutPlacement.ShouldApply(session.Placement)) session.Menu.ShowAt(_anchor);
-        else session.Menu.ShowAt(_anchor, new FlyoutShowOptions { Position = new global::Windows.Foundation.Point(0, 0) });
+        try
+        {
+            if (FlyoutPlacement.ShouldApply(session.Placement)) session.Menu.ShowAt(_anchor);
+            else session.Menu.ShowAt(_anchor, new FlyoutShowOptions { Position = new global::Windows.Foundation.Point(0, 0) });
+        }
+        catch
+        {
+            // Nothing opened, so no Closed event will end this session.
+            _session = null;
+            HideAnchorWhenIdle();
+            throw;
+        }
         _native = session;
     }
 
@@ -256,7 +271,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         // where the foreground settled before closing the menu.
         _ = _dispatcher.TryEnqueue(() =>
         {
-            if (ReferenceEquals(_session, session) && !OwnsForeground()) Hide();
+            if (ReferenceEquals(_session, session) && !OwnsForeground()) Dismiss();
         });
     }
 
@@ -271,7 +286,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         // Alt+F4. A closed window cannot anchor the next menu.
         if (_disposed) return;
         args.Cancel = true;
-        Hide();
+        Dismiss();
     }
 
     /// <inheritdoc />

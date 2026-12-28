@@ -385,6 +385,7 @@ internal static class ShutdownPolicyProbe
             WindowIcon.FromRgba(new byte[16 * 16 * 4], 16, 16), "Shutdown Policy Probe"));
         var timer = ReactorApp.UIDispatcher!.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(SettleMs);
+        bool measured = false;
         timer.Tick += (_, _) =>
         {
             var menu = TrayMenuHostWindow.GetOrCreate().MenuForTests;
@@ -397,14 +398,21 @@ internal static class ShutdownPolicyProbe
                     if (throughApplication) Application.Current.Exit();
                     else ReactorApp.Exit();
                 })));
+                // Only the first menu shows whether WinUI fell back to the touch size.
+                if (measured) return;
+                measured = true;
+                if (TrayMenuHostWindow.GetOrCreate().MenuForTests is { } first)
+                    ((MenuFlyoutItem)first.Items[0]).SizeChanged += (_, e) =>
+                    {
+                        Console.WriteLine(FormattableString.Invariant($"ITEM-HEIGHT {e.NewSize.Height}"));
+                        Console.Out.Flush();
+                    };
                 return;
             }
             // Not open yet, or dismissed because something else took the foreground. Once it is gone the
             // branch above shows it again.
             if (!menu.IsOpen || menu.Items[0] is not MenuFlyoutItem { ActualHeight: > 0 } item) return;
             timer.Stop();
-            Console.WriteLine(FormattableString.Invariant($"ITEM-HEIGHT {item.ActualHeight}"));
-            Console.Out.Flush();
             ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(item)
                 .GetPattern(PatternInterface.Invoke)).Invoke();
         };

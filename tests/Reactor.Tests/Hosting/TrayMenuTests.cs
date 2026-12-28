@@ -103,7 +103,8 @@ public class TrayMenuTests
 
         var anchor = TrayPlacement.ContextMenuAnchor(new TrayIconComInterop.POINT { x = x, y = y }, icon);
 
-        Assert.Equal((expectedX, expectedY), (anchor!.Value.x, anchor.Value.y));
+        Assert.NotNull(anchor);
+        Assert.Equal((expectedX, expectedY), (anchor.Value.x, anchor.Value.y));
         Assert.Null(TrayPlacement.ContextMenuAnchor(new TrayIconComInterop.POINT { x = x, y = y }, icon: null));
     }
 

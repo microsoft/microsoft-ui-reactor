@@ -2057,6 +2057,7 @@ internal static class SelfTestFixtureRegistry
         ("TrayMenu_CallbackRunsAfterClose", static harness => new TrayMenuFixtures.CallbackRunsAfterClose(harness)),
         ("TrayMenu_CallbackExceptionReachesTheApp", static harness => new TrayMenuFixtures.CallbackExceptionReachesTheApp(harness)),
         ("TrayMenu_AnchorSurvivesClose", static harness => new TrayMenuFixtures.AnchorSurvivesClose(harness)),
+        ("TrayMenu_ReplacedOrFailedShow", static harness => new TrayMenuFixtures.ReplacedOrFailedShow(harness)),
         ("TrayMenu_OtherContentKeepsTheFlyoutWindow", static harness => new TrayMenuFixtures.OtherContentKeepsTheFlyoutWindow(harness)),
         ("WindowModel_UseOpenWindowReusesByKey", static harness => new WindowModelFixtures.UseOpenWindowReusesByKey(harness)),
         ("WindowModel_MutatorsOwnerAndGuards", static harness => new WindowModelFixtures.WindowMutatorsOwnerAndGuards(harness)),
