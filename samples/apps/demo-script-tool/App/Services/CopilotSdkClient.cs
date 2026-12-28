@@ -32,13 +32,11 @@ namespace DemoScriptTool.App.Services;
 public sealed class CopilotSdkClient : IModelClient, IAsyncDisposable
 {
     /// <summary>
-    /// Default Copilot model. <c>claude-sonnet-4.5</c> is broadly available
-    /// on Copilot Pro+ / enterprise subscriptions and produces high-quality
-    /// code. <c>gpt-5</c> is gated behind specific plan tiers; use the dev
-    /// menu's "Log available Copilot models" to see what your account
-    /// actually has.
+    /// Default Copilot model. Availability depends on plan and policy, and
+    /// Copilot retires older ids; use the dev menu's "Log available Copilot
+    /// models" to see what your account actually has.
     /// </summary>
-    const string DefaultModel = "claude-sonnet-4.5";
+    const string DefaultModel = "claude-sonnet-5.6";
 
     readonly string _model;
     readonly string? _explicitToken;

@@ -57,7 +57,7 @@ public sealed class StepModel
 
     /// <summary>
     /// Model identifier that produced the current code/delta (e.g.
-    /// <c>claude-sonnet-4.5</c>). Persisted alongside the delta sidecar so
+    /// <c>claude-sonnet-5.6</c>). Persisted alongside the delta sidecar so
     /// the provenance footer survives an app restart.
     /// </summary>
     public string? GeneratedBy { get; private set; }

@@ -16,12 +16,19 @@ internal sealed class CopilotRuntimeStartException(Exception inner) : Exception(
 /// </summary>
 internal sealed class CopilotTranslationProvider : ITranslationProvider
 {
+    /// <summary>
+    /// A fast, low-cost model suited to string translation. Copilot retires models, and a
+    /// retired id fails at session.create, so check the retirement history when changing it:
+    /// https://docs.github.com/en/copilot/reference/ai-models/supported-models#model-retirement-history
+    /// </summary>
+    internal const string DefaultModel = "gpt-6-luna";
+
     public string Name => "GitHub Copilot";
 
     private readonly string _model;
     private readonly string? _cliPath;
 
-    /// <param name="model">The model to request; defaults to <c>COPILOT_MODEL</c>, then gpt-5.4-mini.</param>
+    /// <param name="model">The model to request; defaults to <c>COPILOT_MODEL</c>, then <see cref="DefaultModel"/>.</param>
     /// <param name="cliPath">
     /// A Copilot CLI to launch instead of the runtime bundled with <c>mur</c>
     /// (<see cref="CopilotRuntimeResolution.ExplicitCliPath"/>); <c>null</c> uses the bundled one.
@@ -29,12 +36,9 @@ internal sealed class CopilotTranslationProvider : ITranslationProvider
     public CopilotTranslationProvider(string? model = null, string? cliPath = null)
     {
         _cliPath = cliPath;
-        // Default model: gpt-5.4-mini — a fast, low-cost model well-suited to
-        // straightforward string translation (gpt-4o is no longer offered by the
-        // Copilot runtime → session.create fails). Override via --model or COPILOT_MODEL.
         _model = model
             ?? Environment.GetEnvironmentVariable("COPILOT_MODEL")
-            ?? "gpt-5.4-mini";
+            ?? DefaultModel;
     }
 
     public async Task<TranslationResult> TranslateAsync(TranslationBatch batch, CancellationToken ct = default)
