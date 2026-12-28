@@ -20,6 +20,22 @@ internal static class TrayPlacement
         return true;
     }
 
+    /// <summary>
+    /// Where a context-menu request happened. The shell fills in the position in practice but does not
+    /// document it, so <paramref name="reported"/> only counts near the icon. Ten icon widths, because
+    /// <paramref name="icon"/> can be the overflow button while the icon is in the panel above it.
+    /// Null when the icon's own position is unknown.
+    /// </summary>
+    internal static TrayIconComInterop.POINT? ContextMenuAnchor(TrayIconComInterop.POINT reported, RectInt32? icon)
+    {
+        if (icon is not { } rect) return null;
+        int reach = 10 * rect.Width;
+        bool near = reported.x >= rect.X - reach && reported.x <= rect.X + rect.Width + reach
+            && reported.y >= rect.Y - reach && reported.y <= rect.Y + rect.Height + reach;
+        return near ? reported
+            : new TrayIconComInterop.POINT { x = rect.X + rect.Width / 2, y = rect.Y + rect.Height / 2 };
+    }
+
     /// <summary>The work area of the monitor nearest to <paramref name="point"/>, in physical pixels.</summary>
     internal static RectInt32 WorkAreaAt(TrayIconComInterop.POINT point) =>
         DisplayArea.GetFromPoint(new PointInt32(point.x, point.y), DisplayAreaFallback.Nearest)?.WorkArea

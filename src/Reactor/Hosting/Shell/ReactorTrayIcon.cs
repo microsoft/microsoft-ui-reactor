@@ -343,12 +343,23 @@ public sealed class ReactorTrayIcon : IDisposable
         if (flyoutContent is MenuFlyoutContentElement menu)
         {
             TrayFlyoutHostWindow.HideIfShown();
-            TrayMenuHostWindow.GetOrCreate().Show(menu, _callbacks?.Anchor);
+            TrayMenuHostWindow.GetOrCreate().Show(menu, _callbacks?.Anchor, ReturnFocusToTray);
             return;
         }
 
         TrayMenuHostWindow.HideIfShown();
         TrayFlyoutHostWindow.GetOrCreate().Show(flyoutContent, _callbacks?.Anchor);
+    }
+
+    /// <summary>
+    /// Gives the keyboard focus back to the notification area, which the shell asks for when the user
+    /// cancels an icon's menu.
+    /// </summary>
+    private void ReturnFocusToTray()
+    {
+        if (_disposed || !_registered) return;
+        var data = BuildNotifyIconData(_spec, _hIcon, TrayHiddenWindow.GetOrCreate().Hwnd, _shellIconId);
+        _ = TrayIconComInterop.Shell_NotifyIconW(TrayIconComInterop.NIM_SETFOCUS, ref data);
     }
 
     /// <summary>Dismiss the tray menu or flyout. UI-thread only. Idempotent.</summary>

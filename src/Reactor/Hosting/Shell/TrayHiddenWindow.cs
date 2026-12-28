@@ -187,13 +187,19 @@ internal sealed class TrayHiddenWindow : IDisposable
         // window was created from the captured dispatcher), but TryEnqueue is
         // a cheap safe no-op when same-thread execution is fine.
         _dispatcher.TryEnqueue(() =>
+        {
+            // The shell documents the position for clicks and keyboard selection only, not for this one.
+            TrayIconComInterop.POINT? at = mouseMessage == TrayIconComInterop.WM_CONTEXTMENU
+                ? TrayPlacement.ContextMenuAnchor(anchor, TrayIconComInterop.GetIconRect(_hwnd, id))
+                : anchor;
             // Routing lives in TrayNotificationRouter so the
             // notification -> interaction mapping is unit-testable without
             // an HWND or a dispatcher. See its remarks for why the legacy
             // mouse messages are deliberately not routed (issue #1180).
             // DispatchGuarded swallows ordinary callback failures but lets a
             // declined RenderError.Propagate() keep going out (issue #1291).
-            TrayNotificationRouter.DispatchGuarded(hit, TrayNotificationRouter.Classify(mouseMessage), anchor));
+            TrayNotificationRouter.DispatchGuarded(hit, TrayNotificationRouter.Classify(mouseMessage), at);
+        });
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]

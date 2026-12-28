@@ -378,6 +378,8 @@ internal static class ShutdownPolicyProbe
 
     private static void ExitFromTrayMenu(bool throughApplication)
     {
+        // A machine without a mouse, such as a CI runner, reports the same cursor state as touch.
+        TrayMenuHostWindow.IsTouchForTests = false;
         OpenProbeWindow("Shutdown Policy Probe (tray menu)");
         var tray = ReactorApp.OpenTrayIcon(new TrayIconSpec(
             WindowIcon.FromRgba(new byte[16 * 16 * 4], 16, 16), "Shutdown Policy Probe"));

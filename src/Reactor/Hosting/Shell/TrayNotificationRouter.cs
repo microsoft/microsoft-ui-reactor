@@ -89,6 +89,8 @@ internal static class TrayNotificationRouter
         TrayCallbackEntry entry, TrayCallbackKind kind, TrayIconComInterop.POINT? anchor = null)
     {
         using var propagationScope = Core.RenderErrorDispatch.EnterPropagationScope();
+        // A handler that pumps messages can receive another callback for the same icon.
+        var enclosing = entry.Anchor;
         entry.Anchor = anchor;
         try
         {
@@ -100,7 +102,7 @@ internal static class TrayNotificationRouter
         }
         finally
         {
-            entry.Anchor = null;
+            entry.Anchor = enclosing;
         }
     }
 }

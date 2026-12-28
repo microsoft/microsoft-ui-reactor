@@ -168,6 +168,7 @@ internal static class TrayMenuFixtures
 
     internal class OpensWhereTheIconWasClicked(Harness h) : TrayMenuFixture(h)
     {
+        private const uint NIN_SELECT = 0x0400;
         private const uint WM_CONTEXTMENU = 0x007B;
 
         [DllImport("user32.dll")]
@@ -185,21 +186,29 @@ internal static class TrayMenuFixtures
                 y = work.Y + work.Height / 2,
             };
             Element content = MenuItems(MenuItem("Menu"));
+            tray.Click += (_, _) => tray.ShowFlyout(content);
             tray.RightClick += (_, _) => tray.ShowFlyout(content);
 
-            Click();
+            Post(NIN_SELECT);
             H.Check("TrayMenu_Clicked_MenuOpensThere", await Harness.WaitForWithin(
                 () => Host.MenuForTests is not null && IsAt(Host.HwndForTests, clicked), 5000));
 
             content = TextBlock("content");
-            Click();
+            Post(NIN_SELECT);
             H.Check("TrayMenu_Clicked_FlyoutOpensThere", await Harness.WaitForWithin(
                 () => IsAt(WinRT.Interop.WindowNative.GetWindowHandle(TrayFlyoutHostWindow.GetOrCreate().WindowForTests), clicked,
                     TrayFlyoutHostWindow.GetOrCreate().WindowForTests.AppWindow.Size, work), 5000));
 
-            void Click() => PostMessageW(TrayHiddenWindow.GetOrCreate().Hwnd, TrayHiddenWindow.TrayCallbackMessage,
+            // The shell does not document a position for a context menu, so one far from the icon is not used.
+            content = MenuItems(MenuItem("Context menu"));
+            Post(WM_CONTEXTMENU);
+            H.Check("TrayMenu_ContextMenu_IgnoresAFarPosition", await Harness.WaitForWithin(
+                () => Host.MenuForTests is { Items: [WinUI.MenuFlyoutItem { Text: "Context menu" }] }
+                    && !IsAt(Host.HwndForTests, clicked), 5000));
+
+            void Post(uint notification) => PostMessageW(TrayHiddenWindow.GetOrCreate().Hwnd, TrayHiddenWindow.TrayCallbackMessage,
                 (nint)(uint)(((clicked.y & 0xFFFF) << 16) | (clicked.x & 0xFFFF)),
-                (nint)((tray.ShellIconIdForTests << 16) | WM_CONTEXTMENU));
+                (nint)((tray.ShellIconIdForTests << 16) | notification));
         }
 
         private static bool IsAt(nint hwnd, TrayIconComInterop.POINT point) =>
@@ -255,6 +264,21 @@ internal static class TrayMenuFixtures
     {
         protected override async Task RunAsync(ReactorTrayIcon tray)
         {
+            int canceled = 0;
+            Host.Show(MenuItems(MenuItem("Cancel me")), canceled: () => canceled++);
+            await Harness.WaitForWithin(() => Host.MenuForTests is { IsOpen: true }, 5000);
+            bool foreground = ForegroundWindow.Get() == Host.HwndForTests;
+            Host.MenuForTests?.Hide(); // the way WinUI closes it for Esc, not through the host
+            await WaitUntilHidden();
+            if (foreground) H.Check("TrayMenu_Foreground_CancelIsReported", canceled == 1, $"canceled={canceled}");
+            else H.Skip("TrayMenu_Foreground_CancelIsReported", "this process can't take the foreground here");
+
+            Host.Show(MenuItems(MenuItem("Hide me")), canceled: () => canceled += 10);
+            await Harness.WaitForWithin(() => Host.MenuForTests is { IsOpen: true }, 5000);
+            tray.HideFlyout();
+            await WaitUntilHidden();
+            H.Check("TrayMenu_HideFlyout_IsNotACancel", canceled < 10, $"canceled={canceled}");
+
             var menu = await Open(tray, MenuSubItem("More", MenuItem("Nested")), MenuItem("Other"));
             if (menu is not { IsOpen: true } || ForegroundWindow.Get() != Host.HwndForTests)
             {

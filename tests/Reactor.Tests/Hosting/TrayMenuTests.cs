@@ -75,6 +75,38 @@ public class TrayMenuTests
         Assert.Null(entry.Anchor);
     }
 
+    [Fact]
+    public void A_Nested_Callback_Keeps_The_Position_Of_The_Enclosing_One()
+    {
+        TrayIconComInterop.POINT? inner = null, afterInner = null;
+        var entry = new TrayCallbackEntry();
+        entry.OnClick = () => inner = entry.Anchor;
+        entry.OnRightClick = () =>
+        {
+            TrayNotificationRouter.DispatchGuarded(entry, TrayCallbackKind.Click, new TrayIconComInterop.POINT { x = 1 });
+            afterInner = entry.Anchor;
+        };
+
+        TrayNotificationRouter.DispatchGuarded(entry, TrayCallbackKind.RightClick, new TrayIconComInterop.POINT { x = 2 });
+
+        Assert.Equal((1, 2), (inner!.Value.x, afterInner!.Value.x));
+    }
+
+    [Theory]
+    [InlineData(1010, 1050, 1010, 1050)] // on the icon
+    [InlineData(1010, 900, 1010, 900)]   // in the overflow panel above its button
+    [InlineData(0, 0, 1012, 1060)]       // nothing usable: the middle of the icon
+    [InlineData(-900, 1050, 1012, 1060)]
+    public void A_Context_Menu_Position_Counts_Only_Near_The_Icon(int x, int y, int expectedX, int expectedY)
+    {
+        var icon = new RectInt32(1000, 1040, 24, 40);
+
+        var anchor = TrayPlacement.ContextMenuAnchor(new TrayIconComInterop.POINT { x = x, y = y }, icon);
+
+        Assert.Equal((expectedX, expectedY), (anchor!.Value.x, anchor.Value.y));
+        Assert.Null(TrayPlacement.ContextMenuAnchor(new TrayIconComInterop.POINT { x = x, y = y }, icon: null));
+    }
+
     [Theory]
     [InlineData(100, 200, 100, 200)]     // fits: opens at the cursor
     [InlineData(1910, 200, 1640, 200)]   // right edge

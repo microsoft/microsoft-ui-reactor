@@ -43,6 +43,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         internal required WinUI.MenuFlyout Menu { get; init; }
         internal required FlyoutPlacementMode Placement { get; init; }
         internal List<Action> Pending { get; } = [];
+        internal Action? Canceled { get; set; }
         internal bool Shown { get; set; }
         internal bool Closed { get; set; }
     }
@@ -107,14 +108,16 @@ internal sealed class TrayMenuHostWindow : IDisposable
 
     /// <summary>
     /// Open <paramref name="content"/> as a menu at <paramref name="at"/> or else at the cursor,
-    /// replacing the open one. UI-thread only.
+    /// replacing the open one. <paramref name="canceled"/> runs when the user closes it without
+    /// choosing anything or going to another window, as with Esc. UI-thread only.
     /// </summary>
-    public void Show(MenuFlyoutContentElement content, TrayIconComInterop.POINT? at = null)
+    public void Show(MenuFlyoutContentElement content, TrayIconComInterop.POINT? at = null, Action? canceled = null)
     {
         ArgumentNullException.ThrowIfNull(content);
         if (_disposed) return;
 
         _session = CreateMenuSession(content);
+        _session.Canceled = canceled;
         _native?.Menu.Hide();
 
         try
@@ -133,6 +136,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
     public void Hide()
     {
         if (_session is not { } session) return;
+        session.Canceled = null; // The app's decision, or the foreground is already elsewhere.
         if (session.Shown)
         {
             if (!session.Closed) session.Menu.Hide(); // OnMenuClosed finishes the session, and runs a clicked item's callback.
@@ -214,6 +218,8 @@ internal sealed class TrayMenuHostWindow : IDisposable
             _native = null;
             try
             {
+                if (session.Pending.Count == 0 && ReferenceEquals(_session, session) && GetForegroundWindow() == _hwnd)
+                    session.Canceled?.Invoke();
                 foreach (var callback in session.Pending) RunCallback(callback);
             }
             finally
