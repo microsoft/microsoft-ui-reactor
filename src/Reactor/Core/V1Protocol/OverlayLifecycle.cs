@@ -508,6 +508,9 @@ internal static class OverlayLifecycle
 
     private static void ReleaseFlyout(Reconciler reconciler, FrameworkElement target, WinPrim.FlyoutBase flyout)
     {
+        if (Reconciler.TryGetReactorState(target, out var retainedState)
+            && ReferenceEquals(retainedState.CommandBarFlyoutCommands?.Flyout, flyout))
+            retainedState.CommandBarFlyoutCommands = null;
         flyout.ClearValue(FlyoutOwnerProperty);
         // Left open, it would stay on screen after its target is gone.
         if (flyout.IsOpen) flyout.Hide();
@@ -863,6 +866,38 @@ internal static class OverlayLifecycle
 
     // ── CommandBarFlyout ────────────────────────────────────────────────
 
+    internal sealed class CommandBarFlyoutCommands(WinUI.CommandBarFlyout flyout, int capacity)
+    {
+        internal WinUI.CommandBarFlyout Flyout { get; } = flyout;
+        internal List<WinUI.ICommandBarElement> Items { get; } = new(capacity);
+    }
+
+    private static void PopulateCommandBarFlyout(Reconciler reconciler, FrameworkElement target,
+        WinUI.CommandBarFlyout flyout, CommandBarFlyoutElement element)
+    {
+        // Publish an empty replacement first, then retain each command before handing it to
+        // the native collection. Replacing the snapshot also drops old commands and callbacks.
+        var retained = new CommandBarFlyoutCommands(flyout,
+            (element.PrimaryCommands?.Length ?? 0) + (element.SecondaryCommands?.Length ?? 0));
+        Reconciler.GetOrCreateReactorState(target).CommandBarFlyoutCommands = retained;
+        flyout.PrimaryCommands.Clear();
+        flyout.SecondaryCommands.Clear();
+        if (element.PrimaryCommands is not null)
+            foreach (var command in element.PrimaryCommands)
+            {
+                var control = MenuCommandFactory.CreateAppBarItem(command, reconciler);
+                retained.Items.Add(control);
+                flyout.PrimaryCommands.Add(control);
+            }
+        if (element.SecondaryCommands is not null)
+            foreach (var command in element.SecondaryCommands)
+            {
+                var control = MenuCommandFactory.CreateAppBarItem(command, reconciler);
+                retained.Items.Add(control);
+                flyout.SecondaryCommands.Add(control);
+            }
+    }
+
     public static UIElement? MountCommandBarFlyout(Reconciler reconciler, CommandBarFlyoutElement cbf, Action requestRerender)
     {
         var target = reconciler.Mount(cbf.Target, requestRerender);
@@ -871,10 +906,7 @@ internal static class OverlayLifecycle
             PrepareFlyout(reconciler, targetFe, null, out _);
             var flyout = new WinUI.CommandBarFlyout();
             FlyoutPlacement.Apply(flyout, cbf.Placement);
-            if (cbf.PrimaryCommands is not null)
-                foreach (var cmd in cbf.PrimaryCommands) flyout.PrimaryCommands.Add(MenuCommandFactory.CreateAppBarItem(cmd, reconciler));
-            if (cbf.SecondaryCommands is not null)
-                foreach (var cmd in cbf.SecondaryCommands) flyout.SecondaryCommands.Add(MenuCommandFactory.CreateAppBarItem(cmd, reconciler));
+            PopulateCommandBarFlyout(reconciler, targetFe, flyout, cbf);
             Reconciler.SetDecoratorElementTag(targetFe, cbf);
             // SetFlyoutOnControl (not SetAttachedFlyout) so clicking a Button/SplitButton
             // target opens the flyout natively, matching Flyout and MenuFlyout. WinUI's
@@ -923,10 +955,7 @@ internal static class OverlayLifecycle
             {
                 var flyout = new WinUI.CommandBarFlyout();
                 FlyoutPlacement.Apply(flyout, n.Placement);
-                if (n.PrimaryCommands is not null)
-                    foreach (var cmd in n.PrimaryCommands) flyout.PrimaryCommands.Add(MenuCommandFactory.CreateAppBarItem(cmd, reconciler));
-                if (n.SecondaryCommands is not null)
-                    foreach (var cmd in n.SecondaryCommands) flyout.SecondaryCommands.Add(MenuCommandFactory.CreateAppBarItem(cmd, reconciler));
+                PopulateCommandBarFlyout(reconciler, targetFe, flyout, n);
                 InstallFlyout(reconciler, targetFe, flyout);
                 Reconciler.ApplySetters(n.Setters, flyout);
                 existing = flyout;
@@ -935,14 +964,7 @@ internal static class OverlayLifecycle
             {
                 FlyoutPlacement.Apply(existing, n.Placement);
                 if (commandsChanged)
-                {
-                    existing.PrimaryCommands.Clear();
-                    existing.SecondaryCommands.Clear();
-                    if (n.PrimaryCommands is not null)
-                        foreach (var cmd in n.PrimaryCommands) existing.PrimaryCommands.Add(MenuCommandFactory.CreateAppBarItem(cmd, reconciler));
-                    if (n.SecondaryCommands is not null)
-                        foreach (var cmd in n.SecondaryCommands) existing.SecondaryCommands.Add(MenuCommandFactory.CreateAppBarItem(cmd, reconciler));
-                }
+                    PopulateCommandBarFlyout(reconciler, targetFe, existing, n);
                 Reconciler.ApplySetters(n.Setters, existing);
             }
             if (n.IsOpen && !o.IsOpen) ShowFlyoutWhenReady(targetFe, existing, IsStillRequestingOpen);

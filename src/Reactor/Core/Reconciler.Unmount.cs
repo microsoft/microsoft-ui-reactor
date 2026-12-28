@@ -477,7 +477,10 @@ public sealed partial class Reconciler
         static void Release(UIElement control)
         {
             if (control is FrameworkElement fe && TryGetReactorState(fe, out var state))
+            {
                 state.Wrapper = null;
+                state.CommandBarFlyoutCommands = null;
+            }
             ForEachReactorChildControl(control, Release);
         }
     }
