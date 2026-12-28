@@ -1661,6 +1661,76 @@ internal static class RenderErrorHandlerFixtures
             }));
     }
 
+    private static int s_replacedCleanups;
+    private static bool s_effectThrows;
+    private static bool s_replacementSawCleanup;
+
+    private sealed class ReplacesItselfComponent : Component
+    {
+        public override Element Render()
+        {
+            UseEffect(() =>
+            {
+                global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate()
+                    .Show(Component<ReplacementComponent>());
+                return () => s_replacedCleanups++;
+            }, Array.Empty<object>());
+            UseEffect(() =>
+            {
+                if (s_effectThrows) throw new InvalidOperationException("later effect boom");
+            }, Array.Empty<object>());
+            return TextBlock("Replaced");
+        }
+    }
+
+    private sealed class ReplacementComponent : Component
+    {
+        public override Element Render()
+        {
+            s_replacementSawCleanup = s_replacedCleanups == 1;
+            return TextBlock("Replacement");
+        }
+    }
+
+    // A flyout replaced by its own first effect is torn down before the replacement mounts on the same
+    // window, whether or not its mount succeeds.
+    internal class TrayFlyout_ReplacedWhileMounting(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => WithDefault(e => { e.Propagate(); return null; }, () =>
+            WithUnhandledCallback(_ => false, async () =>
+            {
+                try
+                {
+                    await Run("Mounted", throws: false);
+                    await Run("MountFailed", throws: true);
+                }
+                finally
+                {
+                    s_effectThrows = false;
+                    global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.ResetForTests();
+                }
+            }));
+
+        private async Task Run(string name, bool throws)
+        {
+            global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.ResetForTests();
+            s_replacedCleanups = 0;
+            s_replacementSawCleanup = false;
+            s_effectThrows = throws;
+            var flyout = global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate();
+            Exception? escaped = null;
+            try { flyout.Show(Component<ReplacesItselfComponent>()); }
+            catch (InvalidOperationException ex) { escaped = ex; }
+            H.Check($"RenderErrorHandler_TrayFlyout_{name}_Error",
+                escaped?.Message == (throws ? "later effect boom" : null), escaped?.Message ?? "(nothing escaped)");
+            H.Check($"RenderErrorHandler_TrayFlyout_{name}_ReplacementMounts", await Harness.WaitForWithin(
+                () => FindTextIn(flyout.WindowForTests.Content, "Replacement") is not null, 5000));
+            H.Check($"RenderErrorHandler_TrayFlyout_{name}_TornDownFirst",
+                s_replacementSawCleanup && s_replacedCleanups == 1,
+                $"sawCleanup={s_replacementSawCleanup} cleanups={s_replacedCleanups}");
+        }
+    }
+
     // Replacing or releasing a failed tree finishes its teardown even when one cleanup throws:
     // the host forgets that tree afterwards, so a cleanup skipped here would leak for good.
     // Covers replacement by an app fallback and release on a handled Propagate().

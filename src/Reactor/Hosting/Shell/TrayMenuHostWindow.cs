@@ -100,6 +100,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         var exStyle = (long)NativeWindowLong.GetWindowLongPtr(_hwnd, GWL_EXSTYLE);
         NativeWindowLong.SetWindowLongPtr(_hwnd, GWL_EXSTYLE, (nint)(exStyle | WS_EX_LAYERED | WS_EX_TRANSPARENT));
         _ = SetLayeredWindowAttributes(_hwnd, 0, 0, LWA_ALPHA);
+        _appWindow.Resize(new global::Windows.Graphics.SizeInt32(1, 1));
 
         _window.Activated += OnActivated;
         _appWindow.Closing += OnClosing;

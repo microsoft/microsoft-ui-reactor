@@ -66,6 +66,7 @@ internal static class SelfTestFixtureRegistry
         ("RenderErrorHandler_HostFallback_WindowFollowsContent", static harness => new RenderErrorHandlerFixtures.HostFallback_WindowFollowsContent(harness)),
         ("RenderErrorHandler_HostControl_ActivationFailureFallbackRerenders", static harness => new RenderErrorHandlerFixtures.HostControl_ActivationFailureFallbackRerenders(harness)),
         ("RenderErrorHandler_TrayFlyout_DeclinedPropagationFinishesTeardown", static harness => new RenderErrorHandlerFixtures.TrayFlyout_DeclinedPropagationFinishesTeardown(harness)),
+        ("RenderErrorHandler_TrayFlyout_ReplacedWhileMounting", static harness => new RenderErrorHandlerFixtures.TrayFlyout_ReplacedWhileMounting(harness)),
         ("RenderErrorHandler_HostFallback_TeardownIsolatesThrowingCleanups", static harness => new RenderErrorHandlerFixtures.HostFallback_TeardownIsolatesThrowingCleanups(harness)),
         ("RenderErrorHandler_ChildUpdate_CustomFallback", static harness => new RenderErrorHandlerFixtures.ChildUpdate_CustomFallback(harness)),
         ("RenderErrorHandler_ChildEffect_SourceEffects", static harness => new RenderErrorHandlerFixtures.ChildEffect_SourceEffects(harness)),

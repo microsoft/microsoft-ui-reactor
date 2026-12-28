@@ -39,6 +39,9 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     private int _generation;
     // The host inside its first Mount. Its effects have no cleanups to run until that returns.
     private ReactorHost? _mounting;
+    // Content shown by the first effects of the mounting one. Two hosts must not share the window, so
+    // it waits until that one is disposed.
+    private (Element Content, TrayIconComInterop.POINT? At)? _next;
 
     /// <summary>Acquire the per-process host, creating it on first call. UI-thread only.</summary>
     public static TrayFlyoutHostWindow GetOrCreate()
@@ -119,21 +122,42 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         if (_disposed) return;
         ArgumentNullException.ThrowIfNull(flyoutContent);
 
+        int generation = ++_generation;
+        if (_mounting is not null)
+        {
+            _next = (flyoutContent, at);
+            return;
+        }
+
         // Tear down the previous mount before re-mounting so the flyout gets
         // a fresh hook state per invocation.
-        int generation = ++_generation;
+        _next = null;
         DisposeHost();
         if (generation != _generation) return; // a cleanup showed or hid something
 
         var host = _host = new ReactorHost(_window);
-        var enclosing = _mounting;
         _mounting = host;
-        try { host.Mount(_ => flyoutContent); }
-        finally { _mounting = enclosing; }
-        if (generation != _generation) // a first effect did
+        bool mounted = false;
+        try
         {
-            if (ReferenceEquals(_host, host)) _host = null;
-            DisposeQuietly(host);
+            host.Mount(_ => flyoutContent);
+            mounted = true;
+        }
+        finally
+        {
+            _mounting = null;
+            if (generation != _generation) // a first effect did
+            {
+                if (ReferenceEquals(_host, host)) _host = null;
+                // A failed cleanup must not hide the error the mount is failing with.
+                try { DisposeQuietly(host); }
+                catch when (!mounted) { }
+                if (!mounted) _ = _window.DispatcherQueue.TryEnqueue(ShowNext);
+            }
+        }
+        if (generation != _generation)
+        {
+            ShowNext();
             return;
         }
 
@@ -167,10 +191,18 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayFlyout Activate failed: {ex.Message}"); }
     }
 
+    private void ShowNext()
+    {
+        if (_next is not { } next) return;
+        _next = null;
+        Show(next.Content, next.At);
+    }
+
     /// <summary>Hide the flyout without disposing the cached host window. Idempotent.</summary>
     public void Hide()
     {
         _generation++;
+        _next = null;
         if (!_isShowing) return;
         _isShowing = false;
         try { _appWindow.Hide(); }

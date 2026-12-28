@@ -130,7 +130,7 @@ internal static class TrayMenuFixtures
 
         protected override async Task RunAsync(ReactorTrayIcon tray)
         {
-            TrayIconComInterop.GetCursorPos(out var before);
+            bool hasCursor = TrayIconComInterop.GetCursorPos(out var before); // not on a locked desktop
             tray.ShowFlyout(MenuItems(MenuItem("Default")));
             TrayIconComInterop.GetCursorPos(out var cursor);
             GetWindowRect(Host.HwndForTests, out var rect);
@@ -139,13 +139,13 @@ internal static class TrayMenuFixtures
                 $"{rect.Right - rect.Left}x{rect.Bottom - rect.Top}");
             H.Check("TrayMenu_Anchor_IsTransparent",
                 GetLayeredWindowAttributes(Host.HwndForTests, out _, out var alpha, out _) && alpha == 0);
-            if (before.x == cursor.x && before.y == cursor.y)
+            if (hasCursor && before.x == cursor.x && before.y == cursor.y)
             {
                 var expected = TrayPlacement.ClampToWorkArea(cursor, 1, 1, work);
                 H.Check("TrayMenu_Anchor_IsAtTheCursor", rect.Left == expected.X && rect.Top == expected.Y,
                     $"anchor {rect.Left},{rect.Top} expected {expected.X},{expected.Y}");
             }
-            else H.Skip("TrayMenu_Anchor_IsAtTheCursor", "the cursor moved while the menu was being shown");
+            else H.Skip("TrayMenu_Anchor_IsAtTheCursor", "there is no cursor, or it moved while the menu was being shown");
 
             // Room for the menu on both sides of the anchor, so neither position gets flipped.
             const int Room = 600;
