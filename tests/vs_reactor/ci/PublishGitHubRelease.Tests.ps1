@@ -186,6 +186,8 @@ try {
     # A zero-width joiner makes a different name that culture-aware comparison treats as the same.
     $lookalike = New-Package 'lookalike.nupkg' @{ 'lib/a.dll' = 'a'; "lib/a$([char] 0x200D).dll" = 'evil'; 'a.nuspec' = 'n' }
     Assert-True ((Get-Error { Assert-SamePackageContents $signed $lookalike 'p' }) -match 'Different files') 'An extra file with a look-alike name must be refused.'
+    $fakeSignature = New-Package 'fake-signature.nupkg' @{ 'lib/a.dll' = 'a'; 'a.nuspec' = 'n'; '.signature.p7s' = 'author'; ".signature$([char] 0x200D).p7s" = 'evil' }
+    Assert-True ((Get-Error { Assert-SamePackageContents $signed $fakeSignature 'p' }) -match 'Different files') 'Only the real signature file may be left out of the comparison.'
 
     # --- Assert-PackagesOnNuGetOrg, with nuget.org and the signature check stubbed ---
     $script:Requested = @(); $script:AuthorChecked = @(); $script:Serve = @{}

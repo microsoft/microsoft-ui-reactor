@@ -277,7 +277,7 @@ function Get-PackageFileHashes([string] $package) {
     $zip = [System.IO.Compression.ZipFile]::OpenRead($package)
     try {
         foreach ($entry in $zip.Entries) {
-            if ($entry.FullName -ceq '.signature.p7s') { continue }
+            if ([string]::Equals($entry.FullName, '.signature.p7s', [System.StringComparison]::Ordinal)) { continue }
             $stream = $entry.Open()
             try { $hashes.Add($entry.FullName, [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($stream))) }
             finally { $stream.Dispose() }
