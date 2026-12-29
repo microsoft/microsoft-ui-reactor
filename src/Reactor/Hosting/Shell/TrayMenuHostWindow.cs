@@ -36,8 +36,11 @@ internal sealed class TrayMenuHostWindow : IDisposable
     // The session whose menu WinUI has open or is still closing. Differs from _session while a menu
     // is being replaced or after a waiting one was hidden.
     private Session? _native;
-    // Queued menus nobody is waiting for. They still open for a moment, against this window.
-    private int _abandoned;
+    // Runs while a queued menu nobody is waiting for could still open against this window. WinUI opens
+    // it once the flyout ahead of it has closed, or drops it without an event when another one is
+    // queued, so only time tells that it is gone. Far longer than a flyout takes to close.
+    private readonly DispatcherQueueTimer _abandonedTimer;
+    private static readonly TimeSpan AbandonedMenuTimeout = TimeSpan.FromSeconds(2);
     private bool _disposed;
 
     /// <summary>One shown menu, and the item callbacks waiting for it to close.</summary>
@@ -51,7 +54,6 @@ internal sealed class TrayMenuHostWindow : IDisposable
         /// <summary>WinUI has not opened it yet, because another flyout of the app is still closing.</summary>
         internal bool Queued { get; set; }
         internal bool Dismissed { get; set; }
-        internal bool Abandoned { get; set; }
         internal bool Closed { get; set; }
     }
 
@@ -110,6 +112,11 @@ internal sealed class TrayMenuHostWindow : IDisposable
         _ = SetLayeredWindowAttributes(_hwnd, 0, 0, LWA_ALPHA);
         _appWindow.Resize(new global::Windows.Graphics.SizeInt32(1, 1));
 
+        _abandonedTimer = _dispatcher.CreateTimer();
+        _abandonedTimer.Interval = AbandonedMenuTimeout;
+        _abandonedTimer.IsRepeating = false;
+        _abandonedTimer.Tick += (_, _) => HideAnchorWhenIdle();
+
         _window.Activated += OnActivated;
         _appWindow.Closing += OnClosing;
         _anchor.Loaded += OnAnchorLoaded;
@@ -164,10 +171,9 @@ internal sealed class TrayMenuHostWindow : IDisposable
 
     private void AbandonNative()
     {
-        if (_native is not { } queued) return;
+        if (_native is null) return;
         _native = null;
-        queued.Abandoned = true;
-        _abandoned++;
+        _abandonedTimer.Start();
     }
 
     // WinUI can't cancel a queued menu, so its Opened handler closes it.
@@ -259,7 +265,6 @@ internal sealed class TrayMenuHostWindow : IDisposable
     {
         if (session.Closed) return;
         session.Closed = true;
-        if (session.Abandoned) _abandoned--;
         // Out of the Closed event as well, so neither a callback nor the next menu runs with WinUI
         // still closing this one.
         _ = _dispatcher.TryEnqueue(() =>
@@ -309,7 +314,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
 
     private void ReleaseWhenIdle()
     {
-        if (_disposed || !IsIdle || _abandoned > 0) return;
+        if (_disposed || !IsIdle || _abandonedTimer.IsRunning) return;
         if (ReferenceEquals(s_instance, this)) s_instance = null;
         Dispose();
     }
@@ -346,6 +351,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         _session = null;
         _native?.Menu.Hide();
         _disposed = true;
+        _abandonedTimer.Stop();
         _window.Activated -= OnActivated;
         _appWindow.Closing -= OnClosing;
         _anchor.Loaded -= OnAnchorLoaded;

@@ -316,6 +316,19 @@ internal static class TrayMenuFixtures
 
             menu = await Open(tray, MenuItem("Next"));
             H.Check("TrayMenu_BehindAppFlyout_CanShowAgain", menu?.IsOpen == true);
+            tray.HideFlyout();
+            await WaitUntilHidden();
+
+            // The second menu takes the first one's place in WinUI's queue, and the first gets no events.
+            Application.Current.DispatcherShutdownMode = DispatcherShutdownMode.OnLastWindowClose;
+            flyout.ShowAt(target);
+            await Harness.WaitForWithin(() => flyout.IsOpen, 5000);
+            flyout.Hide();
+            tray.ShowFlyout(MenuItems(MenuItem("Superseded")));
+            tray.ShowFlyout(MenuItems(MenuItem("Hidden as well")));
+            tray.HideFlyout();
+            H.Check("TrayMenu_BehindAppFlyout_AnchorIsReleased",
+                await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 10000));
             H.SetContent(null);
         }
     }
