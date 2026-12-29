@@ -107,7 +107,11 @@ internal sealed class Harness
         Grid.SetRow(titleBarArea, 0);
         rootGrid.Children.Add(titleBarArea);
 
-        _contentArea = new Border();
+        // Keeps the machine's real mouse out of the fixtures: WinUI raises PointerEntered on
+        // whatever mounts under a resting cursor, which changes hover state a fixture drives through
+        // its Simulate* hooks (issue #1991). Fixtures never send real input; that is the E2E tier's
+        // job. Popups, flyouts and other windows are outside this subtree and still see the mouse.
+        _contentArea = new Border { IsHitTestVisible = false };
         Grid.SetRow(_contentArea, 1);
         rootGrid.Children.Add(_contentArea);
 

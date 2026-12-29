@@ -230,6 +230,15 @@ internal static class OverlaySeamCoverageFixtures
             H.SetContent(overlay);
             await Harness.Render();
 
+            // The machine's real mouse must not reach the overlay: it shares the reveal flag with
+            // the Simulate* hooks below (issue #1991).
+            var centre = overlay.TransformToVisual(null)
+                .TransformPoint(new Point(overlay.ActualWidth / 2, overlay.ActualHeight / 2));
+            H.Check("Overlay_RealPointerCannotReach",
+                overlay.ActualWidth > 1
+                && !Microsoft.UI.Xaml.Media.VisualTreeHelper
+                    .FindElementsInHostCoordinates(centre, H.Window.Content).Contains(overlay));
+
             // Before any enter, the inner cluster is masked.
             H.Check("Overlay_GroupInner_StartsHidden", !overlay.IsGroupOverlayRevealedForTest);
 
