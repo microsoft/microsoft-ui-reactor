@@ -336,6 +336,9 @@ public sealed class ReactorTrayIcon : IDisposable
     /// The callback of a menu item runs just after the menu has closed, so it
     /// can call <see cref="ReactorApp.Exit"/>. Only a menu passed directly
     /// opens as one: a component that returns <c>MenuItems(...)</c> does not.
+    /// Windows can keep a menu or flyout from taking the focus when the app
+    /// shows it without a click on the icon. A click outside may then not
+    /// close it, so close it with <see cref="HideFlyout"/>.
     /// </remarks>
     [UIThreadOnly]
     public void ShowFlyout(Element flyoutContent)
@@ -351,7 +354,6 @@ public sealed class ReactorTrayIcon : IDisposable
         if (flyoutContent is MenuFlyoutContentElement { Placement: var placement } && !Enum.IsDefined(placement))
             throw new ArgumentOutOfRangeException(nameof(flyoutContent), placement, "Unknown flyout placement.");
 
-        int request = ++ShowRequests;
         if (flyoutContent is MenuFlyoutContentElement menu)
         {
             // The focus was in the notification area only if the shell reported the interaction.
@@ -359,6 +361,8 @@ public sealed class ReactorTrayIcon : IDisposable
                 _callbacks is { IsDispatching: true } ? ReturnFocusToTray : null,
                 replace: () =>
                 {
+                    // Only once the menu is built: one that can't be must not count as a newer request.
+                    int request = ++ShowRequests;
                     TrayFlyoutHostWindow.HideIfShown();
                     return request == ShowRequests; // or a cleanup of the flyout showed something else
                 },
@@ -366,6 +370,7 @@ public sealed class ReactorTrayIcon : IDisposable
             return;
         }
 
+        ++ShowRequests;
         TrayMenuHostWindow.HideIfShown();
         TrayFlyoutHostWindow.GetOrCreate().Show(flyoutContent, _callbacks?.Anchor);
     }

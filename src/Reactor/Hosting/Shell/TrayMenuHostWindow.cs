@@ -131,7 +131,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
     /// replacing the open one. <paramref name="canceled"/> runs when the user closes it without
     /// choosing anything or going to another window, as with Esc. <paramref name="replace"/> closes
     /// what the menu replaces once the menu is built, and returns false to not show it.
-    /// <paramref name="isTouch"/> is whether the click is known to come from touch or a pen. UI-thread only.
+    /// <paramref name="isTouch"/> is whether the click is known to come from touch. UI-thread only.
     /// </summary>
     public void Show(MenuFlyoutContentElement content, TrayIconComInterop.POINT? at = null, Action? canceled = null,
         Func<bool>? replace = null, bool isTouch = false)

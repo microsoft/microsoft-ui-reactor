@@ -985,9 +985,9 @@ public static event EventHandler<ReactorTrayIcon>? TrayIconClosed;
   menu, and the app may exit from the callback. Items are
   compact for the mouse and tall for touch. Reactor decides that itself, because
   the shell receives the click and WinUI has no input to go by. The hidden tray
-  window listens for raw touch and pen input and compares its time with the
-  click's. The cursor's touch state is only a fallback: over Remote Desktop it
-  changes after the menu has opened.
+  window listens for raw touch input and compares its time with the click's. The
+  cursor's touch state is the fallback, and the only sign of a pen: over Remote
+  Desktop it changes after the menu has opened.
 - Any other element is mounted in a fixed-size flyout window, through the
   reconciler exactly like the rest of Reactor.
 

@@ -81,6 +81,14 @@ internal static class TrayMenuFixtures
             return menu;
         }
 
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsWindow(nint hWnd);
+
+        /// <summary>Waits until the anchor is gone, and <paramref name="hwnd"/> with it: an open window keeps the app running.</summary>
+        protected static Task<bool> WaitUntilReleased(nint hwnd, int timeout) =>
+            Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests && !IsWindow(hwnd), timeout);
+
         protected static Task<bool> WaitUntilHidden() =>
             Harness.WaitForWithin(() => Host.MenuForTests is null && !Host.IsAnchorVisibleForTests, 5000);
 
@@ -239,7 +247,29 @@ internal static class TrayMenuFixtures
     {
         private const uint WM_INPUT = 0x00FF;
         private const uint NIN_SELECT = 0x0400;
+        private const ushort Digitizers = 0x0D;
         private const ushort Touch = 0x04;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RAWINPUTDEVICE { public ushort UsagePage; public ushort Usage; public uint Flags; public nint Target; }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool RegisterRawInputDevices(in RAWINPUTDEVICE device, uint count, uint size);
+
+        /// <summary>Registers as an app would, for touch screens or for all digitizers. A zero <paramref name="hwnd"/> removes it.</summary>
+        private static bool RegisterForApp(bool all, nint hwnd)
+        {
+            const uint RIDEV_REMOVE = 0x01, RIDEV_PAGEONLY = 0x20, RIDEV_INPUTSINK = 0x100;
+            var device = new RAWINPUTDEVICE
+            {
+                UsagePage = Digitizers,
+                Usage = all ? (ushort)0 : Touch,
+                Flags = (all ? RIDEV_PAGEONLY : 0) | (hwnd == 0 ? RIDEV_REMOVE : RIDEV_INPUTSINK),
+                Target = hwnd,
+            };
+            return RegisterRawInputDevices(device, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>());
+        }
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -254,13 +284,31 @@ internal static class TrayMenuFixtures
             bool keptForFirst = IsRegistered();
             tray.Close();
             bool removed = !IsRegistered();
+
+            var app = WinRT.Interop.WindowNative.GetWindowHandle(H.Window);
+            foreach (bool all in (bool[])[false, true])
+            {
+                bool set = RegisterForApp(all, app);
+                try
+                {
+                    ReactorApp.OpenTrayIcon(new TrayIconSpec(WindowIcon.FromPath("definitely-not-a-real-icon.ico"), "App input")).Close();
+                    H.Check($"TrayMenu_Digitizer_LeavesTheAppsRegistration_{(all ? "All" : "Touch")}",
+                        set && TrayDigitizerInput.TryGetTargets(out var touch, out var whole)
+                        && touch == (all ? (nint?)null : app) && whole == (all ? app : (nint?)null), $"set={set}");
+                    var icon = ReactorApp.OpenTrayIcon(new TrayIconSpec(WindowIcon.FromPath("definitely-not-a-real-icon.ico"), "App input"));
+                    H.Check($"TrayMenu_Digitizer_DoesNotCompete_{(all ? "All" : "Touch")}", !IsRegistered());
+                    icon.Close();
+                }
+                finally { RegisterForApp(all, 0); }
+            }
+
             tray = ReactorApp.OpenTrayIcon(new TrayIconSpec(WindowIcon.FromPath("definitely-not-a-real-icon.ico"), "Third"));
             H.Check("TrayMenu_Digitizer_IsRegisteredWithAnIcon", registered && keptForFirst && removed && IsRegistered(),
                 $"registered={registered} keptForFirst={keptForFirst} removed={removed} again={IsRegistered()}");
             try { await RunClicks(tray, hidden); }
             finally { tray.Close(); }
 
-            bool IsRegistered() => TrayDigitizerInput.TryGetTarget(Touch, out var target) && target == hidden;
+            bool IsRegistered() => TrayDigitizerInput.TryGetTargets(out var target, out _) && target == hidden;
         }
 
         private async Task RunClicks(ReactorTrayIcon tray, nint hidden)
@@ -354,8 +402,9 @@ internal static class TrayMenuFixtures
             {
                 var menu = await Open(tray, MenuItem("Last window"));
                 if (menu is not { IsOpen: true }) break;
+                var hwnd = Host.HwndForTests;
                 tray.HideFlyout();
-                if (await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 5000)) released++;
+                if (await WaitUntilReleased(hwnd, 5000)) released++;
             }
             H.Check("TrayMenu_LastWindow_ReleasedEachTime", released == 2, $"released={released}");
 
@@ -364,7 +413,7 @@ internal static class TrayMenuFixtures
             try { tray.ShowFlyout(new MenuFlyoutContentElement(null!)); }
             catch (Exception) { threw = true; }
             H.Check("TrayMenu_LastWindow_ReleasedAfterAFailedShow", threw
-                && await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 5000), $"threw={threw}");
+                && await WaitUntilReleased(Host.HwndForTests, 5000), $"threw={threw}");
         }
     }
 
@@ -415,9 +464,10 @@ internal static class TrayMenuFixtures
             tray.ShowFlyout(MenuItems(MenuItem(name)));
             var menu = Host.MenuForTests!;
             bool queued = !menu.IsOpen;
+            var hwnd = Host.HwndForTests;
             bool acted = await act(menu);
             H.Check($"TrayMenu_AfterQueue_{name}_AnchorIsReleased", queued && acted
-                && await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 10000), $"queued={queued} acted={acted}");
+                && await WaitUntilReleased(hwnd, 10000), $"queued={queued} acted={acted}");
         }
     }
 
@@ -548,9 +598,9 @@ internal static class TrayMenuFixtures
             flyout.Hide();
             tray.ShowFlyout(MenuItems(MenuItem("Superseded")));
             tray.ShowFlyout(MenuItems(MenuItem("Hidden as well")));
+            var hwnd = Host.HwndForTests;
             tray.HideFlyout();
-            H.Check("TrayMenu_BehindAppFlyout_AnchorIsReleased",
-                await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 15000));
+            H.Check("TrayMenu_BehindAppFlyout_AnchorIsReleased", await WaitUntilReleased(hwnd, 15000));
 
             // An app flyout takes the menu's place instead, and nothing else is asked of the tray.
             // The new anchor has to be loaded and kept for this one, or the menu would not be queued.
@@ -566,9 +616,9 @@ internal static class TrayMenuFixtures
             flyout.Hide();
             tray.ShowFlyout(MenuItems(MenuItem("Superseded by the app")));
             H.Check("TrayMenu_BehindAppFlyout_IsQueuedAgain", Host.MenuForTests is { IsOpen: false });
+            hwnd = Host.HwndForTests;
             second.ShowAt(target);
-            H.Check("TrayMenu_BehindAppFlyout_AnchorIsReleasedWithoutAnotherCall",
-                await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 15000));
+            H.Check("TrayMenu_BehindAppFlyout_AnchorIsReleasedWithoutAnotherCall", await WaitUntilReleased(hwnd, 15000));
             second.Hide();
             await Harness.WaitForWithin(() => !second.IsOpen, 5000);
             H.SetContent(null);
@@ -823,6 +873,15 @@ internal static class TrayMenuFixtures
             H.Check("TrayMenu_FailedMenu_KeepsTheOpenFlyout", failed && flyout.IsShowingForTests && flyout.HostForTests is not null);
             tray.HideFlyout();
             await WaitUntilHidden();
+
+            await FromCleanup("TrayMenu_FromCleanup_AMenuThatFailsIsNotNewer", tray,
+                () =>
+                {
+                    try { tray.ShowFlyout(new MenuFlyoutContentElement(null!)); }
+                    catch (Exception) { }
+                },
+                () => tray.ShowFlyout(MenuItems(MenuItem("Valid"))),
+                () => Host.MenuForTests is { Items: [WinUI.MenuFlyoutItem { Text: "Valid" }] });
 
             // A cleanup's HideFlyout is for its own flyout, unless the cleanup has shown another one.
             await FromCleanup("TrayMenu_FromCleanup_HidesTheMenuItShowed", tray,

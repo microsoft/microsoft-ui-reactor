@@ -112,7 +112,7 @@ public void ShowFlyout(Element flyoutContent)
 
 **Remarks**
 
-The callback of a menu item runs just after the menu has closed, so it can call [`ReactorApp.Exit`](ReactorApp.md#exit). Only a menu passed directly opens as one: a component that returns `MenuItems(...)` does not.
+The callback of a menu item runs just after the menu has closed, so it can call [`ReactorApp.Exit`](ReactorApp.md#exit). Only a menu passed directly opens as one: a component that returns `MenuItems(...)` does not. Windows can keep a menu or flyout from taking the focus when the app shows it without a click on the icon. A click outside may then not close it, so close it with [`ReactorTrayIcon.HideFlyout`](#hideflyout).
 
 #### `Update`
 

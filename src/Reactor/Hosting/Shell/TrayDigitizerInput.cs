@@ -3,14 +3,15 @@ using System.Runtime.InteropServices;
 namespace Microsoft.UI.Reactor.Hosting.Shell;
 
 /// <summary>
-/// Tells <see cref="TrayHiddenWindow"/> when the user last used touch or a pen, anywhere on the screen.
+/// Tells <see cref="TrayHiddenWindow"/> when the user last touched the screen, anywhere on it.
 /// The shell's tray callback does not say which device a click came from, and the cursor only turns
 /// into the touch one some time after the first contact, later than the callback over Remote Desktop.
 /// (spec 036 §11.4)
 /// </summary>
 /// <remarks>
 /// Only the time of a <c>WM_INPUT</c> message is used. Its data, such as where the contact was, is never
-/// read. The mouse is not registered, because every move of it would wake the app.
+/// read. The mouse is not registered, because every move of it would wake the app. Neither is the pen,
+/// which also reports while it hovers: only the cursor's state tells that it was used.
 /// </remarks>
 internal static unsafe class TrayDigitizerInput
 {
@@ -24,39 +25,39 @@ internal static unsafe class TrayDigitizerInput
 
     private const uint WM_QUIT = 0x0012;
     private const ushort DigitizerPage = 0x0D;
+    private const ushort TouchScreen = 0x04;
+    private const ushort WholePage = 0x00; // with RIDEV_PAGEONLY
     private const uint RIDEV_REMOVE = 0x00000001;
     private const uint RIDEV_INPUTSINK = 0x00000100;
     private const uint PM_REMOVE = 0x0001;
-    private static ReadOnlySpan<ushort> Usages => [0x02 /* pen */, 0x04 /* touch screen */];
 
-    /// <summary>Whether a tray callback at <paramref name="callback"/> came from touch or a pen. Both are message times.</summary>
+    /// <summary>Whether a tray callback at <paramref name="callback"/> came from touch. Both are message times.</summary>
     internal static bool Caused(int? lastContact, int callback) =>
         // Message times wrap around. A contact can also be a moment newer than the callback.
         lastContact is { } last && Math.Abs((long)unchecked(callback - last)) <= MaxDelay;
 
     /// <summary>
-    /// Sends <c>WM_INPUT</c> for touch and pen to <paramref name="hwnd"/>. A process has one target per
-    /// kind of device, so one the app has registered itself, or might have, is left alone.
+    /// Sends <c>WM_INPUT</c> for touch to <paramref name="hwnd"/>. A process has one target per kind of
+    /// device, so one the app has registered itself, or might have, is left alone.
     /// </summary>
     internal static void Register(nint hwnd)
     {
-        foreach (var usage in Usages)
-            if (TryGetTarget(usage, out var target) && target is null) Set(usage, RIDEV_INPUTSINK, hwnd);
+        if (TryGetTargets(out var touch, out var wholePage) && touch is null && wholePage is null)
+            Set(RIDEV_INPUTSINK, hwnd);
     }
 
     internal static void Unregister(nint hwnd)
     {
-        foreach (var usage in Usages)
-            if (TryGetTarget(usage, out var target) && target == hwnd) Set(usage, RIDEV_REMOVE, 0);
+        if (TryGetTargets(out var touch, out _) && touch == hwnd) Set(RIDEV_REMOVE, 0);
     }
 
     /// <summary>
-    /// Finds the window this process has registered for a kind of digitizer, null without one. Returns
-    /// false when Windows can't tell, such as when another thread is registering a device.
+    /// Finds the windows this process has registered for touch screens and for all digitizers, null
+    /// without one. Returns false when Windows can't tell, such as when another thread is registering a device.
     /// </summary>
-    internal static bool TryGetTarget(ushort usage, out nint? target)
+    internal static bool TryGetTargets(out nint? touch, out nint? wholePage)
     {
-        target = null;
+        touch = wholePage = null;
         uint size = (uint)sizeof(RAWINPUTDEVICE), count = 0;
         if (GetRegisteredRawInputDevices(null, ref count, size) == uint.MaxValue) return false;
         if (count == 0) return true;
@@ -64,7 +65,11 @@ internal static unsafe class TrayDigitizerInput
         fixed (RAWINPUTDEVICE* first = devices)
             if (GetRegisteredRawInputDevices(first, ref count, size) == uint.MaxValue) return false;
         foreach (var device in devices)
-            if (device.UsagePage == DigitizerPage && device.Usage == usage) target = device.Target;
+        {
+            if (device.UsagePage != DigitizerPage) continue;
+            if (device.Usage == TouchScreen) touch = device.Target;
+            else if (device.Usage == WholePage) wholePage = device.Target;
+        }
         return true;
     }
 
@@ -88,9 +93,9 @@ internal static unsafe class TrayDigitizerInput
         return time;
     }
 
-    private static void Set(ushort usage, uint flags, nint target)
+    private static void Set(uint flags, nint target)
     {
-        var device = new RAWINPUTDEVICE { UsagePage = DigitizerPage, Usage = usage, Flags = flags, Target = target };
+        var device = new RAWINPUTDEVICE { UsagePage = DigitizerPage, Usage = TouchScreen, Flags = flags, Target = target };
         if (!RegisterRawInputDevices(&device, 1, (uint)sizeof(RAWINPUTDEVICE)))
             global::System.Diagnostics.Debug.WriteLine($"[Reactor] RegisterRawInputDevices failed: 0x{Marshal.GetLastWin32Error():X8}");
     }

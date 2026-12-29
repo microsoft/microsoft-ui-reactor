@@ -49,7 +49,7 @@ internal sealed class TrayHiddenWindow : IDisposable
     // receipt; otherwise icons silently disappear after Explorer churn.
     // (spec 036 §11.4)
     private uint _taskbarCreatedMsg;
-    // The message time of the last touch or pen input, null before the first.
+    // The message time of the last touch input, null before the first.
     private int? _lastContact;
 
     /// <summary>The HWND used as the <c>hWnd</c> field of <c>NOTIFYICONDATAW</c>.</summary>
@@ -391,7 +391,7 @@ internal sealed class TrayCallbackEntry
     public TrayIconComInterop.POINT? Anchor { get; set; }
     /// <summary>Whether a callback is being dispatched, which <see cref="Anchor"/> can't always tell.</summary>
     public bool IsDispatching { get; set; }
-    /// <summary>Whether the interaction being dispatched came from touch or a pen.</summary>
+    /// <summary>Whether the interaction being dispatched is known to come from touch.</summary>
     public bool IsTouch { get; set; }
     public Action? OnClick { get; set; }
     public Action? OnDoubleClick { get; set; }

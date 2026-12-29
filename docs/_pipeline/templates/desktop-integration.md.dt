@@ -83,7 +83,9 @@ How the menu behaves:
 
 - The callback of an item runs just after the menu has closed, so it can open a
   window or call `ReactorApp.Exit()`.
-- It closes on a click outside it, on Esc, and when you call `HideFlyout`.
+- It closes on a click outside it, on Esc, and when you call `HideFlyout`. If you
+  show it without a click on the icon, Windows can keep it from taking the focus.
+  A click outside may then not close it, so call `HideFlyout` yourself.
 - Items are compact for the mouse and taller for touch.
 - Pass `MenuItems(...)` to `ShowFlyout` directly. A component that returns it
   does not open as a menu.
