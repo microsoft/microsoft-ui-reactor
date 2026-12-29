@@ -475,7 +475,7 @@ public sealed class GenerationPipeline
             // VS Code sees ordinary markdown after the metadata block. Format:
             //
             //   ---
-            //   generatedBy: claude-sonnet-4.5
+            //   generatedBy: claude-sonnet-5.6
             //   generatedAt: 2026-05-03T17:43:21.123Z
             //   ---
             //   <delta body>

@@ -42,7 +42,7 @@ whatever account `gh auth` currently considers active, so:
    Copilot Pro / Pro+ / Business / Enterprise so the SDK can issue Copilot
    chat completions on your behalf.
 
-The default model is `claude-sonnet-4.5`; change it by passing a different
+The default model is `claude-sonnet-5.6`; change it by passing a different
 id to the `CopilotSdkClient` constructor in `DemoScriptShell`. Use the
 **Dev → Log available Copilot models…** menu item (Debug builds) to see what
 model ids your account can use.
