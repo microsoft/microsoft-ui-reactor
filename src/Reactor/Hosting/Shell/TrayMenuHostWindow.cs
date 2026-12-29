@@ -250,15 +250,26 @@ internal sealed class TrayMenuHostWindow : IDisposable
         });
         session.Menu.Opening += (_, _) =>
         {
-            if (session.Dismissed) session.Menu.Hide();
+            if (!session.Dismissed) return;
+            session.Menu.Hide();
+            LeaveQueue();
+            _ = _dispatcher.TryEnqueue(HideAnchorWhenIdle);
         };
         session.Menu.Opened += (_, _) =>
         {
-            session.Queued = false;
+            LeaveQueue();
             if (session.Dismissed) session.Menu.Hide();
         };
         session.Menu.Closed += (_, _) => OnMenuClosed(session);
         return session;
+
+        // WinUI queues one flyout at a time, so once this one has had its turn no other is left.
+        void LeaveQueue()
+        {
+            if (!session.Queued) return;
+            session.Queued = false;
+            _queueTimer.Stop();
+        }
     }
 
     // The height of an item with WinUI's touch padding. A minimum height, because the compact visual

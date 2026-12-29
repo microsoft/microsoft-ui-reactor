@@ -2055,6 +2055,7 @@ internal static class SelfTestFixtureRegistry
         ("TrayMenu_OpensWhereTheIconWasClicked", static harness => new TrayMenuFixtures.OpensWhereTheIconWasClicked(harness)),
         ("TrayMenu_HideWhileOpeningOrClosing", static harness => new TrayMenuFixtures.HideWhileOpeningOrClosing(harness)),
         ("TrayMenu_ReleasesTheAnchorForLastWindowClose", static harness => new TrayMenuFixtures.ReleasesTheAnchorForLastWindowClose(harness)),
+        ("TrayMenu_ReleasesTheAnchorAfterTheQueue", static harness => new TrayMenuFixtures.ReleasesTheAnchorAfterTheQueue(harness)),
         ("TrayMenu_HideBehindAnAppFlyout", static harness => new TrayMenuFixtures.HideBehindAnAppFlyout(harness)),
         ("TrayMenu_ForegroundDecidesDismissal", static harness => new TrayMenuFixtures.ForegroundDecidesDismissal(harness)),
         ("TrayMenu_CallbackRunsAfterClose", static harness => new TrayMenuFixtures.CallbackRunsAfterClose(harness)),

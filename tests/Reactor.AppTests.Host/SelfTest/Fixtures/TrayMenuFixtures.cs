@@ -298,6 +298,59 @@ internal static class TrayMenuFixtures
         }
     }
 
+    internal class ReleasesTheAnchorAfterTheQueue(Harness h) : TrayMenuFixture(h)
+    {
+        // With a time limit this long, only a menu that left the queue can release the anchor in time.
+        protected override async Task RunAsync(ReactorTrayIcon tray)
+        {
+            var timeout = TrayMenuHostWindow.QueueTimeout;
+            TrayMenuHostWindow.QueueTimeout = TimeSpan.FromMinutes(5);
+            try
+            {
+                await RunQueued("Opened", tray, async menu =>
+                {
+                    bool opened = await Harness.WaitForWithin(() => menu.IsOpen, 5000);
+                    tray.HideFlyout();
+                    return opened;
+                });
+                await RunQueued("Dismissed", tray, menu =>
+                {
+                    tray.HideFlyout();
+                    return Task.FromResult(true);
+                });
+            }
+            finally
+            {
+                TrayMenuHostWindow.QueueTimeout = timeout;
+                H.SetContent(null);
+            }
+        }
+
+        private async Task RunQueued(string name, ReactorTrayIcon tray, Func<WinUI.MenuFlyout, Task<bool>> act)
+        {
+            Application.Current.DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
+            await Open(tray, MenuItem("Load the anchor"));
+            tray.HideFlyout();
+            await WaitUntilHidden();
+            await Harness.Render(100);
+            Application.Current.DispatcherShutdownMode = DispatcherShutdownMode.OnLastWindowClose;
+
+            var target = new WinUI.Button { Content = "target" };
+            H.SetContent(target);
+            await Harness.WaitForWithin(() => target.IsLoaded, 5000);
+            var flyout = new WinUI.Flyout { Content = new WinUI.TextBlock { Text = "app flyout" } };
+            flyout.ShowAt(target);
+            await Harness.WaitForWithin(() => flyout.IsOpen, 5000);
+            flyout.Hide();
+            tray.ShowFlyout(MenuItems(MenuItem(name)));
+            var menu = Host.MenuForTests!;
+            bool queued = !menu.IsOpen;
+            bool acted = await act(menu);
+            H.Check($"TrayMenu_AfterQueue_{name}_AnchorIsReleased", queued && acted
+                && await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 10000), $"queued={queued} acted={acted}");
+        }
+    }
+
     internal class HideBehindAnAppFlyout(Harness h) : TrayMenuFixture(h)
     {
         // WinUI may queue a menu while another flyout on the same thread is closing.
@@ -388,9 +441,21 @@ internal static class TrayMenuFixtures
             // An item without a callback closes the menu too.
             Host.Show(MenuItems(MenuItem("No callback")), canceled: () => canceled += 100);
             await Harness.WaitForWithin(() => Host.MenuForTests is { IsOpen: true, Items: [FrameworkElement { ActualHeight: > 0 }] }, 5000);
-            if (Host.MenuForTests is { IsOpen: true } plain) Invoke(plain);
-            await WaitUntilHidden();
-            H.Check("TrayMenu_SelectingIsNotACancel", canceled < 100, $"canceled={canceled}");
+            if (Host.MenuForTests is { IsOpen: true } plain && ForegroundWindow.Get() == Host.HwndForTests)
+            {
+                bool clicked = false;
+                ((WinUI.MenuFlyoutItem)plain.Items[0]).Click += (_, _) => clicked = true;
+                Invoke(plain);
+                bool closed = await WaitUntilHidden() && !plain.IsOpen;
+                H.Check("TrayMenu_Foreground_SelectingIsNotACancel", clicked && closed && canceled < 100,
+                    $"clicked={clicked} closed={closed} canceled={canceled}");
+            }
+            else
+            {
+                H.Skip("TrayMenu_Foreground_SelectingIsNotACancel", "this process can't take the foreground here");
+                tray.HideFlyout();
+                await WaitUntilHidden();
+            }
 
             Host.Show(MenuItems(MenuItem("Alt+F4")), canceled: () => canceled++);
             await Harness.WaitForWithin(() => Host.MenuForTests is { IsOpen: true }, 5000);
