@@ -37,6 +37,129 @@ public class ChartsBuilderTests
     }
 
     [Fact]
+    public void BarChart_ReportedData_HasProportionalVisibleBarsInsidePlot()
+    {
+        var data = new[] { 2d, 3, 1, 4, 2, 3, 1 }
+            .Select((y, x) => new DataPoint(x, y)).ToArray();
+        var chart = Charts.BarChart(data, d => d.X, d => d.Y);
+        var layout = chart.BuildBarLayout(data, 40, 20, 340, 250);
+
+        Assert.Equal(data.Length, layout.Bars.Length);
+        Assert.Equal(0, layout.YScale.Domain[0]);
+        foreach (var b in layout.Bars)
+        {
+            Assert.InRange(b.X, 40, 380 - b.Width);
+            Assert.True(b.Width > 0);
+            Assert.Equal(data[b.Index].Y * 62.5, b.Height, 8);
+            Assert.Equal(270, b.Y + b.Height, 8);
+        }
+        Assert.Equal(62.5, layout.Bars[2].Height, 8);
+        Assert.Equal(62.5, layout.Bars[6].Height, 8);
+    }
+
+    [Theory]
+    [InlineData(-4, -1)]
+    [InlineData(-4, 2)]
+    [InlineData(2, 2)]
+    [InlineData(0, 0)]
+    public void BarChart_SignedValues_ExtendFromZero(double first, double second)
+    {
+        var data = new[] { new DataPoint(0, first), new DataPoint(1, second) };
+        var chart = Charts.BarChart(data, d => d.X, d => d.Y);
+        var layout = chart.BuildBarLayout(data, 40, 20, 340, 250);
+        double baseline = layout.YScale.Map(0);
+
+        Assert.Equal(2, layout.Bars.Length);
+        Assert.InRange(baseline, 20, 270);
+        foreach (var b in layout.Bars)
+        {
+            double endpoint = layout.YScale.Map(data[b.Index].Y);
+            Assert.Equal(Math.Min(baseline, endpoint), b.Y, 8);
+            Assert.Equal(Math.Abs(baseline - endpoint), b.Height, 8);
+            Assert.InRange(b.Y, 20, 270);
+            Assert.InRange(b.Y + b.Height, 20, 270);
+            Assert.Equal(data[b.Index].Y == 0, b.Height == 0);
+        }
+        var axes = ((IChartAccessibilityData)chart).Axes;
+        Assert.Equal(Math.Min(0, Math.Min(first, second)), axes[1].Min);
+        Assert.Equal(Math.Max(0, Math.Max(first, second)), axes[1].Max);
+    }
+
+    [Fact]
+    public void BarChart_Categories_PreserveInputOrderAndShareDuplicateBands()
+    {
+        var data = new[] { new DataPoint(20, 1), new DataPoint(-5, 2), new DataPoint(20, 3), new DataPoint(100, 4) };
+        var layout = Charts.BarChart(data, d => d.X, d => d.Y).BuildBarLayout(data, 40, 20, 340, 250);
+
+        Assert.Equal(new[] { 20d, -5, 100 }, layout.XScale.Domain);
+        Assert.Equal(layout.Bars[0].X, layout.Bars[2].X);
+        Assert.Equal(layout.XScale.Step, layout.Bars[1].X - layout.Bars[0].X, 8);
+        Assert.Equal(layout.XScale.Step, layout.Bars[3].X - layout.Bars[1].X, 8);
+        Assert.Equal(new[] { 0, 1, 2, 3 }, layout.Bars.Select(b => b.Index));
+        Assert.All(layout.Bars, b => Assert.Equal(340 / 3d * 0.8, b.Width, 8));
+    }
+
+    [Theory]
+    [InlineData(7, 1)]
+    [InlineData(50, 4)]
+    [InlineData(100, 8)]
+    public void BarChart_CategoryTicks_AreThinnedAtBandCenters(int count, int stride)
+    {
+        var data = Enumerable.Range(0, count).Select(i => new DataPoint(i * 10, 2)).ToArray();
+        var layout = Charts.BarChart(data, d => d.X, d => d.Y).BuildBarLayout(data, 40, 20, 540, 350);
+
+        Assert.Equal(Enumerable.Range(0, count).Where(i => i % stride == 0).Select(i => i * 10d), layout.XTicks);
+        Assert.All(layout.XTicks, x =>
+        {
+            var bar = layout.Bars.Single(b => data[b.Index].X == x);
+            Assert.Equal(bar.X + bar.Width / 2, layout.XScale.Map(x) + layout.XScale.Bandwidth / 2, 8);
+        });
+    }
+
+    [Fact]
+    public void BarChart_NonFiniteRows_AreSkippedWithoutRenumbering()
+    {
+        var data = new[]
+        {
+            new DataPoint(double.NaN, 1), new DataPoint(1, double.PositiveInfinity),
+            new DataPoint(2, 2), new DataPoint(double.NegativeInfinity, 3),
+            new DataPoint(4, double.NaN), new DataPoint(5, -1),
+        };
+        var layout = Charts.BarChart(data, d => d.X, d => d.Y).BuildBarLayout(data, 40, 20, 340, 250);
+
+        Assert.Equal(new[] { 2, 5 }, layout.Bars.Select(b => b.Index));
+        Assert.All(layout.Bars, b =>
+        {
+            Assert.True(double.IsFinite(b.X) && double.IsFinite(b.Y) && double.IsFinite(b.Height));
+            Assert.InRange(b.X + b.Width, 40, 380);
+        });
+    }
+
+    [Theory]
+    [InlineData(1, 340)]
+    [InlineData(100, 0.5)]
+    public void BarChart_SingletonAndNarrowBands_StayInsidePlot(int count, double width)
+    {
+        var data = Enumerable.Range(0, count).Select(x => new DataPoint(x, 2)).ToArray();
+        var layout = Charts.BarChart(data, d => d.X, d => d.Y).BuildBarLayout(data, 40, 20, width, 250);
+
+        Assert.Equal(count, layout.Bars.Length);
+        Assert.All(layout.Bars, b =>
+        {
+            Assert.True(b.Width > 0);
+            Assert.InRange(b.X, 40, 40 + width - b.Width + 1e-10);
+            Assert.Equal(250, b.Height, 8);
+        });
+    }
+
+    [Fact]
+    public void ContinuousCharts_KeepNonZeroDataExtent()
+    {
+        Assert.Equal(10, ((IChartAccessibilityData)Charts.LineChart(SampleData, d => d.X, d => d.Y)).Axes[1].Min);
+        Assert.Equal(10, ((IChartAccessibilityData)Charts.AreaChart(SampleData, d => d.X, d => d.Y)).Axes[1].Min);
+    }
+
+    [Fact]
     public void AreaChart_CreatesElement()
     {
         var chart = Charts.AreaChart(SampleData, d => d.X, d => d.Y);

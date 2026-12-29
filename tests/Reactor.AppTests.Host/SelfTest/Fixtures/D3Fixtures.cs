@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using static Microsoft.UI.Reactor.Factories;
 using static Microsoft.UI.Reactor.Charting.Charts;
 using WinShapes = Microsoft.UI.Xaml.Shapes;
+using WinCanvas = Microsoft.UI.Xaml.Controls.Canvas;
 
 namespace Microsoft.UI.Reactor.AppTests.Host.SelfTest.Fixtures;
 
@@ -21,7 +22,7 @@ internal static class D3Fixtures
 
     private static readonly DataPoint[] SampleBars =
     [
-        new(0, 30), new(1, 70), new(2, 45), new(3, 90), new(4, 55)
+        new(0, 2), new(1, 3), new(2, 1), new(3, 4), new(4, 2), new(5, 3), new(6, 1)
     ];
 
     private record PieSlice(string Label, double Value);
@@ -68,12 +69,26 @@ internal static class D3Fixtures
         {
             var host = H.CreateHost();
             XamlInterop.Register(host.Reconciler);
+            var denseData = Enumerable.Range(0, 100).Select(i => new DataPoint(i, 2)).ToArray();
+            var denseTicks = new List<double>();
             host.Mount(ctx =>
                 VStack(
                     TextBlock("Bar Chart"),
                     Charts.BarChart(SampleBars, d => d.X, d => d.Y)
                         .Width(600).Height(400)
                         .ShowAxes(true)
+                        .XTickLabelView(x => TextBlock($"bar-tick-{x}"))
+                        .ToElement(),
+                    Charts.BarChart(SampleBars, d => d.X, d => d.Y)
+                        .Width(600).Height(400)
+                        .ToElement(),
+                    Charts.BarChart(denseData, d => d.X, d => d.Y)
+                        .Width(600).Height(400)
+                        .XTickLabelView(x =>
+                        {
+                            denseTicks.Add(x);
+                            return TextBlock($"dense-tick-{x}");
+                        })
                         .ToElement()
                 )
             );
@@ -87,9 +102,32 @@ internal static class D3Fixtures
             H.Check("D3_BarChart_CanvasCreated",
                 canvas is not null);
 
-            var rects = H.FindAllControls<WinShapes.Rectangle>(_ => true);
+            var rects = canvas?.Children.OfType<WinShapes.Rectangle>().ToArray() ?? [];
             H.Check("D3_BarChart_HasRectangles",
-                rects.Count >= SampleBars.Length);
+                rects.Length == SampleBars.Length);
+            var ordered = rects.OrderBy(WinCanvas.GetLeft).ToArray();
+            H.Check("D3_BarChart_BoundsAndZeroBaseline",
+                ordered.Length == SampleBars.Length && ordered.Select((r, i) =>
+                    WinCanvas.GetLeft(r) >= 40 && WinCanvas.GetLeft(r) + r.Width <= 580 + 1e-6
+                    && Math.Abs(r.Height - SampleBars[i].Y * 87.5) < 1e-6
+                    && Math.Abs(WinCanvas.GetTop(r) + r.Height - 370) < 1e-6).All(ok => ok));
+            H.Check("D3_BarChart_CategoryTicksCentered",
+                ordered.Length == SampleBars.Length && ordered.Select((r, i) =>
+                {
+                    var tick = H.FindText($"bar-tick-{i}");
+                    return tick is not null && Math.Abs(WinCanvas.GetLeft(tick) + tick.ActualWidth / 2
+                        - WinCanvas.GetLeft(r) - r.Width / 2) < 1;
+                }).All(ok => ok));
+            var defaultTicks = H.FindAllControls<TextBlock>(t => WinCanvas.GetTop(t) == 374);
+            H.Check("D3_BarChart_DefaultTicksCentered",
+                ordered.Length == SampleBars.Length && ordered.Select((r, i) =>
+                {
+                    var tick = defaultTicks.SingleOrDefault(t => t.Text == i.ToString());
+                    return tick is not null && Math.Abs(WinCanvas.GetLeft(tick) + tick.ActualWidth / 2
+                        - WinCanvas.GetLeft(r) - r.Width / 2) < 1;
+                }).All(ok => ok));
+            H.Check("D3_BarChart_DenseTicksThinnedBeforeCallbacks",
+                denseTicks.SequenceEqual(Enumerable.Range(0, 13).Select(i => i * 8d)));
         }
     }
 
