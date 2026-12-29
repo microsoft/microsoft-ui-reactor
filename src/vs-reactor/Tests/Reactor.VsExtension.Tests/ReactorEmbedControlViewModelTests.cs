@@ -1,9 +1,13 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Media;
 using Microsoft.UI.Reactor.VsExtension.UI;
 using Microsoft.VisualStudio.Threading;
@@ -314,6 +318,107 @@ namespace Reactor.VsExtension.Tests
             });
         }
 
+        [Fact]
+        public void VM_SetComponents_KeepsBoundDropdownSelectionAndDoesNotPin()
+        {
+            // Clearing the list makes a bound ComboBox write null back through SelectedItem.
+            RunWithBoundDropdown((vm, dropdown) =>
+            {
+                vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Todo");
+                Assert.Equal("Todo", dropdown.SelectedItem);
+
+                vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Todo");
+
+                Assert.Equal("Todo", dropdown.SelectedItem);
+                Assert.Equal("Todo", dropdown.SelectionBoxItem); // the text the closed dropdown shows
+                Assert.Equal("Todo", vm.SelectedComponent);
+                Assert.False(vm.IsManuallyPinned);
+            });
+        }
+
+        [Fact]
+        public void VM_BoundDropdown_RaisesComponentPicked_OnlyForUserPicks()
+        {
+            RunWithBoundDropdown((vm, dropdown) =>
+            {
+                var picked = new List<string>();
+                vm.ComponentPicked += (_, component) => picked.Add(component);
+
+                vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Counter");
+                vm.OnActiveDocumentChanged("Todo.cs", new[] { "Todo" });
+                Assert.Equal("Todo", dropdown.SelectedItem);
+                vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Todo");
+                Assert.Empty(picked);
+                Assert.False(vm.IsManuallyPinned);
+
+                dropdown.SelectedItem = "Counter";
+
+                Assert.Equal(new[] { "Counter" }, picked);
+                Assert.True(vm.IsManuallyPinned);
+            });
+        }
+
+        [Fact]
+        public void VM_BoundDropdown_GoingBackAfterAFailedPick_IsNotAnotherPick()
+        {
+            RunWithBoundDropdown((vm, dropdown) =>
+            {
+                var picked = new List<string>();
+                vm.SetComponents(new[] { "Counter", "Todo" }, selected: "Counter");
+                vm.ComponentPicked += (_, component) =>
+                {
+                    picked.Add(component);
+                    dropdown.Dispatcher.BeginInvoke(new Action(() => vm.SelectRunningComponent("Counter")));
+                };
+
+                for (var i = 1; i <= 2; i++)
+                {
+                    dropdown.SelectedItem = "Todo";
+                    dropdown.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+                    Assert.Equal(Enumerable.Repeat("Todo", i), picked);
+                    Assert.Equal("Counter", dropdown.SelectionBoxItem);
+                }
+            });
+        }
+
+        [Fact]
+        public void Control_ShowsPreviewErrorOutsideThePreviewArea()
+        {
+            // The embedded app's HWND covers any WPF content that shares its row.
+            EnsureSharedDispatcher().Invoke(() =>
+            {
+                var control = new ReactorEmbedControl();
+                control.ViewModel.TransitionTo(EmbedStatus.Embedded);
+                var text = (TextBlock)control.FindName("PreviewErrorText");
+                var row = (Border)text.Parent;
+                RunPendingBindings();
+                Assert.Equal(Visibility.Collapsed, row.Visibility);
+
+                control.ViewModel.PreviewError = "Can't preview Todo.";
+                RunPendingBindings();
+
+                Assert.Equal(Visibility.Visible, row.Visibility);
+                Assert.Equal("Can't preview Todo.", text.Text);
+                Assert.Equal(Visibility.Visible, control.Placeholder.Visibility);
+                Assert.Same(row.Parent, ((Grid)control.Placeholder.Parent).Parent);
+                Assert.NotEqual(Grid.GetRow(row), Grid.GetRow((Grid)control.Placeholder.Parent));
+            });
+
+            static void RunPendingBindings() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
+        // Binds a ComboBox the way ReactorEmbedControl.xaml does.
+        private static void RunWithBoundDropdown(Action<ReactorEmbedControlViewModel, ComboBox> body)
+        {
+            RunWithDispatcher(vm => EnsureSharedDispatcher().Invoke(() =>
+            {
+                var dropdown = new ComboBox { DataContext = vm };
+                dropdown.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.Components)));
+                dropdown.SetBinding(Selector.SelectedItemProperty, new Binding(nameof(vm.SelectedComponent)));
+                body(vm, dropdown);
+            }));
+        }
         // Spins up a shared STA-thread WPF Application + Dispatcher and pumps
         // the test body onto it. WPF allows only one Application per AppDomain
         // and xunit runs all tests in the same AppDomain, so we keep one
@@ -321,7 +426,7 @@ namespace Reactor.VsExtension.Tests
         private static readonly object _dispatcherLock = new object();
         private static System.Windows.Threading.Dispatcher? _sharedDispatcher;
 
-        private static System.Windows.Threading.Dispatcher EnsureSharedDispatcher()
+        internal static System.Windows.Threading.Dispatcher EnsureSharedDispatcher()
         {
             lock (_dispatcherLock)
             {

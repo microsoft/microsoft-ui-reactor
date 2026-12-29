@@ -320,6 +320,36 @@ public class TranslateCommandRuntimeTests : IDisposable
         Assert.Contains(CopilotRuntimeLocator.EnvironmentVariable, stderr);
     }
 
+    [Fact]
+    public void UnavailableModel_IsReportedOnce_AndStopsTheRun()
+    {
+        var calls = 0;
+        var provider = new ThrowingProvider(() =>
+        {
+            calls++;
+            throw new CopilotModelUnavailableException("gpt-5.4-mini", "COPILOT_MODEL");
+        });
+        var bundled = new CopilotRuntimeResolution(CopilotRuntimeSource.Bundled, @"C:\mur", []);
+
+        var (exitCode, _, stderr) = Capture(() => TranslateCommand.RunAsync(
+            provider, ReswReader.ReadLocale(_source), "en-US", ["fr-FR", "de-DE"],
+            global::System.IO.Path.Join(_root, "Strings"), missingOnly: false, bundled).GetAwaiter().GetResult());
+
+        Assert.Equal(1, exitCode);
+        Assert.Equal(1, calls);
+        var line = Assert.Single(stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.Contains("gpt-5.4-mini", line);
+        Assert.Contains("--model", line);
+    }
+
+    [Theory]
+    [InlineData("Execution failed: Model \"gpt-5.4-mini\" is not available.", true)]
+    [InlineData("Execution failed: Model \"other\" is not available.", false)]
+    [InlineData("Service is not available.", false)]
+    [InlineData(null, false)]
+    public void UnavailableModel_IsRecognizedFromCopilotsMessage(string? message, bool expected) =>
+        Assert.Equal(expected, CopilotModelUnavailableException.Matches(message, "gpt-5.4-mini"));
+
     [Theory]
     [InlineData("Installed", @"C:\cli\copilot.exe", @"C:\cli\copilot.exe")]
     [InlineData("Environment", @"D:\copilot.exe", @"D:\copilot.exe")]
@@ -353,10 +383,12 @@ public class TranslateCommandRuntimeTests : IDisposable
         Assert.Contains(missingCli, ex.InnerException!.ToString());
     }
 
-    [Fact]
-    public void StartFailureAfterABatchRan_KeepsTheFinishedTranslations()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StartOrModelFailureAfterABatchRan_KeepsTheFinishedTranslations(bool modelUnavailable)
     {
-        // 26 keys make two batches in one namespace; the second fails to start.
+        // 26 keys make two batches per locale; only the first locale's second batch fails.
         var bigSource = global::System.IO.Path.Join(_root, "Big", "en-US");
         Directory.CreateDirectory(bigSource);
         var data = string.Concat(Enumerable.Range(0, 26).Select(i =>
@@ -364,22 +396,25 @@ public class TranslateCommandRuntimeTests : IDisposable
         File.WriteAllText(global::System.IO.Path.Join(bigSource, "Resources.resw"),
             $"<?xml version=\"1.0\" encoding=\"utf-8\"?><root>{data}</root>");
         var calls = 0;
-        var flaky = new MockTranslationProvider(batch => ++calls == 1
-            ? new TranslationResult { Translations = batch.Entries.ToDictionary(e => e.Key, e => "fr " + e.Value) }
-            : throw new CopilotRuntimeStartException(new InvalidOperationException("spawn timed out")));
+        Exception failure = modelUnavailable
+            ? new CopilotModelUnavailableException("gpt-6-luna", "the default")
+            : new CopilotRuntimeStartException(new InvalidOperationException("spawn timed out"));
+        var flaky = new MockTranslationProvider(batch => ++calls != 2
+            ? new TranslationResult { Translations = batch.Entries.ToDictionary(e => e.Key, e => "translated " + e.Value) }
+            : throw failure);
         var bundled = new CopilotRuntimeResolution(CopilotRuntimeSource.Bundled, @"C:\mur", []);
         var stringsDir = global::System.IO.Path.Join(_root, "Big");
 
         var (exitCode, _, stderr) = Capture(() => TranslateCommand.RunAsync(
-            flaky, ReswReader.ReadLocale(bigSource), "en-US", ["fr-FR"], stringsDir,
+            flaky, ReswReader.ReadLocale(bigSource), "en-US", ["fr-FR", "de-DE"], stringsDir,
             missingOnly: false, bundled).GetAwaiter().GetResult());
 
         Assert.Equal(1, exitCode);
-        Assert.Equal(2, calls);
+        Assert.Equal(4, calls);
         Assert.DoesNotContain("could not start the Copilot runtime", stderr);
-        Assert.Contains("spawn timed out", stderr);
-        var written = ReswReader.ReadLocale(global::System.IO.Path.Join(stringsDir, "fr-FR"));
-        Assert.Equal(25, Assert.Single(written).Entries.Count);
+        Assert.Contains(failure.Message, stderr);
+        Assert.Equal(25, Assert.Single(ReswReader.ReadLocale(global::System.IO.Path.Join(stringsDir, "fr-FR"))).Entries.Count);
+        Assert.Equal(26, Assert.Single(ReswReader.ReadLocale(global::System.IO.Path.Join(stringsDir, "de-DE"))).Entries.Count);
     }
 
     private sealed class ThrowingProvider(Func<TranslationResult> translate) : ITranslationProvider
