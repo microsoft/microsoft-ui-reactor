@@ -2689,6 +2689,10 @@ internal static class SelfTestFixtureRegistry
         ("CoreRRC_UntypedTreeViewReconcile", static harness => new CoreReconcilerRenderCoverageFixtures.UntypedTreeViewReconcile(harness)),
 
         // CommandBarFlyout target wiring + IsOpen (CommandBarFlyoutWiringFixtures).
+        ("CmdBarFlyout_FullCollection", static harness => new CommandBarFlyoutCollectionFixtures.ClosedCollection(harness, allocation: false)),
+        ("CmdBarFlyout_AllocationCollection", static harness => new CommandBarFlyoutCollectionFixtures.ClosedCollection(harness, allocation: true)),
+        ("CmdBarFlyout_CollectionUpdates", static harness => new CommandBarFlyoutCollectionFixtures.Updates(harness)),
+        ("CmdBarFlyout_CollectionRelease", static harness => new CommandBarFlyoutCollectionFixtures.Release(harness)),
         ("CmdBarFlyout_TargetWiring", static harness => new CommandBarFlyoutWiringFixtures.TargetWiring(harness)),
         ("CmdBarFlyout_NonButtonTargetUsesAttachedSlot", static harness => new CommandBarFlyoutWiringFixtures.NonButtonTargetUsesAttachedSlot(harness)),
         ("CmdBarFlyout_IsOpenOnUpdate", static harness => new CommandBarFlyoutWiringFixtures.IsOpenOnUpdate(harness)),

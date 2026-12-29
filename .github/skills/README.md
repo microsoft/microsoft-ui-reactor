@@ -148,4 +148,5 @@ refresh this document.
   `dimensions/` (or similarly named) subfolder.
 - Output goes to stdout unless the user explicitly asks for a file. The exception is
   an authorized `pr-lifecycle` run, which also pushes fixes, replies to and resolves
-  review threads, and sets the PR's lifecycle label.
+  review threads, and sets the PR's lifecycle label and, for a bug fix,
+  the `regression` label on the PR and the bug.

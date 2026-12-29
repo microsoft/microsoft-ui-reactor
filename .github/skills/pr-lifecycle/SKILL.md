@@ -26,7 +26,8 @@ claim that the hosted review used a particular model without service evidence.
   in-scope code, test and doc fixes; commits and normal pushes to the PR's head branch;
   editing the PR body; requesting Copilot review; replying to review threads;
   resolving **Copilot and `github-code-quality`** threads; re-running failed CI jobs;
-  and setting the lifecycle labels below. Human threads get a reply but are left for
+  and setting the lifecycle labels below, plus `regression` on the PR and the bug it
+  fixes (Phase 3). Human threads get a reply but are left for
   that reviewer to resolve.
 - It does **not** allow: merging, enabling auto-merge, bypassing protection,
   force-pushing without an explicit lease, dismissing a human's review, editing other
@@ -67,7 +68,7 @@ round N: requested@<sha>, verdict, threads handled (id → fixed@<sha> | dispute
 CI state, blocker/owner/next step, wakeup configured (yes/no)
 ```
 
-A PR managed by this skill has exactly one lifecycle label. Leave all other labels alone.
+A PR managed by this skill has exactly one lifecycle label. Leave all other labels alone, except `regression` (Phase 3).
 
 | Label | Meaning |
 |-------|---------|
@@ -144,6 +145,10 @@ Describe the **final change**, not the agent's rounds: the problem, what's diffe
 now, the validation commands **with their results**, and real risks. For visual
 changes, use real screenshots (`github-pr-media` when available). Leave out file
 lists, finding IDs, round logs, and transcripts.
+
+If the PR fixes a bug, check that the body has a `Regressed by` line and that a named
+cause also has the `regression` label, following `AGENTS.md` → *Bug-fix PRs name what
+caused the bug*. Add whatever is missing.
 
 Before you edit an existing body, read the live version and keep any human edits. Use
 the update tool's `base_sha` guard. If the edit fails because the body changed, re-read
