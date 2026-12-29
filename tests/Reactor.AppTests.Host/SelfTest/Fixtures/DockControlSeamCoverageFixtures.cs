@@ -234,10 +234,12 @@ internal static class OverlaySeamCoverageFixtures
             // the Simulate* hooks below (issue #1991).
             var centre = overlay.TransformToVisual(null)
                 .TransformPoint(new Point(overlay.ActualWidth / 2, overlay.ActualHeight / 2));
-            H.Check("Overlay_RealPointerCannotReach",
-                overlay.ActualWidth > 1
-                && !Microsoft.UI.Xaml.Media.VisualTreeHelper
-                    .FindElementsInHostCoordinates(centre, H.Window.Content).Contains(overlay));
+            bool HitFrom(UIElement root) => Microsoft.UI.Xaml.Media.VisualTreeHelper
+                .FindElementsInHostCoordinates(centre, root).Contains(overlay);
+            bool hitFromOverlay = HitFrom(overlay);
+            bool hitFromWindow = HitFrom(H.Window.Content);
+            H.Check("Overlay_RealPointerCannotReach", hitFromOverlay && !hitFromWindow,
+                $"hitFromOverlay={hitFromOverlay} hitFromWindow={hitFromWindow} centre={centre}");
 
             // Before any enter, the inner cluster is masked.
             H.Check("Overlay_GroupInner_StartsHidden", !overlay.IsGroupOverlayRevealedForTest);
