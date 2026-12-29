@@ -1683,6 +1683,27 @@ internal static class RenderErrorHandlerFixtures
         }
     }
 
+    private static bool s_updateHides;
+    private static Action<int>? s_update;
+
+    private sealed class LeavesInAnUpdateComponent : Component
+    {
+        public override Element Render()
+        {
+            var (count, setCount) = UseState(0);
+            s_update = setCount;
+            UseEffect(() =>
+            {
+                if (count == 0) return () => { };
+                var flyout = global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate();
+                if (s_updateHides) flyout.Hide();
+                else flyout.Show(Component<ReplacementComponent>());
+                return () => s_replacedCleanups++;
+            }, count);
+            return TextBlock("Updated");
+        }
+    }
+
     private sealed class ReplacementComponent : Component
     {
         public override Element Render()
@@ -1718,10 +1739,13 @@ internal static class RenderErrorHandlerFixtures
                     await Run("Mounted", throws: false);
                     await Run("MountFailed", throws: true);
                     await RunCleanupFailure();
+                    await RunUpdate("ReplacedByUpdate", hides: false);
+                    await RunUpdate("HiddenByUpdate", hides: true);
                 }
                 finally
                 {
                     s_effectThrows = false;
+                    s_update = null;
                     global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.ResetForTests();
                 }
             }));
@@ -1744,6 +1768,29 @@ internal static class RenderErrorHandlerFixtures
                 escaped?.Message ?? "(nothing escaped)");
             H.Check("RenderErrorHandler_TrayFlyout_CleanupFailed_ReplacementShows", await Harness.WaitForWithin(
                 () => FindTextIn(flyout.WindowForTests.Content, "Replacement") is not null, 5000));
+        }
+
+        // An effect of a flyout already on screen: what it returns must still be cleaned up.
+        private async Task RunUpdate(string name, bool hides)
+        {
+            global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.ResetForTests();
+            s_replacedCleanups = 0;
+            s_replacementSawCleanup = false;
+            s_updateHides = hides;
+            var flyout = global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate();
+            flyout.Show(Component<LeavesInAnUpdateComponent>());
+            if (!flyout.IsShowingForTests)
+            {
+                H.Skip($"RenderErrorHandler_TrayFlyout_{name}", "the flyout was dismissed before it could update");
+                return;
+            }
+            s_update!(1);
+            bool cleaned = await Harness.WaitForWithin(() => s_replacedCleanups > 0, 5000);
+            bool replaced = hides || await Harness.WaitForWithin(
+                () => FindTextIn(flyout.WindowForTests.Content, "Replacement") is not null, 5000);
+            H.Check($"RenderErrorHandler_TrayFlyout_{name}",
+                cleaned && s_replacedCleanups == 1 && replaced && (hides || s_replacementSawCleanup),
+                $"cleanups={s_replacedCleanups} replaced={replaced} sawCleanup={s_replacementSawCleanup}");
         }
 
         private async Task Run(string name, bool throws)

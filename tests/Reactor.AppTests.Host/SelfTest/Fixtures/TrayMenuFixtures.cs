@@ -351,6 +351,72 @@ internal static class TrayMenuFixtures
         }
     }
 
+    internal class HideOrReplaceFromAnAppFlyout(Harness h) : TrayMenuFixture(h)
+    {
+        // Showing the menu closes the app's flyout, whose Closing handler runs inside ShowAt.
+        protected override async Task RunAsync(ReactorTrayIcon tray)
+        {
+            await Open(tray, MenuItem("Load the anchor"));
+            tray.HideFlyout();
+            await WaitUntilHidden();
+            await Harness.Render(100);
+
+            var target = new WinUI.Button { Content = "target" };
+            H.SetContent(target);
+            await Harness.WaitForWithin(() => target.IsLoaded, 5000);
+            try
+            {
+                await RunClosing("Hide", target, tray, () => tray.HideFlyout(), replaces: false);
+                await RunClosing("Replace", target, tray, () => tray.ShowFlyout(MenuItems(MenuItem("Replacement"))), replaces: true);
+                await RunClosing("ReplaceAndHide", target, tray, () =>
+                {
+                    tray.ShowFlyout(MenuItems(MenuItem("Replacement")));
+                    tray.HideFlyout();
+                }, replaces: false);
+            }
+            finally { H.SetContent(null); }
+        }
+
+        private async Task RunClosing(string name, WinUI.Button target, ReactorTrayIcon tray, Action act, bool replaces)
+        {
+            var flyout = new WinUI.Flyout { Content = new WinUI.TextBlock { Text = "app flyout" } };
+            flyout.ShowAt(target);
+            await Harness.WaitForWithin(() => flyout.IsOpen, 5000);
+            bool acted = false, ignore = false;
+            flyout.Closing += (_, args) =>
+            {
+                if (acted || ignore) return;
+                // Activating the anchor can close it too, before the menu is shown.
+                if (!Host.IsOpeningForTests) { args.Cancel = true; return; }
+                acted = true;
+                act();
+            };
+            tray.ShowFlyout(MenuItems(MenuItem("First")));
+            ignore = true;
+            if (!acted)
+            {
+                H.Skip($"TrayMenu_FromAppFlyout_{name}", "this WinUI does not close the flyout inside ShowAt");
+                flyout.Hide();
+                tray.HideFlyout();
+                await WaitUntilHidden();
+                await Harness.Render(200);
+                return;
+            }
+            bool settled = replaces
+                ? await Harness.WaitForWithin(() => Host.MenuForTests is { IsOpen: true } open
+                    && open.Items[0] is WinUI.MenuFlyoutItem { Text: "Replacement" }, 5000)
+                : await WaitUntilHidden() && Host.MenuForTests is null;
+            tray.HideFlyout();
+            await WaitUntilHidden();
+            await Harness.Render(300);
+            var next = await Open(tray, MenuItem("Next"));
+            H.Check($"TrayMenu_FromAppFlyout_{name}", settled && next?.IsOpen == true, $"settled={settled} next={next?.IsOpen}");
+            tray.HideFlyout();
+            await WaitUntilHidden();
+            await Harness.Render(100);
+        }
+    }
+
     internal class HideBehindAnAppFlyout(Harness h) : TrayMenuFixture(h)
     {
         // WinUI may queue a menu while another flyout on the same thread is closing.

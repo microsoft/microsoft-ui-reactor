@@ -39,6 +39,9 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     private int _generation;
     // The host inside its first Mount. Its effects have no cleanups to run until that returns.
     private ReactorHost? _mounting;
+    // A host replaced or hidden by an effect of its own later render, which is disposed after that
+    // render for the same reason.
+    private ReactorHost? _ending;
     // Content shown by the first effects or the cleanups of another. Two hosts must not share the
     // window, so the latest one waits until that host is disposed.
     private (Element Content, TrayIconComInterop.POINT? At)? _next;
@@ -122,7 +125,7 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         if (_disposed) return;
         ArgumentNullException.ThrowIfNull(flyoutContent);
 
-        if (_mounting is not null || IsTearingDown)
+        if (_mounting is not null || _ending is not null || IsTearingDown)
         {
             _generation++;
             _next = (flyoutContent, at);
@@ -134,6 +137,12 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         _next = null;
         int request = ReactorTrayIcon.ShowRequests;
         DisposeHost();
+        if (_ending is not null)
+        {
+            _generation++;
+            _next = (flyoutContent, at);
+            return;
+        }
         if (request != ReactorTrayIcon.ShowRequests) // a cleanup has made a newer one
         {
             ShowNext();
@@ -228,12 +237,28 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     /// <c>RenderError.Propagate()</c> escaping <see cref="ReactorHost.Dispose"/> (issue #1291)
     /// can never leave a disposed host behind for a later Show/Hide/Dispose. A host that is
     /// still mounting is only detached; <see cref="Show"/> disposes it when its mount returns.
+    /// One that is rendering again is disposed once that render has returned.
     /// </summary>
     private void DisposeHost()
     {
         var host = _host;
         _host = null;
-        if (host is not null && !ReferenceEquals(host, _mounting)) DisposeQuietly(host);
+        if (host is null || ReferenceEquals(host, _mounting)) return;
+        if (!_disposed && host.IsRendering)
+        {
+            _ending = host;
+            if (_window.DispatcherQueue.TryEnqueue(EndHost)) return;
+            _ending = null;
+        }
+        DisposeQuietly(host);
+    }
+
+    private void EndHost()
+    {
+        if (_ending is not { } host) return;
+        _ending = null;
+        DisposeQuietly(host);
+        ShowNext();
     }
 
     /// <summary>Whether the cleanups of flyout content are running.</summary>
@@ -306,7 +331,12 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         _disposed = true;
         _generation++;
         try { _window.Activated -= OnActivated; } catch { /* best effort */ }
-        try { DisposeHost(); }
+        try
+        {
+            _host ??= _ending;
+            _ending = null;
+            DisposeHost();
+        }
         finally
         {
             // Close even when a declined propagation escapes the host teardown.

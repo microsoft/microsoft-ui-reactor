@@ -42,6 +42,8 @@ internal sealed class TrayMenuHostWindow : IDisposable
     private readonly DispatcherQueueTimer _queueTimer;
     /// <summary>Settable for tests, before the host is created.</summary>
     internal static TimeSpan QueueTimeout { get; set; } = TimeSpan.FromSeconds(5);
+    // Inside ShowAt, which can call back into the app.
+    private bool _opening;
     private bool _disposed;
 
     /// <summary>One shown menu, and the item callbacks waiting for it to close.</summary>
@@ -76,6 +78,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
     internal WinUI.MenuFlyout? MenuForTests => _session?.Menu;
     internal nint HwndForTests => _hwnd;
     internal bool IsAnchorVisibleForTests => _appWindow.IsVisible;
+    internal bool IsOpeningForTests => _opening;
     internal static bool ExistsForTests => s_instance is not null;
     internal static bool? IsTouchForTests { get; set; }
 
@@ -201,8 +204,9 @@ internal sealed class TrayMenuHostWindow : IDisposable
     /// </summary>
     private void OpenWhenReady()
     {
-        if (_disposed || _native is { Queued: false } || _session is not { Shown: false } session || !_anchor.IsLoaded) return;
+        if (_disposed || _opening || _native is { Queued: false } || _session is not { Shown: false } session || !_anchor.IsLoaded) return;
         session.Shown = true;
+        _opening = true;
         // WinUI ignores the placement of a menu shown at a position. The anchor is at the point the
         // menu was asked for, so an explicit placement is relative to it.
         try
@@ -213,14 +217,35 @@ internal sealed class TrayMenuHostWindow : IDisposable
         catch
         {
             // Nothing opened, so no Closed event will end this session.
-            _session = null;
+            if (ReferenceEquals(_session, session)) _session = null;
+            else _ = _dispatcher.TryEnqueue(() => RunCallback(OpenWhenReady));
             HideAnchorWhenIdle();
             throw;
         }
+        finally { _opening = false; }
+        if (_disposed) return;
         AbandonNative(); // only a queued one gets here
-        session.Queued = !session.Menu.IsOpen;
+        session.Queued = !session.Menu.IsOpen && !session.Closed;
         if (session.Queued) _queueTimer.Start();
         _native = session;
+
+        // ShowAt can close a flyout of the app, and that flyout's Closing handler can hide or replace
+        // this menu before it is known to be queued.
+        if (ReferenceEquals(_session, session))
+        {
+            if (session is { Dismissed: true, Queued: true }) Dismiss();
+            return;
+        }
+        HideMenu(session);
+        if (_session is not null)
+        {
+            OpenWhenReady();
+        }
+        else if (session.Queued)
+        {
+            AbandonNative();
+            HideAnchorWhenIdle();
+        }
     }
 
     private Session CreateMenuSession(MenuFlyoutContentElement content)
@@ -253,6 +278,8 @@ internal sealed class TrayMenuHostWindow : IDisposable
             if (!session.Dismissed) return;
             session.Menu.Hide();
             LeaveQueue();
+            // A menu canceled here raises no Closed event.
+            if (ReferenceEquals(_native, session)) _native = null;
             _ = _dispatcher.TryEnqueue(HideAnchorWhenIdle);
         };
         session.Menu.Opened += (_, _) =>
