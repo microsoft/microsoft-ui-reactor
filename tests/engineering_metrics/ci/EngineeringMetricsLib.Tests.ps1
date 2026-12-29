@@ -289,7 +289,10 @@ Assert-Equal 'worse' (Get-EmDelta 110 100 'lower').Status 'exactly 10% is a chan
 $asOf = $t0.AddDays(60)
 $merged = { param($n, $Day, $FirstH, $OpenH, $Commits, $Rounds, $Title = 'x', $Body = '', $Closing = @())
     New-TestPr $n $Title $Body $t0.AddDays($Day).AddHours(-$OpenH) $t0.AddDays($Day) -Oid "o$n" -FirstCommitAt $t0.AddDays($Day).AddHours(-$FirstH) -Commits $Commits -Closing $Closing `
-        -Reviews @(for ($k = 0; $k -lt $Rounds; $k++) { [pscustomobject]@{ Author = 'copilot-pull-request-reviewer'; AuthorAssociation = 'NONE'; At = $t0.AddDays($Day) } }) }
+        -Reviews @(
+            for ($k = 0; $k -lt $Rounds; $k++) { [pscustomobject]@{ Author = 'copilot-pull-request-reviewer'; AuthorAssociation = 'NONE'; At = $t0.AddDays($Day) } }
+            # Every PR also got a review after AsOf, which must never count.
+            [pscustomobject]@{ Author = 'copilot-pull-request-reviewer'; AuthorAssociation = 'NONE'; At = $t0.AddDays(61) }) }
 $external = { param($n, $Day, $Replies = @(), $ClosedDay = $null)
     New-TestPr $n 'external' '' $t0.AddDays($Day) $null -Author 'outsider' -Assoc 'CONTRIBUTOR' -ClosedAt $(if ($null -ne $ClosedDay) { $t0.AddDays($ClosedDay) }) `
         -Comments @($Replies | ForEach-Object { [pscustomobject]@{ Author = $_[0]; AuthorAssociation = $_[1]; At = $t0.AddDays($Day).AddHours($_[2]) } }) }

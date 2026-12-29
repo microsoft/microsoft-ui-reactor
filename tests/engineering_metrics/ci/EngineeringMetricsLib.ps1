@@ -765,7 +765,7 @@ function Get-EmWindowStats {
     $failedPrs = @($counted | ForEach-Object { $_.Pr } | Sort-Object -Unique)
     $confirmedPrs = @($counted | Where-Object { $_.Signal -ne 'heuristic' } | ForEach-Object { $_.Pr } | Sort-Object -Unique)
 
-    $rounds = @($flow | ForEach-Object { @($_.Reviews | Where-Object { $_.Author -match $script:EmCopilotReviewerPattern }).Count })
+    $rounds = @($flow | ForEach-Object { @($_.Reviews | Where-Object { $_.Author -match $script:EmCopilotReviewerPattern -and $_.At -le $AsOf }).Count })
     $commits = @($flow | ForEach-Object { $_.CommitCount })
 
     $ci = Get-EmEpisodeStats -Runs $Raw.CiRuns -Window $Window

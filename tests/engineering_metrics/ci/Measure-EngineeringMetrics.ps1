@@ -214,7 +214,8 @@ function Get-EmReleases {
     # Published GitHub releases whose tag is in local git, and the commits each shipped.
     # A tag alone only starts the release pipelines, so a tag without a published release
     # has not shipped: its commits count for the next one that is published. Commit lists
-    # are only built for releases that can contain fetched PRs.
+    # are only built for releases that can contain fetched PRs: those since FetchStart, and
+    # the last one before AsOf, which decides what is still unreleased.
     param([datetime]$FetchStart, [datetime]$AsOf, [System.Collections.Generic.List[string]]$Notes)
     $published = @{}
     $lines = Invoke-EmGh @('api', '--paginate', "repos/$Repo/releases?per_page=100", '--jq', '.[] | select(.draft == false) | "\(.tag_name) \(.published_at)"')
@@ -226,12 +227,12 @@ function Get-EmReleases {
     $rel = @($tags | Where-Object { $published.ContainsKey($_) } | ForEach-Object {
             [pscustomobject]@{ Tag = $_; Version = ($_ -replace '^v', ''); PublishedAt = $published[$_]; Commits = @() }
         } | Sort-Object PublishedAt)
+    $last = @($rel | Where-Object { $_.PublishedAt -le $AsOf } | Select-Object -Last 1)
     for ($k = 0; $k -lt $rel.Count; $k++) {
-        if ($rel[$k].PublishedAt -lt $FetchStart) { continue }
+        if ($rel[$k].PublishedAt -lt $FetchStart -and $rel[$k] -ne $last[0]) { continue }
         $range = if ($k -gt 0) { "$($rel[$k - 1].Tag)..$($rel[$k].Tag)" } else { $rel[$k].Tag }
         $rel[$k].Commits = @(Invoke-EmGit @('rev-list', $range))
     }
-    $last = @($rel | Where-Object { $_.PublishedAt -le $AsOf } | Select-Object -Last 1)
     foreach ($t in @($tags | Where-Object { -not $published.ContainsKey($_) })) {
         $at = ConvertTo-EmUtc ([string](Invoke-EmGit @('log', '-1', '--format=%cI', $t) | Select-Object -First 1))
         if ($at -le $AsOf -and ($last.Count -eq 0 -or $at -gt $last[0].PublishedAt)) {
@@ -270,7 +271,10 @@ function Get-EmWriteAccess {
 if ($RawSnapshot) {
     Write-Host "Replaying $RawSnapshot"
     $rawInput = Get-Content -Raw -LiteralPath $RawSnapshot | ConvertFrom-Json
-    if ($AsOf) { $rawInput.AsOf = $AsOf }
+    if ($AsOf) {
+        if ((ConvertTo-EmUtc $AsOf) -gt (ConvertTo-EmUtc $rawInput.AsOf)) { throw "The saved data ends at $(Format-EmSearchDate (ConvertTo-EmUtc $rawInput.AsOf)), so it can't be used for a report as of $AsOf." }
+        $rawInput.AsOf = $AsOf
+    }
     $savedCurrent = Get-EmProp $rawInput 'CurrentDays'
     $savedBaseline = Get-EmProp $rawInput 'BaselineDays'
     if ($savedCurrent -and -not $PSBoundParameters.ContainsKey('CurrentDays')) { $CurrentDays = [int]$savedCurrent }
@@ -287,11 +291,22 @@ if ($RawSnapshot) {
     $base = "repo:$Repo"
     Write-Host "Fetching $Repo from $(Format-EmSearchDate $fetchStart) to $(Format-EmSearchDate $asOfUtc)"
 
+    $releases = Get-EmReleases -FetchStart $fetchStart -AsOf $asOfUtc -Notes $notes
+    Write-Host "  $($releases.Count) published releases"
+    # PRs merged since the last release was tagged are still unreleased, however short the
+    # comparison windows are.
+    $mergedFrom = $fetchStart
+    $last = @($releases | Where-Object { (ConvertTo-EmUtc $_.PublishedAt) -le $asOfUtc } | Select-Object -Last 1)
+    if ($last.Count) {
+        $taggedAt = ConvertTo-EmUtc ([string](Invoke-EmGit @('log', '-1', '--format=%cI', $last[0].Tag) | Select-Object -First 1))
+        if ($taggedAt -lt $mergedFrom) { $mergedFrom = $taggedAt }
+    }
+
     $prNodes = [System.Collections.Generic.List[object]]::new()
     # Merged PRs: the flow metrics plus the later PRs that can flag a change failure.
     # PRs created in range, and older ones still open at AsOf: review latency on external
     # PRs. Neither uses the current state, which is wrong for a report on a past date.
-    foreach ($n in (Invoke-EmChunkedSearch -Base "$base is:pr is:merged" -Qualifier 'merged' -From $fetchStart -To $asOfUtc -Fields $script:PrFields)) { $prNodes.Add($n) }
+    foreach ($n in (Invoke-EmChunkedSearch -Base "$base is:pr is:merged" -Qualifier 'merged' -From $mergedFrom -To $asOfUtc -Fields $script:PrFields)) { $prNodes.Add($n) }
     foreach ($n in (Invoke-EmChunkedSearch -Base "$base is:pr" -Qualifier 'created' -From $fetchStart -To $asOfUtc -Fields $script:PrFields)) { $prNodes.Add($n) }
     foreach ($q in @('is:open', "closed:>$(Format-EmSearchDate $asOfUtc)")) {
         foreach ($n in (Invoke-EmSearch -Query "$base is:pr $q created:<$(Format-EmSearchDate $fetchStart)" -Fields $script:PrFields)) { $prNodes.Add($n) }
@@ -317,9 +332,6 @@ if ($RawSnapshot) {
     $ciRuns = @(Get-EmRuns -Workflow 'ci.yml' -Filter 'branch=main' -From $fetchStart -To $asOfUtc | Where-Object { $_.Event -in @('push', 'schedule') })
     $releaseRuns = @(Get-EmRuns -Workflow 'release.yml' -Filter 'event=push' -From $fetchStart -To $asOfUtc | Where-Object { $_.HeadBranch -match $script:EmReleaseTagPattern })
     Write-Host "  $($ciRuns.Count) main CI runs, $($releaseRuns.Count) release tag runs"
-
-    $releases = Get-EmReleases -FetchStart $fetchStart -AsOf $asOfUtc -Notes $notes
-    Write-Host "  $($releases.Count) published releases"
 
     $humans = [System.Collections.Generic.List[string]]::new()
     foreach ($p in $prs) {

@@ -93,6 +93,9 @@ try {
     Assert-Equal '2026-10-27T00:00:00Z' $start 'AsOf override moves the window'
     Assert-Equal $null @($json2.metrics | Where-Object { $_.id -eq 'lead.merge_to_release.p50' })[0].current 'a release after AsOf has not shipped yet'
 
+    & pwsh -NoProfile -File $script -RawSnapshot $rawPath -OutDir $out2 -AsOf '2026-12-24T00:00:00Z' *> $null
+    Assert-True ($LASTEXITCODE -ne 0) 'a date after the saved data ends is rejected'
+
     # ── A replay uses the saved window lengths ───────────────────────────────
     $snapshot['CurrentDays'] = 7; $snapshot['BaselineDays'] = 14; $snapshot['FetchStart'] = '2026-10-20T00:00:00Z'
     $snapshot | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $rawPath -Encoding utf8
@@ -142,6 +145,7 @@ try {
             (& $prNode 5 (& $user 'gone') '2026-05-01T00:00:00Z')
             (& $prNode 6 (& $user 'maintainer') '2026-05-02T00:00:00Z' $null '2026-12-02T00:00:00Z')
             (& $prNode 7 (& $user 'reader') '2026-05-03T00:00:00Z' '2026-05-04T00:00:00Z')
+            (& $prNode 8 (& $user 'admin') '2026-11-04T00:00:00Z' '2026-11-05T00:00:00Z' '2026-11-05T00:00:00Z' $c3)   # the release commit itself
         )
         issues = @([ordered]@{
                 number = 50; title = 'Bug'; body = 'b'; createdAt = '2026-11-01T00:00:00Z'; closedAt = '2026-11-02T00:00:00Z'; stateReason = 'COMPLETED'
@@ -223,14 +227,14 @@ function global:gh {
 }
 '@
     $runner = Join-Path $work 'live.ps1'
-    "$fake`n& '$script' -Repo o/r -GitDir '$gitDir' -AsOf '2026-11-24T00:00:00Z' -CurrentDays 14 -BaselineDays 28 @args`nexit `$LASTEXITCODE" | Set-Content -LiteralPath $runner -Encoding utf8
+    "$fake`n& '$script' -Repo o/r -GitDir '$gitDir' -AsOf '2026-11-24T00:00:00Z' @args`nexit `$LASTEXITCODE" | Set-Content -LiteralPath $runner -Encoding utf8
     $env:EM_HUB = Join-Path $work 'github.json'
     $live = Join-Path $work 'live'
-    $log = & pwsh -NoProfile -File $runner -OutDir $live 2>&1
+    $log = & pwsh -NoProfile -File $runner -OutDir $live -CurrentDays 14 -BaselineDays 28 2>&1
     Assert-Equal 0 $LASTEXITCODE "a live run succeeds even when the last permission lookup is refused: $($log -join ' ')"
     $raw = Get-Content -Raw (Join-Path $live 'raw.json') | ConvertFrom-Json -DateKind String
 
-    Assert-Equal '1 2 3 4 5 6' (@($raw.PullRequests | ForEach-Object { [int]$_.Number } | Sort-Object) -join ' ') 'PRs merged in range, created in range, and older ones open at AsOf, once each, across pages'
+    Assert-Equal '1 2 3 4 5 6 8' (@($raw.PullRequests | ForEach-Object { [int]$_.Number } | Sort-Object) -join ' ') 'PRs merged in range, created in range, and older ones open at AsOf, once each, across pages'
     $p1 = @($raw.PullRequests | Where-Object { $_.Number -eq 1 })[0]
     Assert-Equal "2026-11-01T00:00:00Z 2026-11-02T00:00:00Z 2026-10-31T00:00:00Z main $c2 3 50" "$($p1.CreatedAt) $($p1.MergedAt) $($p1.FirstCommitAt) $($p1.BaseRefName) $($p1.MergeCommitOid) $($p1.CommitCount) $($p1.ClosingIssues)" 'PR fields, without the other repository''s issue'
     Assert-Equal 'zed second third' (@($p1.Comments | ForEach-Object { $_.Author }) -join ' ') 'every page of a long comment list'
@@ -251,9 +255,14 @@ function global:gh {
     Assert-Equal 2.0 @($liveJson.metrics | Where-Object { $_.id -eq 'stability.main_restore.p50' })[0].current 'the manual run between push and nightly does not end the red episode'
     Assert-Equal 1 $liveJson.snapshot.UnreleasedPrs 'the PR in the pending tag is not released'
 
+    # Two-day windows start after PR 3 merged, but it still hasn't shipped.
+    $short = Join-Path $work 'short'
+    & pwsh -NoProfile -File $runner -OutDir $short -CurrentDays 1 -BaselineDays 1 *> $null
+    Assert-Equal 1 (Get-Content -Raw (Join-Path $short 'metrics.json') | ConvertFrom-Json).snapshot.UnreleasedPrs 'an unreleased PR older than the windows is still counted, and the last release''s own PR is not'
+
     foreach ($cap in 'search', 'runs') {
         $env:EM_CAP = $cap
-        $log = & pwsh -NoProfile -File $runner -OutDir (Join-Path $work "cap-$cap") 2>&1
+        $log = & pwsh -NoProfile -File $runner -OutDir (Join-Path $work "cap-$cap") -CurrentDays 14 -BaselineDays 28 2>&1
         # The error text is colored and wrapped to the console width.
         Assert-True ($LASTEXITCODE -ne 0 -and (($log -join ' ') -replace '\x1b\[[\d;]*m' -replace '[\s|]+', ' ') -match 'cap is 1000') "hitting GitHub's $cap cap fails instead of undercounting"
     }
