@@ -35,6 +35,16 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     private ReactorHost? _host;
     private bool _disposed;
     private bool _isShowing;
+    // Bumped by every Show and Hide, so a Show can tell that its content's first effects replaced it.
+    private int _generation;
+    // The host inside its first Mount. Its effects have no cleanups to run until that returns.
+    private ReactorHost? _mounting;
+    // A host replaced or hidden by an effect of its own later render, which is disposed after that
+    // render for the same reason.
+    private ReactorHost? _ending;
+    // Content shown by the first effects or the cleanups of another. Two hosts must not share the
+    // window, so the latest one waits until that host is disposed.
+    private (Element Content, TrayIconComInterop.POINT? At)? _next;
 
     /// <summary>Acquire the per-process host, creating it on first call. UI-thread only.</summary>
     public static TrayFlyoutHostWindow GetOrCreate()
@@ -108,22 +118,68 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
 
     /// <summary>
     /// Mount the flyout content via a fresh <see cref="ReactorHost"/>, position
-    /// the window at the current cursor, and activate it. UI-thread only.
+    /// the window at <paramref name="at"/> or else at the cursor, and activate it. UI-thread only.
     /// </summary>
-    public void Show(Element flyoutContent)
+    public void Show(Element flyoutContent, TrayIconComInterop.POINT? at = null)
     {
         if (_disposed) return;
         ArgumentNullException.ThrowIfNull(flyoutContent);
 
+        if (_mounting is not null || _ending is not null || IsTearingDown)
+        {
+            _generation++;
+            _next = (flyoutContent, at);
+            return;
+        }
+
         // Tear down the previous mount before re-mounting so the flyout gets
         // a fresh hook state per invocation.
+        _next = null;
+        int request = ReactorTrayIcon.ShowRequests;
         DisposeHost();
-        _host = new ReactorHost(_window);
-        _host.Mount(_ => flyoutContent);
+        if (_ending is not null)
+        {
+            _generation++;
+            _next = (flyoutContent, at);
+            return;
+        }
+        if (request != ReactorTrayIcon.ShowRequests) // a cleanup has made a newer one
+        {
+            ShowNext();
+            return;
+        }
 
-        // Position at the current cursor (a stand-in for the tray-icon anchor
-        // — Shell_NotifyIconGetRect would be more accurate but requires the
-        // owning icon's hWnd/uID and is a follow-up). Size is denominated in
+        int generation = ++_generation;
+        var host = _host = new ReactorHost(_window);
+        _mounting = host;
+        bool mounted = false;
+        try
+        {
+            host.Mount(_ => flyoutContent);
+            mounted = true;
+        }
+        finally
+        {
+            _mounting = null;
+            if (generation != _generation) // a first effect did
+            {
+                if (ReferenceEquals(_host, host)) _host = null;
+                // A failed cleanup must not hide the error the mount is failing with.
+                try { DisposeQuietly(host); }
+                catch (Exception ex) when (!mounted)
+                {
+                    Debug.WriteLine($"[Reactor] TrayFlyout cleanup failed after its mount did: {ex.Message}");
+                }
+                if (!mounted) _ = _window.DispatcherQueue.TryEnqueue(ShowNext);
+            }
+        }
+        if (generation != _generation)
+        {
+            ShowNext();
+            return;
+        }
+
+        // Position where the icon was clicked, or at the current cursor. Size is denominated in
         // DIPs and scaled to the *destination* monitor's DPI so the flyout is
         // visually consistent on mixed-DPI setups; the rect is then clamped to
         // that monitor's work area so we never open off-screen near taskbar
@@ -133,15 +189,8 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         const int LogicalHeight = 360;
         try
         {
-            if (TrayIconComInterop.GetCursorPos(out var pt))
+            if (TrayPlacement.TryResolve(at, out var pt))
             {
-                var area = DisplayArea.GetFromPoint(
-                    new global::Windows.Graphics.PointInt32(pt.x, pt.y),
-                    DisplayAreaFallback.Nearest);
-                var work = area?.WorkArea
-                    ?? DisplayArea.Primary?.WorkArea
-                    ?? new global::Windows.Graphics.RectInt32(0, 0, 1920, 1080);
-
                 uint dpi = GetDpiForMonitorSafe(pt);
                 int width  = (int)Math.Round(LogicalWidth  * dpi / 96.0);
                 int height = (int)Math.Round(LogicalHeight * dpi / 96.0);
@@ -149,12 +198,8 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
                 // Clamp the origin so the flyout's full rect stays within the
                 // work area; if the cursor is in the bottom-right corner, the
                 // flyout opens above/left of the cursor instead of off-screen.
-                int x = Math.Min(pt.x, work.X + work.Width  - width);
-                int y = Math.Min(pt.y, work.Y + work.Height - height);
-                if (x < work.X) x = work.X;
-                if (y < work.Y) y = work.Y;
-
-                _appWindow.MoveAndResize(new global::Windows.Graphics.RectInt32(x, y, width, height));
+                _appWindow.MoveAndResize(
+                    TrayPlacement.ClampToWorkArea(pt, width, height, TrayPlacement.WorkAreaAt(pt)));
             }
         }
         catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayFlyout position failed: {ex.Message}"); }
@@ -164,9 +209,18 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayFlyout Activate failed: {ex.Message}"); }
     }
 
+    private void ShowNext()
+    {
+        if (_next is not { } next) return;
+        _next = null;
+        Show(next.Content, next.At);
+    }
+
     /// <summary>Hide the flyout without disposing the cached host window. Idempotent.</summary>
     public void Hide()
     {
+        _generation++;
+        _next = null;
         if (!_isShowing) return;
         _isShowing = false;
         try { _appWindow.Hide(); }
@@ -175,18 +229,64 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         // Dispose the per-show host so its hook-state cleanups run promptly;
         // the next Show creates a new host on the same window.
         DisposeHost();
+        ShowNext();
     }
 
     /// <summary>
     /// Detaches and disposes the per-show host. The field is cleared first so a declined
     /// <c>RenderError.Propagate()</c> escaping <see cref="ReactorHost.Dispose"/> (issue #1291)
-    /// can never leave a disposed host behind for a later Show/Hide/Dispose.
+    /// can never leave a disposed host behind for a later Show/Hide/Dispose. A host that is
+    /// still mounting is only detached; <see cref="Show"/> disposes it when its mount returns.
+    /// One that is rendering again is disposed once that render has returned.
     /// </summary>
     private void DisposeHost()
     {
         var host = _host;
         _host = null;
-        try { host?.Dispose(); } catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex)) { /* best effort; a declined RenderError.Propagate() keeps going out (issue #1291) */ }
+        if (host is null || ReferenceEquals(host, _mounting)) return;
+        if (!_disposed && host.IsRendering)
+        {
+            _ending = host;
+            host.EnqueueAfterRender(EndHost);
+            return;
+        }
+        DisposeQuietly(host);
+    }
+
+    // Internal so that a selftest can run it early.
+    internal void EndHost()
+    {
+        if (_ending is not { } host) return;
+        // State set on another thread can have queued one more render ahead of this.
+        if (host.IsRendering)
+        {
+            host.EnqueueAfterRender(EndHost);
+            return;
+        }
+        _ending = null;
+        DisposeQuietly(host);
+        ShowNext();
+    }
+
+    /// <summary>Whether the cleanups of flyout content are running.</summary>
+    internal static bool IsTearingDown => s_teardowns > 0;
+    private static int s_teardowns;
+
+    /// <summary>Whether one of those cleanups has shown a menu or flyout of its own.</summary>
+    internal static bool TeardownShowedFlyout => ReactorTrayIcon.ShowRequests != s_requestsAtTeardown;
+    private static int s_requestsAtTeardown;
+
+    private void DisposeQuietly(ReactorHost host)
+    {
+        if (s_teardowns++ == 0) s_requestsAtTeardown = ReactorTrayIcon.ShowRequests;
+        bool escaping = true;
+        try { host.Dispose(); escaping = false; } catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex)) { escaping = false; /* best effort; a declined RenderError.Propagate() keeps going out (issue #1291) */ }
+        finally
+        {
+            s_teardowns--;
+            // The error skips the caller's own ShowNext.
+            if (escaping && _next is not null) _ = _window.DispatcherQueue.TryEnqueue(ShowNext);
+        }
     }
 
     private static uint GetDpiForMonitorSafe(TrayIconComInterop.POINT pt)
@@ -240,8 +340,14 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _generation++;
         try { _window.Activated -= OnActivated; } catch { /* best effort */ }
-        try { DisposeHost(); }
+        try
+        {
+            _host ??= _ending;
+            _ending = null;
+            DisposeHost();
+        }
         finally
         {
             // Close even when a declined propagation escapes the host teardown.

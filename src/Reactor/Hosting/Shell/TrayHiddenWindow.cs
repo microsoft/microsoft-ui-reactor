@@ -49,6 +49,8 @@ internal sealed class TrayHiddenWindow : IDisposable
     // receipt; otherwise icons silently disappear after Explorer churn.
     // (spec 036 §11.4)
     private uint _taskbarCreatedMsg;
+    // The message time of the last touch input, null before the first.
+    private int? _lastContact;
 
     /// <summary>The HWND used as the <c>hWnd</c> field of <c>NOTIFYICONDATAW</c>.</summary>
     public nint Hwnd => _hwnd;
@@ -156,6 +158,7 @@ internal sealed class TrayHiddenWindow : IDisposable
             entry.Id = id;
             next.Add(entry);
             Volatile.Write(ref _entries, next.ToArray());
+            if (current.Length == 0) TrayDigitizerInput.Register(_hwnd);
         }
         return id;
     }
@@ -169,10 +172,14 @@ internal sealed class TrayHiddenWindow : IDisposable
             for (int i = 0; i < current.Length; i++)
                 if (current[i].Id != id) next.Add(current[i]);
             Volatile.Write(ref _entries, next.ToArray());
+            if (next.Count > 0) return;
+            // The window outlives the icons, but has no use for the input without one.
+            TrayDigitizerInput.Unregister(_hwnd);
+            _lastContact = null;
         }
     }
 
-    private void DispatchCallback(uint id, uint mouseMessage)
+    private void DispatchCallback(uint id, uint mouseMessage, TrayIconComInterop.POINT anchor, bool isTouch)
     {
         // Snapshot under copy-on-write read; dispatch on UI thread.
         var entries = Volatile.Read(ref _entries);
@@ -187,13 +194,19 @@ internal sealed class TrayHiddenWindow : IDisposable
         // window was created from the captured dispatcher), but TryEnqueue is
         // a cheap safe no-op when same-thread execution is fine.
         _dispatcher.TryEnqueue(() =>
+        {
+            // The shell documents the position for clicks and keyboard selection only, not for this one.
+            TrayIconComInterop.POINT? at = mouseMessage == TrayIconComInterop.WM_CONTEXTMENU
+                ? TrayPlacement.ContextMenuAnchor(anchor, TrayIconComInterop.GetIconRect(_hwnd, id))
+                : anchor;
             // Routing lives in TrayNotificationRouter so the
             // notification -> interaction mapping is unit-testable without
             // an HWND or a dispatcher. See its remarks for why the legacy
             // mouse messages are deliberately not routed (issue #1180).
             // DispatchGuarded swallows ordinary callback failures but lets a
             // declined RenderError.Propagate() keep going out (issue #1291).
-            TrayNotificationRouter.DispatchGuarded(hit, TrayNotificationRouter.Classify(mouseMessage)));
+            TrayNotificationRouter.DispatchGuarded(hit, TrayNotificationRouter.Classify(mouseMessage), at, isTouch);
+        });
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
@@ -227,9 +240,19 @@ internal sealed class TrayHiddenWindow : IDisposable
                         //   lParam = MAKELPARAM(notification, iconId)
                         var notif = (uint)((lParam) & 0xFFFF);
                         var iconId = (uint)((lParam >> 16) & 0xFFFF);
-                        self.DispatchCallback(iconId, notif);
+                        // Signed: monitors left of or above the primary one have negative coordinates.
+                        var anchor = new TrayIconComInterop.POINT
+                        {
+                            x = (short)(wParam & 0xFFFF),
+                            y = (short)((wParam >> 16) & 0xFFFF),
+                        };
+                        int time = GetMessageTime();
+                        self._lastContact = TrayDigitizerInput.TakeWaiting(hwnd) ?? self._lastContact;
+                        self.DispatchCallback(iconId, notif, anchor, TrayDigitizerInput.Caused(self._lastContact, time));
                         return 0;
                     }
+                    // Goes on to DefWindowProc, which frees the input.
+                    if (msg == TrayDigitizerInput.WM_INPUT) self._lastContact = GetMessageTime();
                     if (self._taskbarCreatedMsg != 0 && msg == self._taskbarCreatedMsg)
                     {
                         self.DispatchTaskbarCreated();
@@ -273,6 +296,7 @@ internal sealed class TrayHiddenWindow : IDisposable
         _disposed = true;
         try
         {
+            TrayDigitizerInput.Unregister(_hwnd);
             if (_hwnd != 0) DestroyWindow(_hwnd);
         }
         catch (Exception ex) { Debug.WriteLine($"[Reactor] DestroyWindow failed: {ex.Message}"); }
@@ -338,6 +362,9 @@ internal sealed class TrayHiddenWindow : IDisposable
     [DllImport("user32.dll")]
     private static extern nint DefWindowProcW(nint hWnd, uint Msg, nuint wParam, nint lParam);
 
+    [DllImport("user32.dll")]
+    private static extern int GetMessageTime();
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern unsafe nint GetModuleHandleW(char* lpModuleName);
 
@@ -357,6 +384,15 @@ internal sealed class TrayHiddenWindow : IDisposable
 internal sealed class TrayCallbackEntry
 {
     public uint Id { get; set; }
+    /// <summary>
+    /// Where the interaction being dispatched happened, in physical pixels, or null outside a callback.
+    /// The mouse cursor is no substitute: touch and the keyboard leave it where it was.
+    /// </summary>
+    public TrayIconComInterop.POINT? Anchor { get; set; }
+    /// <summary>Whether a callback is being dispatched, which <see cref="Anchor"/> can't always tell.</summary>
+    public bool IsDispatching { get; set; }
+    /// <summary>Whether the interaction being dispatched is known to come from touch.</summary>
+    public bool IsTouch { get; set; }
     public Action? OnClick { get; set; }
     public Action? OnDoubleClick { get; set; }
     public Action? OnRightClick { get; set; }
