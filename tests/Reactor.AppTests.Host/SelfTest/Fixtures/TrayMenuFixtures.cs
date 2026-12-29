@@ -248,7 +248,23 @@ internal static class TrayMenuFixtures
         protected override async Task RunAsync(ReactorTrayIcon tray)
         {
             var hidden = TrayHiddenWindow.GetOrCreate().Hwnd;
-            H.Check("TrayMenu_Digitizer_IsRegistered", TrayDigitizerInput.GetTarget(Touch) == hidden);
+            bool registered = IsRegistered();
+            var second = ReactorApp.OpenTrayIcon(new TrayIconSpec(WindowIcon.FromPath("definitely-not-a-real-icon.ico"), "Second"));
+            second.Close();
+            bool keptForFirst = IsRegistered();
+            tray.Close();
+            bool removed = !IsRegistered();
+            tray = ReactorApp.OpenTrayIcon(new TrayIconSpec(WindowIcon.FromPath("definitely-not-a-real-icon.ico"), "Third"));
+            H.Check("TrayMenu_Digitizer_IsRegisteredWithAnIcon", registered && keptForFirst && removed && IsRegistered(),
+                $"registered={registered} keptForFirst={keptForFirst} removed={removed} again={IsRegistered()}");
+            try { await RunClicks(tray, hidden); }
+            finally { tray.Close(); }
+
+            bool IsRegistered() => TrayDigitizerInput.TryGetTarget(Touch, out var target) && target == hidden;
+        }
+
+        private async Task RunClicks(ReactorTrayIcon tray, nint hidden)
+        {
 
             TrayMenuHostWindow.IsTouchForTests = null;
             tray.Click += (_, _) => tray.ShowFlyout(MenuItems(MenuItem("Menu")));

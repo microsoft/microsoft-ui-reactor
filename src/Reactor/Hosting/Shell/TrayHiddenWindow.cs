@@ -143,8 +143,6 @@ internal sealed class TrayHiddenWindow : IDisposable
         // and just lose Explorer-restart resilience for this process.
         try { _taskbarCreatedMsg = RegisterWindowMessageW("TaskbarCreated"); }
         catch (Exception ex) { Debug.WriteLine($"[Reactor] RegisterWindowMessage(TaskbarCreated) failed: {ex.Message}"); }
-
-        TrayDigitizerInput.Register(_hwnd);
     }
 
     public uint Register(uint id, TrayCallbackEntry entry)
@@ -160,6 +158,7 @@ internal sealed class TrayHiddenWindow : IDisposable
             entry.Id = id;
             next.Add(entry);
             Volatile.Write(ref _entries, next.ToArray());
+            if (current.Length == 0) TrayDigitizerInput.Register(_hwnd);
         }
         return id;
     }
@@ -173,6 +172,10 @@ internal sealed class TrayHiddenWindow : IDisposable
             for (int i = 0; i < current.Length; i++)
                 if (current[i].Id != id) next.Add(current[i]);
             Volatile.Write(ref _entries, next.ToArray());
+            if (next.Count > 0) return;
+            // The window outlives the icons, but has no use for the input without one.
+            TrayDigitizerInput.Unregister(_hwnd);
+            _lastContact = null;
         }
     }
 

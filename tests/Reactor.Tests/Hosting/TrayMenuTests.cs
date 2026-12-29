@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hosting.Shell;
 using Windows.Graphics;
@@ -100,6 +101,36 @@ public class TrayMenuTests
         Assert.True(touchAfterInner);
         Assert.False(entry.IsTouch);
     }
+
+    [Fact]
+    public void Draining_Contacts_Leaves_The_Quit_Message()
+    {
+        bool found = false;
+        int? contact = 0;
+        MSG message = default;
+        var thread = new Thread(() =>
+        {
+            PostQuitMessage(7);
+            contact = TrayDigitizerInput.TakeWaiting(0);
+            found = PeekMessageW(out message, 0, 0, 0, 1);
+        });
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(contact);
+        Assert.True(found);
+        Assert.Equal((0x0012u, (nuint)7), (message.Id, message.WParam));
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG { public nint Hwnd; public uint Id; public nuint WParam; public nint LParam; public int Time, X, Y; }
+
+    [DllImport("user32.dll")]
+    private static extern void PostQuitMessage(int exitCode);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PeekMessageW(out MSG message, nint hwnd, uint min, uint max, uint remove);
 
     [Theory]
     [InlineData(null, 1000, false)]

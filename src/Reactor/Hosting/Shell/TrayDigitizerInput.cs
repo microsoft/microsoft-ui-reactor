@@ -22,6 +22,7 @@ internal static unsafe class TrayDigitizerInput
     /// </summary>
     internal const int MaxDelay = 500;
 
+    private const uint WM_QUIT = 0x0012;
     private const ushort DigitizerPage = 0x0D;
     private const uint RIDEV_REMOVE = 0x00000001;
     private const uint RIDEV_INPUTSINK = 0x00000100;
@@ -35,32 +36,36 @@ internal static unsafe class TrayDigitizerInput
 
     /// <summary>
     /// Sends <c>WM_INPUT</c> for touch and pen to <paramref name="hwnd"/>. A process has one target per
-    /// kind of device, so one the app has registered itself is left alone.
+    /// kind of device, so one the app has registered itself, or might have, is left alone.
     /// </summary>
     internal static void Register(nint hwnd)
     {
         foreach (var usage in Usages)
-            if (GetTarget(usage) is null) Set(usage, RIDEV_INPUTSINK, hwnd);
+            if (TryGetTarget(usage, out var target) && target is null) Set(usage, RIDEV_INPUTSINK, hwnd);
     }
 
     internal static void Unregister(nint hwnd)
     {
         foreach (var usage in Usages)
-            if (GetTarget(usage) == hwnd) Set(usage, RIDEV_REMOVE, 0);
+            if (TryGetTarget(usage, out var target) && target == hwnd) Set(usage, RIDEV_REMOVE, 0);
     }
 
-    /// <summary>The window this process has registered for a kind of digitizer, or null without one.</summary>
-    internal static nint? GetTarget(ushort usage)
+    /// <summary>
+    /// Finds the window this process has registered for a kind of digitizer, null without one. Returns
+    /// false when Windows can't tell, such as when another thread is registering a device.
+    /// </summary>
+    internal static bool TryGetTarget(ushort usage, out nint? target)
     {
+        target = null;
         uint size = (uint)sizeof(RAWINPUTDEVICE), count = 0;
-        _ = GetRegisteredRawInputDevices(null, ref count, size);
-        if (count == 0) return null;
+        if (GetRegisteredRawInputDevices(null, ref count, size) == uint.MaxValue) return false;
+        if (count == 0) return true;
         var devices = new RAWINPUTDEVICE[count];
         fixed (RAWINPUTDEVICE* first = devices)
-            if (GetRegisteredRawInputDevices(first, ref count, size) == uint.MaxValue) return null;
+            if (GetRegisteredRawInputDevices(first, ref count, size) == uint.MaxValue) return false;
         foreach (var device in devices)
-            if (device.UsagePage == DigitizerPage && device.Usage == usage) return device.Target;
-        return null;
+            if (device.UsagePage == DigitizerPage && device.Usage == usage) target = device.Target;
+        return true;
     }
 
     /// <summary>
@@ -72,6 +77,11 @@ internal static unsafe class TrayDigitizerInput
         int? time = null;
         while (PeekMessageW(out var message, hwnd, WM_INPUT, WM_INPUT, PM_REMOVE))
         {
+            if (message.Id == WM_QUIT) // comes through any filter, and belongs to the app's message loop
+            {
+                PostQuitMessage((int)message.WParam);
+                break;
+            }
             time = message.Time;
             _ = DefWindowProcW(hwnd, message.Id, message.WParam, message.LParam); // frees the input
         }
@@ -109,6 +119,9 @@ internal static unsafe class TrayDigitizerInput
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PeekMessageW(out MSG message, nint hwnd, uint min, uint max, uint remove);
+
+    [DllImport("user32.dll")]
+    private static extern void PostQuitMessage(int exitCode);
 
     [DllImport("user32.dll")]
     private static extern nint DefWindowProcW(nint hwnd, uint message, nuint wParam, nint lParam);
