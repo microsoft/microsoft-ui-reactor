@@ -694,7 +694,7 @@ mur loc translate --source Strings/en-US/ --target fr-FR,ar-SA
 mur loc translate --source Strings/en-US/ --target fr-FR --missing-only
 
 # Use a specific AI model
-mur loc translate --source Strings/en-US/ --target ja-JP --model gpt-5.4-mini
+mur loc translate --source Strings/en-US/ --target ja-JP --model gpt-6-luna
 ```
 
 **How it works:**

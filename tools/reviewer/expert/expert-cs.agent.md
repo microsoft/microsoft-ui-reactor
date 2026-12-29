@@ -1045,7 +1045,7 @@ Deep path. Skills applied: `cs-ui-framework`, `cs-concurrency`, `cs-memory-lifec
 ```json
 {
   "schema_version": "2.0",
-  "model": "claude-opus-4.6",
+  "model": "claude-opus-5.6",
   "pr_id": "15301234",
   "pr_url": "https://dev.azure.com/microsoft/EngSys/_git/MyWpfApp/pullrequest/15301234",
   "repository": "MyWpfApp",

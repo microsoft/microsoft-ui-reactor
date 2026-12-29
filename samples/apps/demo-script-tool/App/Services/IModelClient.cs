@@ -12,7 +12,7 @@ namespace DemoScriptTool.App.Services;
 public interface IModelClient
 {
     /// <summary>
-    /// Identifier of the model behind this client (e.g. <c>claude-sonnet-4.5</c>).
+    /// Identifier of the model behind this client (e.g. <c>claude-sonnet-5.6</c>).
     /// Surfaced in the per-step provenance footer.
     /// </summary>
     string ModelId { get; }
