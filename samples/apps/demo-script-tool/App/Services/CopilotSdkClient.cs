@@ -21,13 +21,6 @@ namespace DemoScriptTool.App.Services;
 /// to swap our spec 035 envelope-emitting system prompt in for the CLI's
 /// default agent prompt, and streaming on so the UI can render token deltas.
 /// </para>
-///
-/// <para>
-/// Replaces the earlier <c>GithubModelsClient</c> which made raw HTTP calls
-/// to <c>https://models.github.ai/inference</c> — that path triggered
-/// github.com's anti-scraping 429 on UA-less traffic and didn't ride the
-/// user's Copilot subscription.
-/// </para>
 /// </summary>
 public sealed class CopilotSdkClient : IModelClient, IAsyncDisposable
 {
