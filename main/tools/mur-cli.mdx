@@ -119,7 +119,7 @@ project folder.
 | `mur loc prune` | Find keys that the code no longer uses, and remove them. | `--source <dir>`, `--resources <dir>` (default `Strings/en-US/`), `--dry-run` to only list them |
 
 `mur loc translate` uses the GitHub Copilot SDK, so it needs a GitHub Copilot
-subscription and a signed-in `gh` CLI. The default model is `gpt-5.4-mini`.
+subscription and a signed-in `gh` CLI. The default model is `gpt-6-luna`.
 You can also set it with the `COPILOT_MODEL` environment variable. Each
 translation is marked as an AI draft that needs review. See
 [Localization](/microsoft-ui-reactor/main/guides/localization) for the full workflow.
