@@ -651,12 +651,9 @@ function Get-EmEscapedDefects {
         $version = Get-EmCitedReleaseVersion -Body $i.Body -ReleaseVersions $ReleaseVersions
         $external = -not (Test-EmHasWriteAccess -Login $i.Author -Association $i.AuthorAssociation -WriteAccess $WriteAccess)
         if ($null -eq $version -and -not $external) { continue }
-        $reasons = @()
-        if ($null -ne $version) { $reasons += "cites $version" }
-        if ($external) { $reasons += 'external reporter' }
         $out.Add([pscustomobject]@{
                 Number = $i.Number; Title = $i.Title; Author = $i.Author
-                Version = $version; External = $external; Reason = ($reasons -join ', ')
+                Version = $version; External = $external
                 Accessibility = (Test-EmIssueHasLabel $i 'accessibility'); Performance = (Test-EmIssueHasLabel $i 'performance')
             })
     }
@@ -1019,7 +1016,7 @@ function Format-EngineeringMetricsReport {
     $lines.Add("- Open bugs: **$($s.OpenBugs)**, median age $(Format-EmValue $s.OpenBugMedianAgeDays 'days'), oldest $(Format-EmValue $s.OldestOpenBugDays 'days').")
     $lastRel = if ($null -ne $s.LastRelease) { "``$($s.LastRelease)``, $(Format-EmValue $s.DaysSinceLastRelease 'days') ago" } else { 'none found' }
     $lines.Add("- Last release: $lastRel. Human PRs merged but not released yet: **$($s.UnreleasedPrs)** (oldest $(Format-EmValue $s.OldestUnreleasedDays 'days')).")
-    $lines.Add("- External PRs with no maintainer response for over 7 days: **$($s.ExternalPrsWaitingOver7d)**.")
+    $lines.Add("- External PRs with no maintainer response for over 7 days: **$($s.ExternalPrsWaitingOver7d)** ([open PRs without a review]($repoUrl/pulls?q=is%3Apr+is%3Aopen+review%3Anone+sort%3Acreated-asc)).")
     $lines.Add('')
 
     $lines.Add('## Change failures in the current cohort')
@@ -1049,25 +1046,23 @@ function Format-EngineeringMetricsReport {
 
     $lines.Add('## Escaped defects in the current window')
     $lines.Add('')
-    $ed = @($Model.Details.EscapedDefects)
-    if ($ed.Count -eq 0) {
-        $lines.Add('None.')
-    } else {
-        $lines.Add('| Issue | Why | Title |')
+    # Only the bugs that cite a release are listed. Who has write access is not public, and
+    # naming the other reporters, or the PRs waiting for a maintainer, would give it away:
+    # anyone left out would have to have it.
+    $ed = @($Model.Details.EscapedDefects | Where-Object { $_.Version })
+    $unlisted = @($Model.Details.EscapedDefects | Where-Object { -not $_.Version }).Count
+    if ($ed.Count) {
+        $lines.Add('| Issue | Cites | Title |')
         $lines.Add('|---|---|---|')
         foreach ($e in ($ed | Sort-Object Number)) {
-            $lines.Add("| [#$($e.Number)]($repoUrl/issues/$($e.Number)) | $(ConvertTo-EmMarkdownCell $e.Reason) | $(ConvertTo-EmMarkdownCell $e.Title) |")
+            $lines.Add("| [#$($e.Number)]($repoUrl/issues/$($e.Number)) | $(ConvertTo-EmMarkdownCell $e.Version) | $(ConvertTo-EmMarkdownCell $e.Title) |")
         }
+    } else {
+        $lines.Add('None that cite a release.')
     }
     $lines.Add('')
-
-    $waiting = @($Model.Details.ExternalPrsWaiting)
-    if ($waiting.Count -gt 0) {
-        $lines.Add('## External PRs waiting for a first response')
-        $lines.Add('')
-        foreach ($p in $waiting) {
-            $lines.Add("- [#$($p.Number)]($repoUrl/pull/$($p.Number)) by @$($p.Author), $(Format-EmValue $p.WaitingHours 'hours')")
-        }
+    if ($unlisted) {
+        $lines.Add("Others, filed by people without write access: **$unlisted**. They are only counted, because listing them would show who does have it.")
         $lines.Add('')
     }
 
@@ -1166,7 +1161,7 @@ function ConvertTo-EmMetricsJson {
         changeFailures         = @($Model.Details.ChangeFailures | ForEach-Object { & $fail $_ })
         baselineChangeFailures = @($Model.Details.BaselineChangeFailures | ForEach-Object { & $fail $_ })
         fixesWithoutCause      = @($Model.Details.FixesWithoutCause)
-        escapedDefects = @($Model.Details.EscapedDefects | ForEach-Object { [ordered]@{ issue = $_.Number; reason = $_.Reason; version = $_.Version; external = $_.External } })
+        escapedDefects = @($Model.Details.EscapedDefects | Where-Object { $_.Version } | ForEach-Object { [ordered]@{ issue = $_.Number; version = $_.Version } })
         notes          = @($Model.Notes)
     }
     return ($obj | ConvertTo-Json -Depth 8)

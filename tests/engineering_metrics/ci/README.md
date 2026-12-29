@@ -94,7 +94,11 @@ Distributions report the median and the nearest-rank p90.
 | Review | External PR to first maintainer response | For non-bot PRs created in the window by authors without write access, the time to the first review or comment by someone else who has write access. |
 
 **Right now** (a point-in-time section) shows open bugs and their age, the last release, merged human PRs
-not released yet, and external PRs waiting more than 7 days for a first response.
+not released yet, and how many external PRs have waited more than 7 days for a first response.
+
+Who has write access is private, so the report never says it about anyone. Escaped defects that cite a release are
+listed. The ones that count only because of who filed them, and the external PRs that are waiting, are totals, since a
+list would show by omission who does have write access.
 
 ### Change-failure signals
 
