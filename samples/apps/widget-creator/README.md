@@ -58,7 +58,7 @@ dotnet run --project samples/apps/widget-creator/widget-creator.csproj -p:Platfo
 
    The model defaults to `claude-sonnet-5.6`. Override it with
    `WIDGET_CREATOR_MODEL` (e.g. `gpt-6.2-sol`) if that model is retired or you want
-   a different one — `session.create` fails with *Model "…" is not available*
+   a different one — generation fails with *Model "…" is not available*
    when the id is no longer served.
 2. **Windows App Runtime** — generated widgets are *framework-dependent*
    (`WindowsAppSDKSelfContained=false`), so they bind the machine-wide

@@ -320,6 +320,36 @@ public class TranslateCommandRuntimeTests : IDisposable
         Assert.Contains(CopilotRuntimeLocator.EnvironmentVariable, stderr);
     }
 
+    [Fact]
+    public void UnavailableModel_IsReportedOnce_AndStopsTheRun()
+    {
+        var calls = 0;
+        var provider = new ThrowingProvider(() =>
+        {
+            calls++;
+            throw new CopilotModelUnavailableException("gpt-5.4-mini", "COPILOT_MODEL");
+        });
+        var bundled = new CopilotRuntimeResolution(CopilotRuntimeSource.Bundled, @"C:\mur", []);
+
+        var (exitCode, _, stderr) = Capture(() => TranslateCommand.RunAsync(
+            provider, ReswReader.ReadLocale(_source), "en-US", ["fr-FR", "de-DE"],
+            global::System.IO.Path.Join(_root, "Strings"), missingOnly: false, bundled).GetAwaiter().GetResult());
+
+        Assert.Equal(1, exitCode);
+        Assert.Equal(1, calls);
+        var line = Assert.Single(stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.Contains("gpt-5.4-mini", line);
+        Assert.Contains("--model", line);
+    }
+
+    [Theory]
+    [InlineData("Execution failed: Model \"gpt-5.4-mini\" is not available.", true)]
+    [InlineData("Execution failed: Model \"other\" is not available.", false)]
+    [InlineData("Service is not available.", false)]
+    [InlineData(null, false)]
+    public void UnavailableModel_IsRecognizedFromCopilotsMessage(string? message, bool expected) =>
+        Assert.Equal(expected, CopilotModelUnavailableException.Matches(message, "gpt-5.4-mini"));
+
     [Theory]
     [InlineData("Installed", @"C:\cli\copilot.exe", @"C:\cli\copilot.exe")]
     [InlineData("Environment", @"D:\copilot.exe", @"D:\copilot.exe")]

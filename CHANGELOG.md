@@ -43,7 +43,9 @@ Conventions for contributors:
 
 - **`mur loc translate` works again without `--model`.** Its default model, `gpt-5.4-mini`, was
   retired from Copilot, so every run that didn't pick a model failed. The default is now
-  `gpt-6-luna`; `--model` and `COPILOT_MODEL` still override it (spec 005).
+  `gpt-6-luna`; `--model` and `COPILOT_MODEL` still override it. A model Copilot doesn't serve is
+  now reported once, with where it came from and how to pick another, instead of once per string
+  (spec 005).
 
 ### Security
 

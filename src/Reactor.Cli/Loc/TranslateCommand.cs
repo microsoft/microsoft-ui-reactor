@@ -117,9 +117,10 @@ internal static class TranslateCommand
         CopilotRuntimeResolution? runtime = null;
         ITranslationProvider? provider = null;
         int totalTranslated = 0;
-        // Once a batch has run, the runtime is known to start, so a later start failure is
-        // a one-off and must not throw away the translations already collected.
-        bool runtimeStarted = false;
+        // Once a batch has run, the runtime is known to start and the model to be served, so a
+        // later failure of either is a one-off and must not throw away the translations already
+        // collected.
+        bool batchCompleted = false;
         int totalErrors = 0;
 
         foreach (var targetLocale in targets)
@@ -212,7 +213,7 @@ internal static class TranslateCommand
                     try
                     {
                         var result = await provider.TranslateAsync(batch);
-                        runtimeStarted = true;
+                        batchCompleted = true;
 
                         foreach (var (key, value) in result.Translations)
                             allTranslations[key] = value;
@@ -220,11 +221,17 @@ internal static class TranslateCommand
                         foreach (var (key, error) in result.Errors)
                             allErrors[key] = error;
                     }
-                    catch (CopilotRuntimeStartException ex) when (!runtimeStarted)
+                    catch (CopilotRuntimeStartException ex) when (!batchCompleted)
                     {
                         Console.WriteLine();
                         Console.Error.WriteLine(CopilotRuntimeLocator.FormatStartFailure(
                             runtime!, ex, CopilotRuntimeLocator.ExpectedVersion));
+                        return 1;
+                    }
+                    catch (CopilotModelUnavailableException ex) when (!batchCompleted)
+                    {
+                        Console.WriteLine();
+                        Console.Error.WriteLine($"Error: {ex.Message}");
                         return 1;
                     }
                     catch (Exception ex)
