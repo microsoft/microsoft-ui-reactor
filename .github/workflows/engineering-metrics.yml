@@ -4,10 +4,9 @@
 # escaped defects, time to fix, gate health), not how much it produces. PR count
 # appears only as context. Definitions: tests/engineering_metrics/ci/README.md.
 #
-# The report goes to the job summary plus an artifact (report.md, metrics.json, and
-# raw.json, which replays offline with `Measure-EngineeringMetrics.ps1 -RawSnapshot
-# raw.json`). A second job then puts the latest report in one GitHub issue and adds a
-# short comment. Only that job can write issues; the one that computes is read-only.
+# The report goes to the job summary plus an artifact. A second job then puts the latest
+# report in one GitHub issue and adds a short comment. Only that job can write issues; the
+# one that computes is read-only.
 name: Engineering metrics
 
 on:
@@ -55,12 +54,19 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Test metric scripts
+      # One step each: a script reports failure through its exit code, which the next script
+      # in the same step would overwrite.
+      - name: Test the metric library
         shell: pwsh
-        run: |
-          ./tests/engineering_metrics/ci/EngineeringMetricsLib.Tests.ps1
-          ./tests/engineering_metrics/ci/Measure-EngineeringMetrics.Tests.ps1
-          ./tests/engineering_metrics/ci/Publish-EngineeringReport.Tests.ps1
+        run: ./tests/engineering_metrics/ci/EngineeringMetricsLib.Tests.ps1
+
+      - name: Test the fetch script
+        shell: pwsh
+        run: ./tests/engineering_metrics/ci/Measure-EngineeringMetrics.Tests.ps1
+
+      - name: Test the publish script
+        shell: pwsh
+        run: ./tests/engineering_metrics/ci/Publish-EngineeringReport.Tests.ps1
 
       - name: Measure
         shell: pwsh
@@ -89,7 +95,13 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engineering-metrics
-          path: eng-metrics-out/
+          # Not raw.json: it says who can push to the repo, which GitHub only shows to
+          # people with push access, and anyone can download this artifact.
+          path: |
+            eng-metrics-out/report.md
+            eng-metrics-out/metrics.json
+            eng-metrics-out/issue.md
+            eng-metrics-out/comment.md
           if-no-files-found: warn
           retention-days: 90
 

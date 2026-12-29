@@ -15,14 +15,14 @@
     Raw snapshot shape (every date is a UTC [datetime] after ConvertTo-NormalizedRaw):
       AsOf, Repo
       PullRequests[]  Number Title Body Author AuthorIsBot AuthorAssociation
-                      CreatedAt MergedAt State BaseRefName MergeCommitOid FirstCommitAt
+                      CreatedAt MergedAt ClosedAt BaseRefName MergeCommitOid FirstCommitAt
                       CommitCount Reviews[] Comments[] ClosingIssues[]
                       (Reviews/Comments: Author AuthorAssociation At)
       Issues[]        Number Title Body Author AuthorIsBot AuthorAssociation
                       CreatedAt ClosedAt StateReason Labels[]
       Releases[]      Tag Version PublishedAt Commits[] (full OIDs reachable from
                       the tag but not from the previous release tag)
-      CiRuns[]        Id CreatedAt CompletedAt Conclusion HeadBranch Event   (ci.yml, push + nightly, main)
+      CiRuns[]        Id CreatedAt StartedAt Conclusion HeadBranch Event   (ci.yml, push + nightly, main)
       ReleaseRuns[]   same shape                                           (release.yml, tag pushes)
       WriteAccess     login -> $true/$false, resolved for every human login
       Notes[]         caveats the fetcher wants surfaced in the report
@@ -35,13 +35,16 @@ $script:EmReleaseTagPattern = '^v\d+\.\d+\.\d+(-preview\.\d+)?$'
 $script:EmCopilotReviewerPattern = '^copilot-pull-request-reviewer'
 # Heuristic change-failure wording. A line must contain one of these words, and a
 # PR reference only counts when the text right before it reads as failure attribution
-# ("regression from #N", "broken by #N", "reverts #N"), per EmFailurePrefixPattern.
-# Plain "fix" is deliberately absent: "Fixes #N" almost always names an issue, and
-# issues share the PR number space.
-$script:EmFailureKeywordPattern = '(?i)\b(revert(s|ed|ing)?|regress\w*|broke|broken|hotfix)\b'
-$script:EmFailurePrefixPattern = '(?i)\b(?:revert(?:s|ed|ing)?(?:\s+(?:the|commit|change|pr|of))*|(?:regress\w*|broke|broken|hotfix)\s+(?:(?!(?:tests?|coverage|fixtures?|selftests?|guards?|suites?|checks?)\b)[\w''\-]+\s+){0,3}?(?:by|in|from|since|after|of|for|with|on))\s*:?\s*\(?\s*$'
-$script:EmHeuristicDays = 30
-$script:EmCohortLagDays = 14
+# ("regression from #N", "broken by #N", "reverts #N"), per EmFailurePrefixPattern. Text
+# that credits a PR with the fix ("the regression was fixed in #N") or denies a failure
+# ("no regressions from #N") does not. Neither does "reverting #N", which in
+# this repo describes a mutation check. Plain "fix" is deliberately absent: "Fixes #N"
+# almost always names an issue, and issues share the PR number space.
+$script:EmFailureKeywordPattern = '(?i)\b(revert(s|ed)?|regress\w*|broke|broken|hotfix)\b'
+$script:EmFailurePrefixPattern = '(?i)(?<!\b(?:no|not|without|never|zero)\s+(?:\w+\s+)?)\b(?:revert(?:s|ed)?(?:\s+(?:the|commit|change|pr|of))*|(?:regress\w*|broke|broken|hotfix)\s+(?:(?!(?:tests?|coverage|fixtures?|selftests?|guards?|suites?|checks?|fix(?:ed|es)?|resolved?|addressed|solved|tracked|reported|covered|out)\b)[\w''\-]+\s+){0,3}?(?:by|in|from|since|after|of|for|with|on))\s*:?\s*\(?\s*$'
+# Every PR gets the same number of days to fail, and the cohorts are lagged by the same
+# number so that even the newest cohort PR has had all of them.
+$script:EmObservationDays = 14
 $script:EmInternalAssociations = @('OWNER', 'COLLABORATOR')
 $script:EmCountedConclusions = @('success', 'failure', 'timed_out', 'startup_failure')
 $script:EmDeltaNoisePct = 10.0
@@ -64,7 +67,8 @@ function Get-EmProp {
 
 function ConvertTo-EmUtc {
     # ConvertFrom-Json turns ISO strings into [datetime] on some pwsh versions and
-    # leaves them as strings on others; normalize both to a UTC [datetime].
+    # leaves them as strings on others; normalize both to a UTC [datetime]. A string
+    # without a time zone is read as UTC, so it means the same on every machine.
     param($Value)
     if ($null -eq $Value) { return $null }
     if ($Value -is [datetime]) {
@@ -75,7 +79,7 @@ function ConvertTo-EmUtc {
     if ($Value -is [DateTimeOffset]) { return $Value.UtcDateTime }
     $s = [string]$Value
     if ([string]::IsNullOrWhiteSpace($s)) { return $null }
-    return [DateTimeOffset]::Parse($s, $script:EmInv).UtcDateTime
+    return [DateTimeOffset]::Parse($s, $script:EmInv, [Globalization.DateTimeStyles]::AssumeUniversal).UtcDateTime
 }
 
 function Test-EmBotLogin {
@@ -96,7 +100,15 @@ function Get-EmPercentile {
     return $sorted[$rank - 1]
 }
 
-function Get-EmMedian { param([double[]]$Values) return Get-EmPercentile -Values $Values -Percentile 50 }
+function Get-EmMedian {
+    # Averages the two middle values of an even-sized set, like Get-PerfMedian.
+    param([double[]]$Values)
+    if ($null -eq $Values -or $Values.Count -eq 0) { return $null }
+    $sorted = [double[]]@($Values | Sort-Object)
+    $mid = [math]::Floor($sorted.Count / 2)
+    if ($sorted.Count % 2) { return $sorted[$mid] }
+    return ($sorted[$mid - 1] + $sorted[$mid]) / 2
+}
 function Get-EmP90 { param([double[]]$Values) return Get-EmPercentile -Values $Values -Percentile 90 }
 
 function Get-EmHours {
@@ -119,7 +131,7 @@ function New-EmWindows {
     # Current = [AsOf-CurrentDays, AsOf). Baseline = the BaselineDays before it.
     # The change-failure cohorts are the same windows shifted back by LagDays, so a
     # PR has had time to fail before it is counted as healthy.
-    param($AsOf, [int]$CurrentDays = 28, [int]$BaselineDays = 84, [int]$LagDays = $script:EmCohortLagDays)
+    param($AsOf, [int]$CurrentDays = 28, [int]$BaselineDays = 84, [int]$LagDays = $script:EmObservationDays)
     $asOfUtc = ConvertTo-EmUtc $AsOf
     $curStart = $asOfUtc.AddDays(-$CurrentDays)
     $baseStart = $curStart.AddDays(-$BaselineDays)
@@ -145,56 +157,18 @@ function ConvertTo-EmActivity {
     }
 }
 
-# GitHub touches a run's updated_at again about 90 days after it ran, when its logs
-# expire. An updated_at this long after the start is therefore not a completion time.
-$script:EmMaxRunHours = 12
-
-function Get-EmRunStart {
-    param($Run)
-    $started = ConvertTo-EmUtc (Get-EmProp $Run 'StartedAt')
-    if ($null -ne $started) { return $started }
-    return ConvertTo-EmUtc (Get-EmProp $Run 'CreatedAt')
-}
-
-function Test-EmRunCompletionUnknown {
-    param($Run)
-    if ($null -ne (Get-EmProp $Run 'CompletedAt')) { return $false }
-    $updated = ConvertTo-EmUtc (Get-EmProp $Run 'UpdatedAt')
-    return ($null -eq $updated -or ($updated - (Get-EmRunStart $Run)).TotalHours -gt $script:EmMaxRunHours)
-}
-
-function Get-EmRunCompletion {
-    # CompletedAt when the fetcher resolved it from the run's jobs, else a plausible
-    # updated_at, else the start time (short by one run, never by months).
-    param($Run)
-    $completed = ConvertTo-EmUtc (Get-EmProp $Run 'CompletedAt')
-    if ($null -ne $completed) { return $completed }
-    if (Test-EmRunCompletionUnknown $Run) { return Get-EmRunStart $Run }
-    return ConvertTo-EmUtc (Get-EmProp $Run 'UpdatedAt')
-}
-
-function Get-EmRunsToResolve {
-    # Only a green run right after a failed one closes a red episode, so only those need
-    # an exact completion time. Returns the ones whose updated_at cannot be trusted.
-    param([object[]]$Runs)
-    $previousFailed = $false
-    $out = [System.Collections.Generic.List[object]]::new()
-    foreach ($run in @($Runs | Where-Object { $_.Conclusion -in $script:EmCountedConclusions } | Sort-Object { ConvertTo-EmUtc $_.CreatedAt })) {
-        if ($run.Conclusion -eq 'success' -and $previousFailed -and (Test-EmRunCompletionUnknown $run)) { $out.Add($run) }
-        $previousFailed = $run.Conclusion -ne 'success'
-    }
-    return , $out.ToArray()
-}
-
 function ConvertTo-EmRun {
+    # StartedAt is the latest attempt's start, so a rerun counts from when it was rerun.
     param($Run)
+    $created = ConvertTo-EmUtc (Get-EmProp $Run 'CreatedAt')
+    $started = ConvertTo-EmUtc (Get-EmProp $Run 'StartedAt')
     [pscustomobject]@{
-        Id          = [long](Get-EmProp $Run 'Id' 0)
-        CreatedAt   = ConvertTo-EmUtc (Get-EmProp $Run 'CreatedAt')
-        CompletedAt = Get-EmRunCompletion $Run
-        Conclusion  = [string](Get-EmProp $Run 'Conclusion' '')
-        HeadBranch  = [string](Get-EmProp $Run 'HeadBranch' '')
-        Event       = [string](Get-EmProp $Run 'Event' '')
+        Id         = [long](Get-EmProp $Run 'Id' 0)
+        CreatedAt  = $created
+        StartedAt  = if ($null -ne $started) { $started } else { $created }
+        Conclusion = [string](Get-EmProp $Run 'Conclusion' '')
+        HeadBranch = [string](Get-EmProp $Run 'HeadBranch' '')
+        Event      = [string](Get-EmProp $Run 'Event' '')
     }
 }
 
@@ -213,7 +187,7 @@ function ConvertTo-NormalizedRaw {
             AuthorAssociation = [string](Get-EmProp $p 'AuthorAssociation' 'NONE')
             CreatedAt         = ConvertTo-EmUtc (Get-EmProp $p 'CreatedAt')
             MergedAt          = ConvertTo-EmUtc (Get-EmProp $p 'MergedAt')
-            State             = [string](Get-EmProp $p 'State' '')
+            ClosedAt          = ConvertTo-EmUtc (Get-EmProp $p 'ClosedAt')
             BaseRefName       = [string](Get-EmProp $p 'BaseRefName' 'main')
             MergeCommitOid    = [string](Get-EmProp $p 'MergeCommitOid' '')
             FirstCommitAt     = ConvertTo-EmUtc (Get-EmProp $p 'FirstCommitAt')
@@ -282,11 +256,21 @@ function Test-EmHasWriteAccess {
 
 function Get-EmFormField {
     # The answer under an issue-form "### <Heading>", or $null when absent or blank.
+    # A line scan rather than a regex: anyone can write an issue body, and a pattern here
+    # backtracks badly on long runs of spaces.
     param([string]$Body, [string]$Heading)
     if ([string]::IsNullOrEmpty($Body)) { return $null }
-    $m = [regex]::Match($Body, "(?ms)^###\s*$([regex]::Escape($Heading))\s*$\s*(.*?)\s*(?=^###\s|\z)")
-    if (-not $m.Success) { return $null }
-    $v = $m.Groups[1].Value.Trim()
+    $answer = $null
+    foreach ($line in $Body.Split("`n")) {
+        if ($line.StartsWith('### ')) {
+            if ($null -ne $answer) { break }
+            if ($line.Substring(4).Trim() -eq $Heading) { $answer = [System.Text.StringBuilder]::new() }
+        } elseif ($null -ne $answer) {
+            [void]$answer.Append($line).Append("`n")
+        }
+    }
+    if ($null -eq $answer) { return $null }
+    $v = $answer.ToString().Trim()
     if ($v -eq '' -or $v -eq '_No response_') { return $null }
     return $v
 }
@@ -387,127 +371,180 @@ function Get-EmShaTokens {
     return , @([regex]::Matches($Text, '\b[0-9a-f]{7,40}\b') | ForEach-Object { $_.Value.ToLowerInvariant() })
 }
 
-# "Regressed by #N" on a line of its own (optionally a list item, bold, or with a colon),
-# followed by one or more PR references or SHAs. Text after them is not read.
-$script:EmDeclaredCausePattern = '(?im)^[ \t]*(?:[-*][ \t]+)?\**Regressed by\**[ \t]*:?\**[ \t]*(?<v>(?:(?:\[[^\]\r\n]+\]\([^)\s]+\)|(?:[\w.\-]+/[\w.\-]+)?#\d+|https://github\.com/\S+|`?\b[0-9a-f]{7,40}\b`?)(?:[ \t]*(?:,|and|&)[ \t]*)?)+)'
-
 function Remove-EmHtmlComments {
     # Template instructions live in HTML comments and contain example references.
     param([string]$Text)
     if ([string]::IsNullOrEmpty($Text)) { return '' }
-    return ($Text -replace '(?s)<!--.*?-->', '')
+    $sb = [System.Text.StringBuilder]::new()
+    $at = 0
+    while ($true) {
+        $open = $Text.IndexOf('<!--', $at, [StringComparison]::Ordinal)
+        $close = if ($open -ge 0) { $Text.IndexOf('-->', $open, [StringComparison]::Ordinal) } else { -1 }
+        if ($close -lt 0) { return $sb.Append($Text, $at, $Text.Length - $at).ToString() }
+        [void]$sb.Append($Text, $at, $open - $at)
+        $at = $close + 3
+    }
 }
 
-function Get-EmDeclaredCause {
-    # The references from every "Regressed by ..." line, or $null when there are none.
+$script:EmCauseToken = '\[[^\]]{1,200}\]\([^)\s]{1,300}\)|(?:[\w.\-]{1,100}/[\w.\-]{1,100})?#\d{1,9}|https?://(?:www\.)?github\.com/[^\s,)]{1,200}|\b[0-9a-f]{7,40}\b'
+
+function New-EmCauseAnswer {
+    param([string]$Kind, [string]$Refs = '')
+    [pscustomobject]@{ Kind = $Kind; Refs = $Refs }
+}
+
+function Get-EmCauseAnswer {
+    <#
+      What a PR or issue says after "Regressed by", on a line of its own (optionally a
+      list item, bold, in backticks, or with a colon).
+        cause           one or more PR references or commit SHAs, in Refs
+        not-regression  "not a regression", "n/a", "none", "no"
+        unknown         "unknown", "not sure"
+        unreadable      anything else
+        none            there is no such line
+      Only the references right after "Regressed by" count: "#100, found with #30" names #100.
+    #>
     param([string]$Text)
-    if ([string]::IsNullOrEmpty($Text)) { return $null }
-    $found = @([regex]::Matches($Text, $script:EmDeclaredCausePattern) | ForEach-Object { $_.Groups['v'].Value.Trim(' ', ',') })
-    if ($found.Count -eq 0) { return $null }
-    return ($found -join ' ')
+    $refs = [System.Collections.Generic.List[string]]::new()
+    $kinds = @{}
+    foreach ($line in ([string]$Text).Split("`n")) {
+        $t = $line.Replace('*', '').Replace('`', '').Trim()
+        if ($t.StartsWith('- ')) { $t = $t.Substring(2).TrimStart() }
+        if (-not $t.StartsWith('Regressed by', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $rest = $t.Substring(12)
+        if ($rest -match '^\w') { continue }
+        $rest = $rest.TrimStart(' ', "`t", ':')
+        if ($rest.Length -gt 500) { $rest = $rest.Substring(0, 500) }
+        if ($rest -match '^(?:not a regression|n/?a|none|no)\b') { $kinds['not-regression'] = $true; continue }
+        if ($rest -match '^(?:unknown|not sure|unclear)\b') { $kinds['unknown'] = $true; continue }
+        # The template's list of choices pasted as is, not an answer.
+        if ($rest -match 'regressed by') { $kinds['unreadable'] = $true; continue }
+        $before = $refs.Count
+        while ($rest -match "^(?:[\s,&]|and\s)*(?:(?:PRs?|pull\s+requests?|commits?)\s+)?(?<t>$script:EmCauseToken)") {
+            $refs.Add($Matches['t'])
+            $rest = $rest.Substring($Matches[0].Length)
+        }
+        if ($refs.Count -eq $before) { $kinds['unreadable'] = $true }
+    }
+    if ($refs.Count) { return New-EmCauseAnswer 'cause' ($refs -join ' ') }
+    foreach ($k in 'not-regression', 'unknown', 'unreadable') { if ($kinds.ContainsKey($k)) { return New-EmCauseAnswer $k } }
+    return New-EmCauseAnswer 'none'
+}
+
+function Get-EmIssueCauseAnswer {
+    # The bug form's "Regressed by" field, else a "Regressed by" line in the text. The
+    # field is free text, so references anywhere in it count.
+    param([string]$Body, [string]$Text, [regex]$Regex)
+    $field = Get-EmFormField $Body 'Regressed by'
+    if ($null -eq $field) { return Get-EmCauseAnswer $Text }
+    if ($field -match '^(?:not a regression|n/?a|none|no)\b') { return New-EmCauseAnswer 'not-regression' }
+    if ((Get-EmReferencedNumbers $field $Regex).Count -or (Get-EmShaTokens $field).Count) { return New-EmCauseAnswer 'cause' $field }
+    return New-EmCauseAnswer 'unknown'
 }
 
 function Find-EmChangeFailures {
     <#
-      One evidence record per (failed PR, source, signal) for the cohort PRs.
-        revert      a later merged PR titled "Revert..." citing #P or P's merge SHA
+      One evidence record per (failed PR, source) for the cohort PRs.
+        revert      a later merged PR titled "Revert..." that names P (number or SHA)
         regression  a later merged PR with a "Regressed by #P" line (label or not), or
-                    an issue labeled `regression` that names P in its "Regressed by"
-                    field or line, or in failure wording when it has neither
-        heuristic   a later merged PR or bug issue, created within EmHeuristicDays of
-                    P merging, with one line citing #P next to failure wording
-      A source that matched as revert/regression is not also reported as heuristic.
+                    an issue labeled `regression` that names P after "Regressed by", or in
+                    failure wording when it has no such answer
+        heuristic   a later merged PR or bug with a line that attributes a failure to P, or
+                    an unlabeled bug that names P after "Regressed by"
+      A source's own "Regressed by" answer wins over its prose, so a source that says "not
+      a regression" or names another PR is never a heuristic match.
+
+      InTime says whether the source appeared (a PR merged, an issue was filed) within
+      EmObservationDays of P merging. Only those count in the rate, so every PR gets the
+      same time to fail. Later confirmed sources are still returned; later guesses are not.
       Bot-authored sources are ignored: Dependabot bodies quote upstream release notes.
-      Sources are indexed once (number -> sources) so this is linear in the data.
     #>
     param([object[]]$CohortPrs, [object[]]$AllPrs, [object[]]$Issues, [string]$Repo, [datetime]$AsOf)
 
     $regex = Get-EmReferenceRegex $Repo
-    $strong = @{}      # number -> sources whose revert/regression text cites it
-    $lines = @{}       # number -> @(source, line) for heuristic lines
-    $shaSources = [System.Collections.Generic.List[object]]::new()
-
-    $addTo = {
-        param([hashtable]$Map, [int]$Key, $Value)
-        if (-not $Map.ContainsKey($Key)) { $Map[$Key] = [System.Collections.Generic.List[object]]::new() }
-        $Map[$Key].Add($Value)
+    $byNumber = @{}    # number -> entries that name it
+    $withSha = [System.Collections.Generic.List[object]]::new()
+    $add = {
+        param([string]$Type, $Item, $FoundAt, [string]$Signal, [string]$Refs, [string]$Line)
+        $entry = [pscustomobject]@{
+            Type = $Type; Number = $Item.Number; FoundAt = $FoundAt; Signal = $Signal; Line = $Line
+            Rank = $(if ($Signal -eq 'heuristic') { 1 } else { 0 }); Shas = (Get-EmShaTokens $Refs)
+        }
+        foreach ($n in (Get-EmReferencedNumbers $Refs $regex)) {
+            if (-not $byNumber.ContainsKey($n)) { $byNumber[$n] = [System.Collections.Generic.List[object]]::new() }
+            $byNumber[$n].Add($entry)
+        }
+        if ($entry.Shas.Count) { $withSha.Add($entry) }
     }
-    $index = {
-        param($src, [string]$strongText, [string]$fullText, [bool]$heuristic)
-        if ($null -ne $strongText) {
-            foreach ($n in (Get-EmReferencedNumbers $strongText $regex)) { & $addTo $strong $n $src }
-            $tokens = Get-EmShaTokens $strongText
-            if ($tokens.Count) { $shaSources.Add([pscustomobject]@{ Source = $src; Tokens = $tokens }) }
-        }
-        if ($heuristic) {
-            $refs = Get-EmFailureLineRefs $fullText $regex
-            foreach ($n in $refs.Keys) { & $addTo $lines $n ([pscustomobject]@{ Source = $src; Line = $refs[$n] }) }
-        }
+    $addProse = {
+        param([string]$Type, $Item, $FoundAt, [string]$Signal, [string]$Text)
+        $refs = Get-EmFailureLineRefs $Text $regex
+        foreach ($n in $refs.Keys) { & $add $Type $Item $FoundAt $Signal "#$n" $refs[$n] }
     }
 
     foreach ($s in @($AllPrs)) {
         if ($null -eq $s.MergedAt -or $s.AuthorIsBot -or $s.MergedAt -gt $AsOf) { continue }
         $text = "$($s.Title)`n$(Remove-EmHtmlComments $s.Body)"
-        $isRevert = $s.Title -match '^\s*Revert\b'
-        $src = [pscustomobject]@{ Type = 'pr'; Number = $s.Number; CreatedAt = $s.CreatedAt; Signal = $(if ($isRevert) { 'revert' } else { 'regression' }); Title = $s.Title }
-        & $index $src $(if ($isRevert) { $text } else { Get-EmDeclaredCause $text }) $text $true
+        $answer = Get-EmCauseAnswer $text
+        if ($s.Title -match '^\s*Revert\b') {
+            # The lines about the revert, so that other PRs the body mentions are not blamed.
+            $refs = @($text.Split("`n") | Where-Object { $_ -match '\brevert' }) -join "`n"
+            if (-not (Get-EmReferencedNumbers $refs $regex).Count -and -not (Get-EmShaTokens $refs).Count) { $refs = $text }
+            & $add 'pr' $s $s.MergedAt 'revert' $refs $s.Title
+        }
+        if ($answer.Kind -eq 'cause') { & $add 'pr' $s $s.MergedAt 'regression' $answer.Refs $s.Title }
+        elseif ($answer.Kind -ne 'not-regression') { & $addProse 'pr' $s $s.MergedAt 'heuristic' $text }
     }
     foreach ($i in @($Issues)) {
-        if ($i.AuthorIsBot -or $null -eq $i.CreatedAt -or $i.CreatedAt -gt $AsOf) { continue }
-        $isRegression = Test-EmIssueHasLabel $i 'regression'
-        $isBug = Test-EmIsBug $i
-        if (-not $isRegression -and -not $isBug) { continue }
+        if ($i.AuthorIsBot -or $null -eq $i.CreatedAt -or $i.CreatedAt -gt $AsOf -or (Test-EmIssueDiscarded $i)) { continue }
+        $labeled = Test-EmIssueHasLabel $i 'regression'
+        if (-not $labeled -and -not (Test-EmIsBug $i)) { continue }
         $text = "$($i.Title)`n$(Remove-EmHtmlComments $i.Body)"
-        $field = Get-EmFormField $i.Body 'Regressed by'
-        $strongText = $null
-        if ($isRegression) {
-            # Not every PR the issue mentions: a labeled bug often links related work too.
-            $strongText = if ($null -ne $field) { $field } else { Get-EmDeclaredCause $text }
-            if (-not $strongText) { $strongText = @((Get-EmFailureLineRefs $text $regex).Keys | ForEach-Object { "#$_" }) -join ' ' }
-        }
-        # An unlabeled bug's "Regressed by" answer is the reporter's guess, so it is a
-        # heuristic candidate until a maintainer adds the label.
-        $heuristicText = if ($null -ne $field) { "$text`nRegressed by $($field -replace '\s+', ' ')" } else { $text }
-        $src = [pscustomobject]@{ Type = 'issue'; Number = $i.Number; CreatedAt = $i.CreatedAt; Signal = 'regression'; Title = $i.Title }
-        & $index $src $strongText $heuristicText $isBug
+        # Without the label, "Regressed by" is the reporter's guess.
+        $signal = if ($labeled) { 'regression' } else { 'heuristic' }
+        $answer = Get-EmIssueCauseAnswer $i.Body $text $regex
+        if ($answer.Kind -eq 'cause') { & $add 'issue' $i $i.CreatedAt $signal $answer.Refs $i.Title }
+        elseif ($answer.Kind -ne 'not-regression') { & $addProse 'issue' $i $i.CreatedAt $signal $text }
     }
 
     $evidence = [System.Collections.Generic.List[object]]::new()
     foreach ($p in @($CohortPrs | Where-Object { $null -ne $_ })) {
-        $horizon = $p.MergedAt.AddDays($script:EmHeuristicDays)
-        $matched = @{}
-        $emit = {
-            param($src, [string]$signal, [string]$snippet)
-            $key = "$($src.Type)|$($src.Number)"
-            if ($matched.ContainsKey($key)) { return }
-            $matched[$key] = $true
-            $evidence.Add([pscustomobject]@{
-                    Pr = $p.Number; PrTitle = $p.Title; Signal = $signal
-                    SourceType = $src.Type; Source = $src.Number; Snippet = $snippet
-                })
-        }
-        $isLater = { param($src) $src.Number -ne $p.Number -and ($src.Type -eq 'issue' -or $src.CreatedAt -gt $p.MergedAt) }
-
-        $strongHits = [System.Collections.Generic.List[object]]::new()
-        if ($strong.ContainsKey($p.Number)) { foreach ($src in $strong[$p.Number]) { $strongHits.Add($src) } }
+        $hits = [System.Collections.Generic.List[object]]::new()
+        if ($byNumber.ContainsKey($p.Number)) { $hits.AddRange($byNumber[$p.Number]) }
         $oid = ([string]$p.MergeCommitOid).ToLowerInvariant()
         if ($oid.Length -ge 7) {
-            foreach ($entry in $shaSources) {
-                foreach ($t in $entry.Tokens) { if ($oid.StartsWith($t)) { $strongHits.Add($entry.Source); break } }
+            foreach ($entry in $withSha) {
+                if (@($entry.Shas | Where-Object { $oid.StartsWith($_) }).Count) { $hits.Add($entry) }
             }
         }
-        foreach ($src in ($strongHits | Sort-Object Type, Number)) {
-            if (& $isLater $src) { & $emit $src $src.Signal $src.Title }
-        }
-        if ($lines.ContainsKey($p.Number)) {
-            foreach ($hit in $lines[$p.Number]) {
-                $src = $hit.Source
-                if ($src.Number -eq $p.Number -or $src.CreatedAt -le $p.MergedAt -or $src.CreatedAt -gt $horizon) { continue }
-                & $emit $src 'heuristic' $hit.Line
-            }
+        $deadline = $p.MergedAt.AddDays($script:EmObservationDays)
+        $seen = @{}
+        foreach ($h in ($hits | Sort-Object Rank, Type, Number)) {
+            $key = "$($h.Type)|$($h.Number)"
+            if ($seen.ContainsKey($key) -or $h.Number -eq $p.Number -or $h.FoundAt -le $p.MergedAt) { continue }
+            $inTime = $h.FoundAt -le $deadline
+            if (-not $inTime -and $h.Signal -eq 'heuristic') { continue }
+            $seen[$key] = $true
+            $evidence.Add([pscustomobject]@{
+                    Pr = $p.Number; PrTitle = $p.Title; Signal = $h.Signal; InTime = $inTime
+                    SourceType = $h.Type; Source = $h.Number; Snippet = $h.Line
+                })
         }
     }
     return , $evidence.ToArray()
+}
+
+function Get-EmFixesWithoutCause {
+    # PRs in the list that close a bug but give no readable "Regressed by" answer, or that
+    # have such a line which cannot be read. These are where a regression can go missing.
+    param([object[]]$Prs, [object[]]$Issues)
+    $bugs = @{}
+    foreach ($i in @($Issues)) { if (Test-EmIsBug $i) { $bugs[$i.Number] = $true } }
+    return , @($Prs | Where-Object {
+            $kind = (Get-EmCauseAnswer (Remove-EmHtmlComments $_.Body)).Kind
+            $_.Title -notmatch '^\s*Revert\b' -and ($kind -eq 'unreadable' -or
+                ($kind -eq 'none' -and @($_.ClosingIssues | Where-Object { $bugs.ContainsKey($_) }).Count))
+        } | ForEach-Object { $_.Number } | Sort-Object)
 }
 
 # ── Release assignment ───────────────────────────────────────────────────────
@@ -528,26 +565,25 @@ function Get-EmReleaseIndex {
 
 function Get-EmRedEpisodes {
     <#
-      Completed runs on one branch -> red episodes. An episode opens at the
-      CreatedAt of the first failing run after a green one and closes at the
-      CompletedAt of the next successful run. Cancelled and skipped runs
-      say nothing about the branch and are ignored. An episode still open has
-      End = $null.
+      Completed runs on one branch -> red episodes. An episode runs from the start of the
+      first failing run after a green one to the start of the next green run. Both ends
+      are starts because runs overlap, which makes completion times out of order, and
+      because GitHub changes a run's updated_at again about 90 days after it ran.
+      Cancelled and skipped runs say nothing about the branch and are ignored. An episode
+      still open has End = $null.
     #>
     param([object[]]$Runs)
     $episodes = [System.Collections.Generic.List[object]]::new()
     $open = $null
-    foreach ($run in @($Runs | Where-Object { $_.Conclusion -in $script:EmCountedConclusions } | Sort-Object CreatedAt)) {
+    foreach ($run in @($Runs | Where-Object { $_.Conclusion -in $script:EmCountedConclusions } | Sort-Object StartedAt)) {
         if ($run.Conclusion -eq 'success') {
             if ($null -ne $open) {
-                $open.End = $run.CompletedAt
+                $open.End = $run.StartedAt
                 $episodes.Add($open)
                 $open = $null
             }
         } else {
-            if ($null -eq $open) {
-                $open = [pscustomobject]@{ Start = $run.CreatedAt; End = $null; FailedRuns = 0; FirstRunId = $run.Id }
-            }
+            if ($null -eq $open) { $open = [pscustomobject]@{ Start = $run.StartedAt; End = $null; FailedRuns = 0 } }
             $open.FailedRuns++
         }
     }
@@ -575,13 +611,13 @@ function Get-EmRate {
     # 28-day window.
     param([int]$Count, [int]$WindowDays, [int]$PerDays)
     if ($WindowDays -le 0) { return $null }
-    return [math]::Round($Count * $PerDays / [double]$WindowDays, 2)
+    return $Count * $PerDays / [double]$WindowDays
 }
 
 function Get-EmRatio {
     param([int]$Numerator, [int]$Denominator)
     if ($Denominator -le 0) { return $null }
-    return [math]::Round(100.0 * $Numerator / $Denominator, 1)
+    return 100.0 * $Numerator / $Denominator
 }
 
 function Test-EmMergedToMain {
@@ -644,8 +680,8 @@ function Get-EmFixTimes {
 
 function Get-EmExternalReviewLatency {
     # PRs by authors without write access, created in the window: hours to the first
-    # review or comment by someone else who has write access. Open PRs with no such
-    # response are returned as Waiting.
+    # review or comment by someone else who has write access. PRs still open at AsOf with
+    # no such response are returned as Waiting.
     param([object[]]$Prs, $Window, [hashtable]$WriteAccess, [datetime]$AsOf)
     $hours = [System.Collections.Generic.List[double]]::new()
     $waiting = [System.Collections.Generic.List[object]]::new()
@@ -660,7 +696,7 @@ function Get-EmExternalReviewLatency {
         }
         if ($null -ne $first) {
             $hours.Add((Get-EmHours $p.CreatedAt $first))
-        } elseif ($p.State -eq 'OPEN') {
+        } elseif (($null -eq $p.MergedAt -or $p.MergedAt -gt $AsOf) -and ($null -eq $p.ClosedAt -or $p.ClosedAt -gt $AsOf)) {
             $waiting.Add([pscustomobject]@{ Number = $p.Number; Author = $p.Author; WaitingHours = (Get-EmHours $p.CreatedAt $AsOf) })
         }
     }
@@ -669,14 +705,14 @@ function Get-EmExternalReviewLatency {
 
 function Get-EmEpisodeStats {
     param([object[]]$Runs, $Window)
-    $episodes = Get-EmRedEpisodes -Runs @($Runs | Where-Object { $_.CreatedAt -lt $Window.End })
+    $episodes = Get-EmRedEpisodes -Runs @($Runs | Where-Object { $_.StartedAt -lt $Window.End })
     $restored = @($episodes | Where-Object { $null -ne $_.End -and (Test-EmInWindow $_.End $Window) } | ForEach-Object { ($_.End - $_.Start).TotalHours })
-    $runsIn = @($Runs | Where-Object { (Test-EmInWindow $_.CreatedAt $Window) -and $_.Conclusion -in $script:EmCountedConclusions })
+    $runsIn = @($Runs | Where-Object { (Test-EmInWindow $_.StartedAt $Window) -and $_.Conclusion -in $script:EmCountedConclusions })
     $windowHours = ($Window.End - $Window.Start).TotalHours
     return [pscustomobject]@{
         Runs          = $runsIn.Count
         Failed        = @($runsIn | Where-Object { $_.Conclusion -ne 'success' }).Count
-        RedPct        = if ($windowHours -gt 0) { [math]::Round(100.0 * (Get-EmRedHours $episodes $Window) / $windowHours, 1) } else { $null }
+        RedPct        = if ($windowHours -gt 0) { 100.0 * (Get-EmRedHours $episodes $Window) / $windowHours } else { $null }
         RestoreHours  = $restored
     }
 }
@@ -717,8 +753,9 @@ function Get-EmWindowStats {
 
     $cohortPrs = Get-EmFlowPrs -Prs $Raw.PullRequests -Window $Cohort
     $failures = Find-EmChangeFailures -CohortPrs $cohortPrs -AllPrs $Raw.PullRequests -Issues $Raw.Issues -Repo $Raw.Repo -AsOf $AsOf
-    $failedPrs = @($failures | ForEach-Object { $_.Pr } | Sort-Object -Unique)
-    $confirmedPrs = @($failures | Where-Object { $_.Signal -ne 'heuristic' } | ForEach-Object { $_.Pr } | Sort-Object -Unique)
+    $counted = @($failures | Where-Object { $_.InTime })
+    $failedPrs = @($counted | ForEach-Object { $_.Pr } | Sort-Object -Unique)
+    $confirmedPrs = @($counted | Where-Object { $_.Signal -ne 'heuristic' } | ForEach-Object { $_.Pr } | Sort-Object -Unique)
 
     $rounds = @($flow | ForEach-Object { @($_.Reviews | Where-Object { $_.Author -match $script:EmCopilotReviewerPattern }).Count })
     $commits = @($flow | ForEach-Object { $_.CommitCount })
@@ -748,6 +785,8 @@ function Get-EmWindowStats {
         ConfirmedFailedPrs         = $confirmedPrs.Count
         ChangeFailureRate          = Get-EmRatio $failedPrs.Count $cohortPrs.Count
         ChangeFailures             = $failures
+        RegressionFixes            = @($flow | Where-Object { $_.Title -match '^\s*Revert\b' -or (Get-EmCauseAnswer (Remove-EmHtmlComments $_.Body)).Kind -eq 'cause' }).Count
+        FixesWithoutCause          = (Get-EmFixesWithoutCause -Prs $flow -Issues $Raw.Issues)
         CopilotRoundsMedian        = Get-EmMedian $rounds
         CopilotRoundsP90           = Get-EmP90 $rounds
         CopilotRoundsOver3Pct      = Get-EmRatio @($rounds | Where-Object { $_ -gt 3 }).Count $flow.Count
@@ -808,7 +847,8 @@ function Get-EngineeringMetrics {
         New-EmMetric 'delivery.releases' 'Delivery' 'Releases published' 'count' 'higher' (& $rc $c.Releases) (& $rb $b.Releases) -Rate
         New-EmMetric 'delivery.release_gap.p50' 'Delivery' 'Days between releases (median)' 'days' 'lower' $c.ReleaseGapMedianDays $b.ReleaseGapMedianDays
         New-EmMetric 'delivery.tag_to_published.p50' 'Delivery' 'Release tag to published (median)' 'hours' 'lower' $c.TagToPublishedMedianHours $b.TagToPublishedMedianHours 'before preview.19 the GitHub release was automatic and did not wait for nuget.org'
-        New-EmMetric 'stability.change_failure_rate' 'Stability' 'Change-failure rate' 'percent' 'lower' $c.ChangeFailureRate $b.ChangeFailureRate "$($c.FailedPrs)/$($c.CohortPrs) vs $($b.FailedPrs)/$($b.CohortPrs) PRs ($($c.ConfirmedFailedPrs) vs $($b.ConfirmedFailedPrs) confirmed), cohort lagged $($w.LagDays) d"
+        New-EmMetric 'stability.change_failure_rate' 'Stability' 'Change-failure rate' 'percent' 'lower' $c.ChangeFailureRate $b.ChangeFailureRate "$($c.FailedPrs)/$($c.CohortPrs) vs $($b.FailedPrs)/$($b.CohortPrs) PRs ($($c.ConfirmedFailedPrs) vs $($b.ConfirmedFailedPrs) confirmed), both windows shifted $($w.LagDays) d back so every PR had $($w.LagDays) d to fail"
+        New-EmMetric 'stability.regression_fixes' 'Stability' 'Reverts and regression fixes merged' 'count' 'none' (& $rc $c.RegressionFixes) (& $rb $b.RegressionFixes) 'however old the cause, context only because PRs only recently started naming it' -Rate
         New-EmMetric 'stability.main_red' 'Stability' 'Main CI red time' 'percent' 'lower' $c.MainRedPct $b.MainRedPct
         New-EmMetric 'stability.main_restore.p50' 'Stability' 'Main CI time to restore (median)' 'hours' 'lower' $c.MainRestoreMedianHours $b.MainRestoreMedianHours "$($c.MainRestoreCount) vs $($b.MainRestoreCount) red episodes"
         New-EmMetric 'stability.main_failed_runs' 'Stability' 'Main CI runs failed' 'percent' 'lower' $c.MainCiFailurePct $b.MainCiFailurePct "$($c.MainCiFailedRuns)/$($c.MainCiRuns) vs $($b.MainCiFailedRuns)/$($b.MainCiRuns)"
@@ -870,6 +910,7 @@ function Get-EngineeringMetrics {
             ChangeFailures         = $c.ChangeFailures
             BaselineChangeFailures = $b.ChangeFailures
             EscapedDefects         = $c.EscapedList
+            FixesWithoutCause      = $c.FixesWithoutCause
             ExternalPrsWaiting     = $waiting
         }
         Notes         = $Raw.Notes
@@ -911,8 +952,9 @@ function Get-EmDelta {
     if ($bv -eq 0) {
         if ($cv -eq 0) { return [pscustomobject]@{ Status = 'flat'; Pct = 0.0 } }
     } else {
-        $pct = [math]::Round(100.0 * ($cv - $bv) / [math]::Abs($bv), 1)
-        if ([math]::Abs($pct) -lt $NoisePct) { return [pscustomobject]@{ Status = 'flat'; Pct = $pct } }
+        $exact = 100.0 * ($cv - $bv) / [math]::Abs($bv)
+        $pct = [math]::Round($exact, 1)
+        if ([math]::Abs($exact) -lt $NoisePct) { return [pscustomobject]@{ Status = 'flat'; Pct = $pct } }
     }
     if ($Better -eq 'none') { return [pscustomobject]@{ Status = 'flat'; Pct = $pct } }
     $good = if ($Better -eq 'lower') { $cv -lt $bv } else { $cv -gt $bv }
@@ -931,7 +973,8 @@ function Format-EmDeltaCell {
 function ConvertTo-EmMarkdownCell {
     param([string]$Text)
     if ([string]::IsNullOrEmpty($Text)) { return '' }
-    return ($Text -replace '\|', '&#124;' -replace '[\r\n]+', ' ' -replace '<', '&lt;' -replace '>', '&gt;' -replace '\[', '&#91;')
+    # & first, so an encoded "&#64;name" in a title cannot turn into a live mention.
+    return ($Text -replace '&', '&amp;' -replace '\|', '&#124;' -replace '[\r\n]+', ' ' -replace '<', '&lt;' -replace '>', '&gt;' -replace '\[', '&#91;')
 }
 
 function Format-EngineeringMetricsReport {
@@ -973,7 +1016,7 @@ function Format-EngineeringMetricsReport {
 
     $lines.Add('## Change failures in the current cohort')
     $lines.Add('')
-    $lines.Add("PRs merged $(& $day $w.CurrentCohort.Start) to $(& $day $w.CurrentCohort.End). ``revert`` and ``regression`` are confirmed. A ``heuristic`` match is a later PR or bug that attributes a failure to the PR (""regression from #N"", ""broken by #N""), so check it. If it holds, add a ``Regressed by #N`` line to the fixing PR.")
+    $lines.Add("PRs merged $(& $day $w.CurrentCohort.Start) to $(& $day $w.CurrentCohort.End). ``revert`` and ``regression`` are confirmed. A ``heuristic`` match is a guess from the wording of a later PR or bug, so check it. If it holds, add a ``Regressed by #N`` line to that PR, or label the bug ``regression``. If it doesn't, add ``Regressed by: not a regression`` and it goes away.")
     $lines.Add('')
     $cf = @($Model.Details.ChangeFailures)
     if ($cf.Count -eq 0) {
@@ -983,10 +1026,18 @@ function Format-EngineeringMetricsReport {
         $lines.Add('|---|---|---|---|')
         foreach ($e in ($cf | Sort-Object Pr, Signal, Source)) {
             $kind = if ($e.SourceType -eq 'pr') { 'pull' } else { 'issues' }
-            $lines.Add("| [#$($e.Pr)]($repoUrl/pull/$($e.Pr)) | $($e.Signal) | [#$($e.Source)]($repoUrl/$kind/$($e.Source)) | $(ConvertTo-EmMarkdownCell $e.Snippet) |")
+            $signal = if ($e.InTime) { $e.Signal } else { "$($e.Signal), after $($w.LagDays) d so not in the rate" }
+            $lines.Add("| [#$($e.Pr)]($repoUrl/pull/$($e.Pr)) | $signal | [#$($e.Source)]($repoUrl/$kind/$($e.Source)) | $(ConvertTo-EmMarkdownCell $e.Snippet) |")
         }
     }
     $lines.Add('')
+    $missing = @($Model.Details.FixesWithoutCause)
+    if ($missing.Count) {
+        $shown = @($missing | Select-Object -First 15 | ForEach-Object { "[#$_]($repoUrl/pull/$_)" }) -join ', '
+        $more = if ($missing.Count -gt 15) { " and $($missing.Count - 15) more" } else { '' }
+        $lines.Add("Bug fixes merged in the current window without a readable ``Regressed by`` line: **$($missing.Count)** ($shown$more).")
+        $lines.Add('')
+    }
 
     $lines.Add('## Escaped defects in the current window')
     $lines.Add('')
@@ -1038,8 +1089,9 @@ function ConvertTo-EmQuietMarkdown {
     # notifies every @name, again each week. redirect.github.com links and a zero-width
     # space after # and @ read the same but trigger neither.
     param([string]$Text)
-    return ($Text -replace 'https://github\.com/', 'https://redirect.github.com/' `
-            -replace '(?<![\[&])#(?=\d)', '#&#8203;' -replace '@(?=\w)', '@&#8203;')
+    return ($Text -replace 'https?://(?:www\.)?github\.com/', 'https://redirect.github.com/' `
+            -replace '(?<![\[&])#(?=\d)', '#&#8203;' -replace '@(?=\w)', '@&#8203;' `
+            -replace '\b(GH-)(?=\d)', '$1&#8203;')
 }
 
 function Format-EmIssueBody {
@@ -1064,9 +1116,12 @@ function Format-EmIssueComment {
     foreach ($id in $script:EmHeadlineIds) {
         $x = @($Model.Metrics | Where-Object { $_.Id -eq $id })[0]
         $label = if ($x.Rate) { "$($x.Label) per $($w.Current.Days) days" } else { $x.Label }
+        if ($id -eq 'stability.change_failure_rate') { $label += ' \*' }
         $delta = Format-EmDeltaCell (Get-EmDelta -Current $x.Current -Baseline $x.Baseline -Better $x.Better)
         $lines.Add("| $label | $(Format-EmValue $x.Current $x.Unit) | $(Format-EmValue $x.Baseline $x.Unit) | $delta |")
     }
+    $lines.Add('')
+    $lines.Add("\* Both periods are shifted $($w.LagDays) days back, so every PR had $($w.LagDays) days to fail.")
     $lines.Add('')
     $check = @($Model.Details.ChangeFailures | Where-Object { $_.Signal -eq 'heuristic' } | ForEach-Object { $_.Pr } | Sort-Object -Unique).Count
     if ($check -gt 0) { $lines.Add("PRs that may have broken something and need a look: $check."); $lines.Add('') }
@@ -1078,6 +1133,8 @@ function ConvertTo-EmMetricsJson {
     # Machine-readable model for trend tooling. Dates are ISO-8601 UTC strings.
     param([Parameter(Mandatory)]$Model)
     $iso = { param($d) if ($null -eq $d) { $null } else { $d.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:EmInv) } }
+    $num = { param($v) if ($null -eq $v) { $null } else { [math]::Round([double]$v, 4) } }
+    $fail = { param($e) [ordered]@{ pr = $e.Pr; signal = $e.Signal; counted = $e.InTime; sourceType = $e.SourceType; source = $e.Source; line = $e.Snippet } }
     $win = { param($x) [ordered]@{ start = (& $iso $x.Start); end = (& $iso $x.End); days = $x.Days } }
     $obj = [ordered]@{
         schemaVersion  = $Model.SchemaVersion
@@ -1093,12 +1150,14 @@ function ConvertTo-EmMetricsJson {
                 $d = Get-EmDelta -Current $_.Current -Baseline $_.Baseline -Better $_.Better
                 [ordered]@{
                     id = $_.Id; group = $_.Group; label = $_.Label; unit = $_.Unit; better = $_.Better
-                    perWindow = $_.Rate; current = $_.Current; baseline = $_.Baseline
+                    perWindow = $_.Rate; current = (& $num $_.Current); baseline = (& $num $_.Baseline)
                     changePct = $d.Pct; status = $d.Status; note = $_.Note
                 }
             })
         snapshot       = $Model.Snapshot
-        changeFailures = @($Model.Details.ChangeFailures | ForEach-Object { [ordered]@{ pr = $_.Pr; signal = $_.Signal; sourceType = $_.SourceType; source = $_.Source; line = $_.Snippet } })
+        changeFailures         = @($Model.Details.ChangeFailures | ForEach-Object { & $fail $_ })
+        baselineChangeFailures = @($Model.Details.BaselineChangeFailures | ForEach-Object { & $fail $_ })
+        fixesWithoutCause      = @($Model.Details.FixesWithoutCause)
         escapedDefects = @($Model.Details.EscapedDefects | ForEach-Object { [ordered]@{ issue = $_.Number; reason = $_.Reason; version = $_.Version; external = $_.External } })
         notes          = @($Model.Notes)
     }

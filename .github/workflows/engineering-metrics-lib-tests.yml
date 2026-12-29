@@ -10,18 +10,24 @@ on:
       - 'tests/engineering_metrics/ci/**'
       - '.github/workflows/engineering-metrics.yml'
       - '.github/workflows/engineering-metrics-lib-tests.yml'
+      # The tests check that the parser still matches these two.
+      - '.github/ISSUE_TEMPLATE/bug_report.yml'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
   pull_request:
     paths:
       - 'tests/engineering_metrics/ci/**'
       - '.github/workflows/engineering-metrics.yml'
       - '.github/workflows/engineering-metrics-lib-tests.yml'
+      # The tests check that the parser still matches these two.
+      - '.github/ISSUE_TEMPLATE/bug_report.yml'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
 
 permissions:
   contents: read
 
 jobs:
   tests:
-    name: Engineering metrics unit + replay tests
+    name: Engineering metrics script tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -33,7 +39,7 @@ jobs:
         shell: pwsh
         run: ./tests/engineering_metrics/ci/EngineeringMetricsLib.Tests.ps1
 
-      - name: Run Measure-EngineeringMetrics replay tests
+      - name: Run Measure-EngineeringMetrics tests
         shell: pwsh
         run: ./tests/engineering_metrics/ci/Measure-EngineeringMetrics.Tests.ps1
 

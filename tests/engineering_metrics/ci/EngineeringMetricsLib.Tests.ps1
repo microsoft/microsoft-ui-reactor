@@ -41,7 +41,8 @@ $t0 = [datetime]::SpecifyKind([datetime]'2026-10-01T00:00:00', 'Utc')
 
 # ── Percentiles ──────────────────────────────────────────────────────────────
 Assert-Equal $null (Get-EmPercentile -Values @() -Percentile 50) 'empty set has no percentile'
-Assert-Equal 5 (Get-EmMedian @(1..10)) 'nearest-rank median of 1..10 is 5'
+Assert-Equal 5.5 (Get-EmMedian @(10, 1, 9, 2, 8, 3, 7, 4, 6, 5)) 'an even-sized median averages the two middle values'
+Assert-Equal 3 (Get-EmMedian @(9, 1, 3)) 'an odd-sized median is the middle value'
 Assert-Equal 9 (Get-EmP90 @(10, 1, 9, 2, 8, 3, 7, 4, 6, 5)) 'p90 sorts first'
 Assert-Equal 7 (Get-EmMedian @(7)) 'single value'
 
@@ -51,6 +52,7 @@ Assert-Equal ([DateTimeKind]::Utc) $u.Kind 'ISO string -> UTC kind'
 Assert-Equal 3 $u.Hour 'ISO string keeps the UTC hour'
 Assert-Equal 3 (ConvertTo-EmUtc ([datetime]::SpecifyKind([datetime]'2026-11-24T03:20:01', 'Unspecified'))).Hour 'unspecified kind is read as UTC'
 Assert-Equal 8 (ConvertTo-EmUtc '2026-11-24T00:00:00-08:00').Hour 'offset is converted to UTC'
+Assert-Equal '2026-11-24T00' (ConvertTo-EmUtc '2026-11-24').ToString('yyyy-MM-ddTHH') 'a date without a time zone is UTC on every machine'
 
 # ── Bots and write access ────────────────────────────────────────────────────
 Assert-True (Test-EmBotLogin 'dependabot' 'Bot') 'Bot typename'
@@ -90,14 +92,39 @@ Assert-Equal '' (& $fl 'Existing headless regression coverage passes for page-si
 Assert-Equal '' (& $fl 'Adds a regression test for #5.') 'regression test for #N is not a failure'
 Assert-Equal '' (& $fl 'Fixes #9') 'plain fix wording never counts'
 Assert-Equal '' (& $fl "The perf sentence fixes #1429's own regression (#1445)") 'regression next to a parenthesized ref has no connective'
+foreach ($text in 'The regression was fixed in #123.', 'The broken layout was fixed by #123', 'Verified no regressions from #123', 'It is not broken by #123', 'split and broken out of #123', "Mutation check: reverting #123's fix reddens the test") {
+    Assert-Equal '' (& $fl $text) "credit or denial is not blame: $text"
+}
+
+# ── Issue form and PR template ───────────────────────────────────────────────
+Assert-Equal 'a b' (Get-EmFormField "### X`r`n`r`na b`r`n`r`n### Y`r`n`r`nc" 'X') 'form answer, CRLF body'
+Assert-Equal $null (Get-EmFormField "### X`n`n_No response_`n" 'X') 'a blank optional field'
+Assert-Equal $null (Get-EmFormField "### Xy`n`na" 'X') 'the heading must match exactly'
+# Anyone can write these bodies, so the parsers must not slow down on them.
+$spaces = ' ' * 60000
+$watch = [Diagnostics.Stopwatch]::StartNew()
+Get-EmFormField "### X`n`nx$($spaces)y" 'X' | Out-Null
+Get-EmCauseAnswer "Regressed by$($spaces)y" | Out-Null
+Get-EmCauseAnswer "Regressed by$('*' * 60000)y" | Out-Null
+Remove-EmHtmlComments ('<!--' * 15000) | Out-Null
+Assert-True ($watch.Elapsed.TotalSeconds -lt 5) "crafted bodies parse quickly (took $([int]$watch.Elapsed.TotalSeconds) s)"
+
+$github = Join-Path $PSScriptRoot '..' '..' '..' '.github'
+$form = Get-Content -Raw (Join-Path $github 'ISSUE_TEMPLATE' 'bug_report.yml')
+foreach ($label in 'Regressed by', 'Reactor version / commit') { Assert-True ($form -match "(?m)^\s+label: $([regex]::Escape($label))\s*$") "the bug form still has the '$label' field the report reads" }
+$template = Get-Content -Raw (Join-Path $github 'PULL_REQUEST_TEMPLATE.md')
+Assert-Equal 'none' (Get-EmCauseAnswer (Remove-EmHtmlComments $template)).Kind 'the unedited PR template gives no answer'
+$choices = @($template -split "`r?`n" | Where-Object { $_ -match '^Regressed by' })[0]
+Assert-Equal 'cause,not-regression,unknown' ((@($choices -split '\s+/\s+') | ForEach-Object { (Get-EmCauseAnswer ($_ -replace '\s*-->', '')).Kind }) -join ',') 'each choice the PR template offers is readable'
+Assert-Equal 'unreadable' (Get-EmCauseAnswer ($choices -replace '\s*-->', '')).Kind 'the whole list of choices pasted as is blames nobody'
 
 # ── Change failures ──────────────────────────────────────────────────────────
 $oid = 'aaaaaaaa11111111222222223333333344444444'
 function New-TestPr {
-    param([int]$Number, [string]$Title = 'x', [string]$Body = '', $CreatedAt, $MergedAt, [bool]$Bot = $false, [string]$Oid = '', [string]$Author = 'dev', [string]$Assoc = 'OWNER', [string]$State = 'MERGED', $FirstCommitAt = $null, [int]$Commits = 1, $Reviews = @(), $Comments = @(), $Closing = @(), [string]$Base = 'main')
+    param([int]$Number, [string]$Title = 'x', [string]$Body = '', $CreatedAt, $MergedAt, [bool]$Bot = $false, [string]$Oid = '', [string]$Author = 'dev', [string]$Assoc = 'OWNER', $ClosedAt = $null, $FirstCommitAt = $null, [int]$Commits = 1, $Reviews = @(), $Comments = @(), $Closing = @(), [string]$Base = 'main')
     [pscustomobject]@{
         Number = $Number; Title = $Title; Body = $Body; Author = $Author; AuthorIsBot = $Bot; AuthorAssociation = $Assoc
-        CreatedAt = $CreatedAt; MergedAt = $MergedAt; State = $State; BaseRefName = $Base; MergeCommitOid = $Oid
+        CreatedAt = $CreatedAt; MergedAt = $MergedAt; ClosedAt = $(if ($null -ne $ClosedAt) { $ClosedAt } else { $MergedAt }); BaseRefName = $Base; MergeCommitOid = $Oid
         FirstCommitAt = $FirstCommitAt; CommitCount = $Commits; Reviews = @($Reviews); Comments = @($Comments); ClosingIssues = @($Closing)
     }
 }
@@ -109,71 +136,79 @@ function New-TestIssue {
     }
 }
 
-$p100 = New-TestPr 100 'Feature' '' $t0.AddDays(-1) $t0 -Oid $oid
-$prs = @(
-    $p100
-    New-TestPr 101 'Revert "Feature (#100)"' 'Reverts it' $t0.AddDays(2) $t0.AddDays(2)
-    New-TestPr 102 'Fix' 'Fixes the crash regression from #100.' $t0.AddDays(3) $t0.AddDays(3)
-    New-TestPr 103 'Before' 'regression from #100' $t0.AddDays(-2) $t0.AddDays(1)
-    New-TestPr 104 'Late' 'regression from #100' $t0.AddDays(40) $t0.AddDays(40)
-    New-TestPr 105 'Revert late change' "This reverts commit $($oid.Substring(0, 9))." $t0.AddDays(45) $t0.AddDays(45)
-    New-TestPr 106 'Bump x' 'regression from #100' $t0.AddDays(4) $t0.AddDays(4) -Bot $true
-    New-TestPr 107 'Revert "Feature (#100)" again' 'and the regression from #100' $t0.AddDays(5) $t0.AddDays(5)
-)
-$issues = @(
-    New-TestIssue 200 'It broke' "### Regressed by`n`n#100`n`n### Other`n`n#999" $t0.AddDays(60) -Labels @('bug', 'regression')
-    New-TestIssue 201 'Crash' 'This is broken by #100.' $t0.AddDays(5)
-    New-TestIssue 202 'Dup' 'broken by #100' $t0.AddDays(5) -Reason 'NOT_PLANNED'
-    New-TestIssue 203 'Old' "### Regressed by`n`n$($oid.Substring(0, 10))" $t0.AddDays(70) -Labels @('regression')
-    New-TestIssue 204 'Other' "### Regressed by`n`n#999`n`n### What happened?`n`nbroken by #100 elsewhere" $t0.AddDays(6) -Labels @('bug', 'regression')
-    New-TestIssue 205 'Unlabeled' "### Reactor version / commit`n`nmain`n`n### Regressed by`n`n#100`n`n### Platform`n`nx64" $t0.AddDays(7)
-)
-$cf = Find-EmChangeFailures -CohortPrs @($p100) -AllPrs $prs -Issues $issues -Repo $repo -AsOf $t0.AddDays(100)
-$sig = { param($type, $n) @($cf | Where-Object { $_.SourceType -eq $type -and $_.Source -eq $n } | ForEach-Object { $_.Signal }) -join ',' }
-Assert-Equal 'revert' (& $sig 'pr' 101) 'revert PR citing #P in its title'
-Assert-Equal 'heuristic' (& $sig 'pr' 102) 'later PR attributing a regression'
-Assert-Equal '' (& $sig 'pr' 103) 'a PR created before P merged cannot report its failure'
-Assert-Equal '' (& $sig 'pr' 104) 'heuristic matches stop after the horizon'
-Assert-Equal 'revert' (& $sig 'pr' 105) 'reverts have no horizon and can cite the merge SHA'
-Assert-Equal '' (& $sig 'pr' 106) 'bot-authored sources are ignored'
-Assert-Equal 'revert' (& $sig 'pr' 107) 'a revert is not also reported as heuristic'
-Assert-Equal 'regression' (& $sig 'issue' 200) 'regression label with Regressed by #P'
-Assert-Equal 'heuristic' (& $sig 'issue' 201) 'bug attributing a failure to P'
-Assert-Equal '' (& $sig 'issue' 202) 'closed as not planned is not a defect'
-Assert-Equal 'regression' (& $sig 'issue' 203) 'Regressed by can cite a SHA prefix'
-Assert-Equal 'heuristic' (& $sig 'issue' 204) 'a filled Regressed by field naming another PR is not a confirmed match for P, but the bug body still counts heuristically'
-Assert-Equal 'heuristic' (& $sig 'issue' 205) 'an unlabeled bug whose Regressed by field names P is a heuristic candidate'
-Assert-Equal 9 $cf.Count 'one record per matching source'
+$cause = { param($t) $a = Get-EmCauseAnswer $t; if ($a.Kind -eq 'cause') { $a.Refs } else { $a.Kind } }
+foreach ($case in @(
+        @("Fixes #5`nRegressed by #100", '#100'),
+        @('- **Regressed by:** #100, found while testing #30', '#100'),
+        @('Regressed by: #100 and #101', '#100 #101'),
+        @('Regressed by PR #100', '#100'),
+        @('Regressed by: pull request #100', '#100'),
+        @('Regressed by commit abcdef1', 'abcdef1'),
+        @('`Regressed by #100`', '#100'),
+        @('Regressed by: `#100`', '#100'),
+        @('Regressed by [#100](https://github.com/o/r/pull/100)', '[#100](https://github.com/o/r/pull/100)'),
+        @('Regressed by: not a regression, see #5', 'not-regression'),
+        @('Regressed by: unknown', 'unknown'),
+        @('Regressed by: the new layout', 'unreadable'),
+        @('Regressed by', 'unreadable'),
+        @('This was regressed by #100', 'none'))) {
+    Assert-Equal $case[1] (& $cause $case[0]) "cause line: $($case[0])"
+}
 
-# Fixing PRs and labeled bugs that name their cause.
-$dc = { param($t) [string](Get-EmDeclaredCause $t) }
-Assert-Equal '#100' (& $dc "Fixes #5`nRegressed by #100") 'plain line'
-Assert-Equal '#100' (& $dc '- **Regressed by:** #100, found while testing #30') 'bold list item, and later references are not causes'
-Assert-Equal '#100 and #101' (& $dc 'Regressed by: #100 and #101') 'more than one cause'
-Assert-Equal '' (& $dc 'Regressed by: not a regression, see #5') 'an answer that is not a reference'
-Assert-Equal '' (& $dc 'Regressed by: unknown') 'unknown'
-Assert-Equal '' (& $dc 'This was regressed by #100') 'prose stays with the heuristic'
-$causePrs = @(
-    $p100
-    New-TestPr 110 'Fix crash' "Fixes #5`nRegressed by #100" $t0.AddDays(50) $t0.AddDays(50)
-    New-TestPr 111 'Fix other' "<!-- Example: `nRegressed by #100`n-->`nRegressed by: not a regression" $t0.AddDays(5) $t0.AddDays(5)
-    New-TestPr 112 'Fix by SHA' "Regressed by $($oid.Substring(0, 9))" $t0.AddDays(5) $t0.AddDays(5)
-)
-$causeIssues = @(
-    New-TestIssue 210 'Labeled, only related' 'Similar to the work in #100.' $t0.AddDays(5) -Labels @('bug', 'regression')
-    New-TestIssue 211 'Labeled, attributed' 'This is broken by #100.' $t0.AddDays(50) -Labels @('bug', 'regression')
-)
-$cf = Find-EmChangeFailures -CohortPrs @($p100) -AllPrs $causePrs -Issues $causeIssues -Repo $repo -AsOf $t0.AddDays(100)
-Assert-Equal 'regression' (& $sig 'pr' 110) 'a fixing PR that names its cause is confirmed with no label and no time limit'
-Assert-Equal '' (& $sig 'pr' 111) 'the PR template example inside a comment never counts'
-Assert-Equal 'regression' (& $sig 'pr' 112) 'a fixing PR can name the cause by SHA'
-Assert-Equal '' (& $sig 'issue' 210) 'a labeled bug that only mentions P does not blame it'
-Assert-Equal 'regression' (& $sig 'issue' 211) 'a labeled bug that attributes the failure to P is confirmed'
+# One source at a time against PR 100, merged at $t0.
+$p100 = New-TestPr 100 'Feature' '' $t0.AddDays(-1) $t0 -Oid $oid
+$sha = $oid.Substring(0, 9)
+$blame = {
+    param($Source, [bool]$IsIssue = $false, $AsOf = $t0.AddDays(100))
+    $r = Find-EmChangeFailures -CohortPrs @($p100) -AllPrs @(@($p100) + $(if (-not $IsIssue) { $Source })) -Issues @($(if ($IsIssue) { $Source })) -Repo $repo -AsOf $AsOf
+    return @($r | ForEach-Object { "$($_.Signal)$(if (-not $_.InTime) { ' late' })" }) -join ','
+}
+$pr = { param($Title, $Body, $Day, $Bot = $false, $Opened = $Day) New-TestPr 101 $Title $Body $t0.AddDays($Opened) $t0.AddDays($Day) -Bot $Bot }
+$issue = { param($Body, $Day, [string[]]$Labels = @('bug'), $Reason = '') New-TestIssue 200 'Crash' $Body $t0.AddDays($Day) -Labels $Labels -Reason $Reason }
+$field = { param($Answer, $Rest = '') "### Regressed by`n`n$Answer`n`n### What happened?`n`n$Rest" }
+
+Assert-Equal 'revert' (& $blame (& $pr 'Revert "Feature (#100)"' 'x' 2)) 'revert naming P in its title'
+Assert-Equal 'revert' (& $blame (& $pr 'Revert it' "This reverts commit $sha." 2)) 'revert naming P by SHA'
+Assert-Equal 'revert' (& $blame (& $pr 'Revert it' 'See #100' 2)) 'a revert whose only reference is elsewhere in the body'
+Assert-Equal '' (& $blame (& $pr 'Revert "Other (#99)"' 'Related to #100.' 2)) 'a revert does not blame other PRs it mentions'
+Assert-Equal 'revert' (& $blame (& $pr 'Revert "Feature (#100)"' 'Regressed by #100' 2)) 'one source is reported once'
+Assert-Equal 'regression' (& $blame (& $pr 'Fix' "Fixes #5`nRegressed by #100" 2)) 'fixing PR with a cause line, no label needed'
+Assert-Equal 'regression' (& $blame (& $pr 'Fix' "Regressed by $sha" 2)) 'fixing PR naming the cause by SHA'
+Assert-Equal 'regression' (& $blame (& $pr 'Fix' 'Regressed by #100' 2 $false -3)) 'a PR opened before P merged but merged after it still counts'
+Assert-Equal '' (& $blame (& $pr 'Fix' 'Regressed by #100' -1)) 'a PR merged before P cannot be fixing it'
+Assert-Equal 'regression' (& $blame (& $pr 'Fix' 'Regressed by #100' 14)) 'day 14 is in time'
+Assert-Equal 'regression late' (& $blame (& $pr 'Fix' 'Regressed by #100' 15)) 'a later confirmed cause is listed but not counted'
+Assert-Equal '' (& $blame (& $pr 'Fix' 'Regressed by #100' 5) $false $t0.AddDays(4)) 'a PR merged after AsOf is not used'
+Assert-Equal '' (& $blame (& $pr 'Fix' "<!--`nRegressed by #100`n-->" 2)) 'a template example inside a comment never counts'
+Assert-Equal 'heuristic' (& $blame (& $pr 'Fix' 'Fixes the crash regression from #100.' 2)) 'wording is a guess'
+Assert-Equal '' (& $blame (& $pr 'Fix' 'Fixes the crash regression from #100.' 15)) 'a guess after 14 days is dropped'
+Assert-Equal '' (& $blame (& $pr 'Fix' "Regressed by: not a regression`nLooked like a regression from #100." 2)) '"not a regression" overrides the wording'
+Assert-Equal '' (& $blame (& $pr 'Fix' "Regressed by #99`nLooked like a regression from #100." 2)) 'naming another PR overrides the wording'
+Assert-Equal 'heuristic' (& $blame (& $pr 'Fix' "Regressed by: unknown`nMaybe a regression from #100." 2)) '"unknown" keeps the guess'
+Assert-Equal '' (& $blame (& $pr 'Bump x' 'Regressed by #100' 2 $true)) 'bot-authored sources are ignored'
+
+$label = @('bug', 'regression')
+Assert-Equal 'regression' (& $blame (& $issue (& $field '#100') 2 $label) $true) 'labeled bug, cause field'
+Assert-Equal 'regression' (& $blame (& $issue (& $field "PR #100") 2 @('regression')) $true) 'the regression label is enough without the bug label'
+Assert-Equal 'regression' (& $blame (& $issue "Text`nRegressed by #100" 2 $label) $true) 'labeled free-form issue with a cause line'
+Assert-Equal 'regression' (& $blame (& $issue (& $field '_No response_' 'broken by #100') 2 $label) $true) 'labeled bug with a blank field falls back to the wording'
+Assert-Equal '' (& $blame (& $issue 'Similar to the work in #100.' 2 $label) $true) 'labeled bug that only mentions P'
+Assert-Equal '' (& $blame (& $issue (& $field '#99' 'broken by #100') 2 $label) $true) 'the field wins over the wording'
+Assert-Equal '' (& $blame (& $issue (& $field '#100') -5 $label) $true) 'a bug filed before P merged is not P''s fault'
+Assert-Equal 'regression late' (& $blame (& $issue (& $field '#100') 30 $label) $true) 'a bug filed late is listed but not counted'
+Assert-Equal '' (& $blame (& $issue (& $field '#100') 2 $label 'NOT_PLANNED') $true) 'a discarded issue is not a failure, even labeled'
+foreach ($answer in '#100', 'PR #100', "``#100``", $sha, "https://github.com/$repo/pull/100", 'I think #100') {
+    Assert-Equal 'heuristic' (& $blame (& $issue (& $field $answer) 2) $true) "unlabeled bug, field says: $answer"
+}
+Assert-Equal 'heuristic' (& $blame (& $issue 'This is broken by #100.' 2) $true) 'unlabeled bug, wording only'
 
 # ── Windows ──────────────────────────────────────────────────────────────────
 $w = New-EmWindows -AsOf '2026-11-24T00:00:00Z' -CurrentDays 28 -BaselineDays 84
 Assert-Equal '2026-10-27' $w.Current.Start.ToString('yyyy-MM-dd') 'current window start'
 Assert-Equal '2026-08-04' $w.Baseline.Start.ToString('yyyy-MM-dd') 'baseline is the 84 days before'
+Assert-Equal '2026-07-21 2026-10-13' "$($w.BaselineCohort.Start.ToString('yyyy-MM-dd')) $($w.BaselineCohort.End.ToString('yyyy-MM-dd'))" 'baseline cohort is shifted back 14 days at both ends'
+Assert-True (Test-EmInWindow $w.Current.Start $w.Current) 'a window includes its start'
+Assert-True (-not (Test-EmInWindow $w.Current.End $w.Current)) 'a window excludes its end, so nothing is counted twice'
 Assert-Equal '2026-11-10' $w.CurrentCohort.End.ToString('yyyy-MM-dd') 'cohort ends 14 days before AsOf'
 Assert-Equal '2026-07-21' $w.FetchStart.ToString('yyyy-MM-dd') 'fetch reaches the start of the lagged baseline cohort'
 
@@ -199,34 +234,22 @@ Assert-Equal '0.1.0-preview.17' (Get-EmCitedReleaseVersion 'Using Reactor v0.1.0
 Assert-Equal $null (Get-EmCitedReleaseVersion 'WindowsAppSDK 0.1.0-preview.17' $vers) 'free-form version not tied to Reactor'
 
 # ── CI episodes ──────────────────────────────────────────────────────────────
-function New-TestRun { param([int]$H, [string]$C, [int]$Dur = 1) [pscustomobject]@{ Id = $H; CreatedAt = $t0.AddHours($H); CompletedAt = $t0.AddHours($H + $Dur); Conclusion = $C; HeadBranch = 'main'; Event = 'push' } }
-$runs = @((New-TestRun 0 'success'), (New-TestRun 10 'failure'), (New-TestRun 12 'cancelled'), (New-TestRun 14 'failure'), (New-TestRun 20 'success'), (New-TestRun 30 'failure'))
+function New-TestRun { param([double]$H, [string]$C, $CreatedH = $H) [pscustomobject]@{ Id = [long]($H * 10); CreatedAt = $t0.AddHours($CreatedH); StartedAt = $t0.AddHours($H); Conclusion = $C; HeadBranch = 'main'; Event = 'push' } }
+$runs = @((New-TestRun 0 'success'), (New-TestRun 10 'failure'), (New-TestRun 12 'cancelled'), (New-TestRun 14 'timed_out'), (New-TestRun 20 'success'), (New-TestRun 30 'startup_failure'))
 $eps = Get-EmRedEpisodes $runs
 Assert-Equal 2 $eps.Count 'two red episodes'
-Assert-Equal 11.0 ($eps[0].End - $eps[0].Start).TotalHours 'episode runs from the first failure to the next green completion'
-Assert-Equal 2 $eps[0].FailedRuns 'cancelled runs are ignored'
+Assert-Equal 10.0 ($eps[0].End - $eps[0].Start).TotalHours 'episode runs from the first failing start to the next green start'
+Assert-Equal 2 $eps[0].FailedRuns 'timed-out runs are failures and cancelled runs are ignored'
 Assert-Equal $null $eps[1].End 'trailing failure is still open'
-Assert-Equal 21.0 (Get-EmRedHours $eps (New-EmWindow $t0 $t0.AddHours(40) 0)) 'open episode counts to the window end'
-Assert-Equal 6.0 (Get-EmRedHours $eps (New-EmWindow $t0.AddHours(15) $t0.AddHours(24) 0)) 'episodes are clipped to the window'
-
-# GitHub touches updated_at about 90 days after a run, when its logs expire.
-$late = $t0.AddDays(90)
-$apiRuns = @(
-    [pscustomobject]@{ Id = 1; CreatedAt = $t0; UpdatedAt = $late; Conclusion = 'success' }
-    [pscustomobject]@{ Id = 2; CreatedAt = $t0.AddHours(1); UpdatedAt = $late; Conclusion = 'failure' }
-    [pscustomobject]@{ Id = 3; CreatedAt = $t0.AddHours(2); UpdatedAt = $late; Conclusion = 'cancelled' }
-    [pscustomobject]@{ Id = 4; CreatedAt = $t0.AddHours(3); UpdatedAt = $late; Conclusion = 'success' }
-    [pscustomobject]@{ Id = 5; CreatedAt = $t0.AddHours(4); UpdatedAt = $late; Conclusion = 'success' }
-    [pscustomobject]@{ Id = 6; CreatedAt = $t0.AddHours(5); UpdatedAt = $t0.AddHours(6); Conclusion = 'failure' }
-    [pscustomobject]@{ Id = 7; CreatedAt = $t0.AddHours(7); UpdatedAt = $t0.AddHours(8); Conclusion = 'success' }
-)
-Assert-Equal '4' (@((Get-EmRunsToResolve $apiRuns) | ForEach-Object { $_.Id }) -join ',') 'only an episode-closing green run with an implausible updated_at is looked up'
-Assert-Equal $t0.AddHours(3) (ConvertTo-EmRun $apiRuns[3]).CompletedAt 'an unresolved late updated_at falls back to the start'
-Assert-Equal $t0.AddHours(8) (ConvertTo-EmRun $apiRuns[6]).CompletedAt 'a plausible updated_at is the completion time'
-$apiRuns[3] | Add-Member -NotePropertyName CompletedAt -NotePropertyValue $t0.AddHours(3.5)
-Assert-Equal $t0.AddHours(3.5) (ConvertTo-EmRun $apiRuns[3]).CompletedAt 'a resolved completion time wins'
-$rerun = [pscustomobject]@{ Id = 8; CreatedAt = $t0; StartedAt = $t0.AddDays(2); UpdatedAt = $t0.AddDays(2).AddHours(1); Conclusion = 'success' }
-Assert-Equal $t0.AddDays(2).AddHours(1) (ConvertTo-EmRun $rerun).CompletedAt 'a rerun is measured from the rerun start'
+Assert-Equal 20.0 (Get-EmRedHours $eps (New-EmWindow $t0 $t0.AddHours(40) 0)) 'open episode counts to the window end'
+Assert-Equal 5.0 (Get-EmRedHours $eps (New-EmWindow $t0.AddHours(15) $t0.AddHours(24) 0)) 'episodes are clipped to the window'
+# A new failure starting while the previous green run is still going must not count twice.
+$busy = Get-EmRedEpisodes @((New-TestRun 1 'failure'), (New-TestRun 2 'success'), (New-TestRun 2.1 'failure'), (New-TestRun 3 'success'))
+Assert-True ($busy[0].End -le $busy[1].Start) 'episodes never overlap'
+$rerun = Get-EmRedEpisodes @((New-TestRun 1 'failure'), (New-TestRun 9 'success' 2))
+Assert-Equal 8.0 ($rerun[0].End - $rerun[0].Start).TotalHours 'a rerun counts from when it was rerun'
+$fromApi = ConvertTo-EmRun ([pscustomobject]@{ Id = 1; CreatedAt = '2026-10-01T00:00:00Z'; StartedAt = '2026-10-02T00:00:00Z'; Conclusion = 'success' })
+Assert-Equal 2 $fromApi.StartedAt.Day 'StartedAt is read from the snapshot'
 
 $tagRuns = @(
     [pscustomobject]@{ HeadBranch = 'v1.0.0-preview.2'; CreatedAt = $t0.AddDays(10).AddHours(-1) }
@@ -249,75 +272,126 @@ Assert-Equal '3.0 d' (Format-EmValue 72 'hours') 'long durations in days'
 Assert-Equal 'n/a' (Format-EmValue $null 'hours') 'null value'
 Assert-Equal '1.33' (Format-EmValue 1.333 'count') 'fractional rate'
 Assert-Equal '🔴 +50.0%' (Format-EmDeltaCell (Get-EmDelta 15 10 'lower')) 'delta cell'
-Assert-Equal 1.33 (Get-EmRate -Count 4 -WindowDays 84 -PerDays 28) 'baseline counts normalize to the current window length'
+Assert-Equal '1.33' (Format-EmValue (Get-EmRate -Count 4 -WindowDays 84 -PerDays 28) 'count') 'baseline counts normalize to the current window length'
+Assert-Equal 'flat' (Get-EmDelta (Get-EmRatio 1 175) (Get-EmRatio 1 192) 'lower').Status 'rates are compared before rounding: 1/175 vs 1/192 is +9.7%, not 0.6 vs 0.5'
+Assert-Equal 'worse' (Get-EmDelta 110 100 'lower').Status 'exactly 10% is a change'
 
-# ── End to end over a small snapshot ─────────────────────────────────────────
+# ── End to end: every metric, current and baseline ───────────────────────────
+# AsOf is day 60. Current window is days 32-60 and its cohort days 18-46. Baseline is
+# days -52 to 32 and its cohort days -66 to 18. Every value below differs between the two.
 $asOf = $t0.AddDays(60)
+$merged = { param($n, $Day, $FirstH, $OpenH, $Commits, $Rounds, $Title = 'x', $Body = '', $Closing = @())
+    New-TestPr $n $Title $Body $t0.AddDays($Day).AddHours(-$OpenH) $t0.AddDays($Day) -Oid "o$n" -FirstCommitAt $t0.AddDays($Day).AddHours(-$FirstH) -Commits $Commits -Closing $Closing `
+        -Reviews @(for ($k = 0; $k -lt $Rounds; $k++) { [pscustomobject]@{ Author = 'copilot-pull-request-reviewer'; AuthorAssociation = 'NONE'; At = $t0.AddDays($Day) } }) }
+$external = { param($n, $Day, $Replies = @(), $ClosedDay = $null)
+    New-TestPr $n 'external' '' $t0.AddDays($Day) $null -Author 'outsider' -Assoc 'CONTRIBUTOR' -ClosedAt $(if ($null -ne $ClosedDay) { $t0.AddDays($ClosedDay) }) `
+        -Comments @($Replies | ForEach-Object { [pscustomobject]@{ Author = $_[0]; AuthorAssociation = $_[1]; At = $t0.AddDays($Day).AddHours($_[2]) } }) }
+$run = { param($Branch, $Day, $Hour, $Conclusion) [ordered]@{ Id = 1; CreatedAt = $t0.AddDays($Day).AddHours($Hour).ToString('o'); Conclusion = $Conclusion; HeadBranch = $Branch; Event = 'push' } }
+$release = { param($n, $Day, $Commits) [ordered]@{ Tag = "v0.1.0-preview.$n"; PublishedAt = $t0.AddDays($Day).ToString('o'); Commits = $Commits } }
 $rawIn = [ordered]@{
     Repo         = $repo
     AsOf         = $asOf.ToString('o')
     PullRequests = @(
-        # Current window [t0+32, t0+60), cohort [t0+18, t0+46).
-        New-TestPr 300 'A' '' $t0.AddDays(40) $t0.AddDays(41) -Oid 'o300' -FirstCommitAt $t0.AddDays(40) -Commits 3 -Reviews @(
-            [pscustomobject]@{ Author = 'copilot-pull-request-reviewer'; AuthorAssociation = 'NONE'; At = $t0.AddDays(40) }
-            [pscustomobject]@{ Author = 'copilot-pull-request-reviewer'; AuthorAssociation = 'NONE'; At = $t0.AddDays(40) }) -Closing @(400)
-        New-TestPr 301 'B' 'Fixes the regression from #300' $t0.AddDays(50) $t0.AddDays(51) -Oid 'o301' -FirstCommitAt $t0.AddDays(49) -Commits 5
-        New-TestPr 302 'bump' '' $t0.AddDays(42) $t0.AddDays(42) -Bot $true -Oid 'o302'
-        New-TestPr 303 'external' '' $t0.AddDays(45) $null -Author 'outsider' -Assoc 'CONTRIBUTOR' -State 'OPEN' -Comments @(
-            [pscustomobject]@{ Author = 'github-actions'; AuthorAssociation = 'NONE'; At = $t0.AddDays(45) }
-            [pscustomobject]@{ Author = 'dev'; AuthorAssociation = 'OWNER'; At = $t0.AddDays(46) })
-        New-TestPr 306 'stacked' '' $t0.AddDays(42) $t0.AddDays(43) -Oid 'o306' -FirstCommitAt $t0.AddDays(30) -Commits 9 -Base 'feature' -Closing @(401)
-        New-TestPr 304 'external waiting' '' $t0.AddDays(50) $null -Author 'outsider' -Assoc 'NONE' -State 'OPEN'
-        # Baseline window [t0-52, t0+32).
-        New-TestPr 305 'old' '' $t0.AddDays(10) $t0.AddDays(11) -Oid 'o305' -FirstCommitAt $t0.AddDays(9) -Commits 1
+        (& $merged 501 40 10 8 2 1)
+        (& $merged 502 41 20 12 4 2 'x' 'Regressed by: unknown' @(601))
+        (& $merged 503 42 90 60 9 5 'x' 'Regressed by: the old layout' @(601, 602))
+        (& $merged 504 50 40 30 6 0 'x' 'Regressed by #501')
+        (& $merged 511 -10 5 4 1 4 'x' '' @(604))
+        (& $merged 512 5 15 6 3 6 'Revert "y"' 'Reverts #511' @(605))
+        New-TestPr 530 'stacked' '' $t0.AddDays(42) $t0.AddDays(43) -Oid 'o530' -FirstCommitAt $t0.AddDays(30) -Commits 99 -Base 'feature' -Closing @(606)
+        New-TestPr 531 'bump' '' $t0.AddDays(42) $t0.AddDays(42) -Bot $true -Oid 'o531'
+        (& $external 520 45 @(@('kibitzer', 'NONE', 1), @('github-actions', 'NONE', 2), @('dev', 'OWNER', 24), @('dev2', 'MEMBER', 10)))
+        (& $external 521 50)
+        (& $external 522 55)
+        (& $external 523 1 @(, @('dev', 'OWNER', 6)) 3)
+        (& $external 524 20 @() 70)
     )
     Issues       = @(
-        New-TestIssue 400 'external bug' '' $t0.AddDays(39) $t0.AddDays(41) -Author 'outsider' -Assoc 'NONE' -Labels @('bug', 'accessibility')
-        New-TestIssue 401 'internal bug' "### Reactor version / commit`n`nmain" $t0.AddDays(45)
-        New-TestIssue 402 'released bug' "### Reactor version / commit`n`n0.1.0-preview.1" $t0.AddDays(46)
-        New-TestIssue 403 'flaky' '' $t0.AddDays(47) -Labels @('flaky-test')
+        New-TestIssue 601 'a11y bug' '' $t0.AddDays(38) $t0.AddDays(41) -Author 'outsider' -Assoc 'NONE' -Labels @('bug', 'accessibility')
+        New-TestIssue 602 'slow' "### Reactor version / commit`n`n0.1.0-preview.2" $t0.AddDays(35) $t0.AddDays(42) -Labels @('bug', 'performance')
+        New-TestIssue 606 'internal bug' "### Reactor version / commit`n`nmain" $t0.AddDays(46)
+        New-TestIssue 603 'broken' 'This was broken by #512.' $t0.AddDays(8) -Author 'outsider' -Assoc 'NONE' -Labels @('bug', 'performance')
+        New-TestIssue 604 'old bug' '' $t0.AddDays(-12) $t0.AddDays(-10)
+        New-TestIssue 605 'old a11y bug' '' $t0.AddDays(1) $t0.AddDays(5) -Author 'outsider' -Assoc 'NONE' -Labels @('bug', 'accessibility')
+        New-TestIssue 610 'flaky' '' $t0.AddDays(47) -Labels @('flaky-test')
+        foreach ($n in 611..616) { New-TestIssue $n 'flaky' '' $t0.AddDays(3) -Labels @('flaky-test') }
     )
-    Releases     = @(
-        [ordered]@{ Tag = 'v0.1.0-preview.1'; PublishedAt = $t0.AddDays(20).ToString('o'); Commits = @('o305') }
-        [ordered]@{ Tag = 'v0.1.0-preview.2'; PublishedAt = $t0.AddDays(44).ToString('o'); Commits = @('o300', 'o302') }
-    )
-    CiRuns       = @()
-    ReleaseRuns  = @()
-    WriteAccess  = @{}
+    Releases     = @((& $release 0 -60 @()), (& $release 1 0 @('o511')), (& $release 2 20 @('o512')), (& $release 3 44 @('o501', 'o502', 'o503', 'o531')), (& $release 4 58 @()))
+    CiRuns       = @(
+        (& $run 'main' -2 0 'success'), (& $run 'main' -1 0 'failure'), (& $run 'main' -1 6 'success')
+        (& $run 'main' 31 0 'failure'), (& $run 'main' 32 10 'success')
+        (& $run 'main' 33 0 'failure'), (& $run 'main' 33 12 'success'), (& $run 'main' 45 0 'timed_out'), (& $run 'main' 45 4 'success'))
+    ReleaseRuns  = @(
+        (& $run 'v0.1.0-preview.1' 0 -2 'timed_out'), (& $run 'v0.1.0-preview.2' 20 -1 'success'), (& $run 'v0.1.0-preview.3' 44 -3 'success')
+        (& $run 'v0.1.0-preview.4' 58 -6 'failure'), (& $run 'v0.1.0-preview.4' 58 -5 'success'))
+    WriteAccess  = @{ dev = $true; dev2 = $true; outsider = $false; kibitzer = $false }
     Notes        = @('test note')
 }
 $raw = ConvertTo-NormalizedRaw ($rawIn | ConvertTo-Json -Depth 10 | ConvertFrom-Json)
 $model = Get-EngineeringMetrics -Raw $raw
-$metric = { param($id) ($model.Metrics | Where-Object { $_.Id -eq $id }).Current }
-Assert-Equal 2 $model.Snapshot.CurrentFlowPrs 'bots are excluded from flow PRs'
-Assert-Equal 1 $model.Snapshot.CurrentBotPrs 'bot PRs are counted separately'
-Assert-Equal 1 $model.Snapshot.UnreleasedPrs 'PR 301 has not shipped, and stacked PR 306 is not counted'
-Assert-Equal 2 $model.Snapshot.OpenBugs 'open bugs 401 and 402; 400 is closed and the flaky issue is not a bug'
-Assert-Equal 72.0 (& $metric 'lead.merge_to_release.p50') 'merge to release uses the shipping release'
-Assert-Equal 24.0 (& $metric 'lead.commit_to_merge.p50') 'lead time from first commit'
-Assert-Equal 100.0 (& $metric 'stability.change_failure_rate') 'the only cohort PR (300) failed; 301 merged after the lagged cohort'
-Assert-Equal 2 (& $metric 'rework.copilot_rounds.p90') 'Copilot rounds counted per PR'
-Assert-Equal 2 (& $metric 'quality.escaped') 'external reporter plus a cited release'
-Assert-Equal 1 (& $metric 'quality.escaped.accessibility') 'escaped a11y defect'
-Assert-Equal 48.0 (& $metric 'quality.bug_to_fix.p50') 'bug filed to closing PR merged'
-Assert-Equal 1 (& $metric 'stability.flaky_issues') 'flaky-test issue'
-Assert-Equal 24.0 (& $metric 'review.external_first_response.p50') 'bot comments do not count as a maintainer response'
-Assert-Equal 1 @($model.Details.ExternalPrsWaiting).Count 'external PR with no response is waiting'
-Assert-Equal 1 (& $metric 'delivery.releases') 'release in the current window'
+$expected = [ordered]@{
+    'lead.commit_to_merge.p50'           = @(30, 10, 'lower')
+    'lead.commit_to_merge.p90'           = @(90, 15, 'lower')
+    'lead.open_to_merge.p50'             = @(21, 5, 'lower')
+    'lead.merge_to_release.p50'          = @(72, 300, 'lower')
+    'lead.merge_to_release.p90'          = @(96, 360, 'lower')
+    'delivery.releases'                  = @(2, (2 / 3), 'higher')
+    'delivery.release_gap.p50'           = @(19, 40, 'lower')
+    'delivery.tag_to_published.p50'      = @(4.5, 1.5, 'lower')
+    'stability.change_failure_rate'      = @((100 / 3), 50, 'lower')
+    'stability.regression_fixes'         = @(1, (1 / 3), 'none')
+    'stability.main_red'                 = @((2600 / 672), (3000 / 2016), 'lower')
+    'stability.main_restore.p50'         = @(12, 6, 'lower')
+    'stability.main_failed_runs'         = @(40, 50, 'lower')
+    'stability.release_failed_runs'      = @(1, (1 / 3), 'lower')
+    'stability.flaky_issues'             = @(1, 2, 'lower')
+    'rework.copilot_rounds.p50'          = @(1.5, 5, 'lower')
+    'rework.copilot_rounds.p90'          = @(5, 6, 'lower')
+    'rework.copilot_rounds.over3'        = @(25, 100, 'lower')
+    'rework.commits.p50'                 = @(5, 2, 'lower')
+    'quality.bugs_filed'                 = @(3, 1, 'none')
+    'quality.escaped'                    = @(2, (2 / 3), 'lower')
+    'quality.escaped.accessibility'      = @(1, (1 / 3), 'lower')
+    'quality.escaped.performance'        = @(1, (1 / 3), 'lower')
+    'quality.bug_to_fix.p50'             = @(120, 72, 'lower')
+    'quality.bug_to_fix.p90'             = @(168, 96, 'lower')
+    'review.external_first_response.p50' = @(10, 6, 'lower')
+}
+Assert-Equal ($expected.Keys -join ' ') (@($model.Metrics | ForEach-Object { $_.Id }) -join ' ') 'the metric list'
+foreach ($x in $model.Metrics) {
+    $show = { param($c, $b, $dir) "$([math]::Round([double]$c, 6)) vs $([math]::Round([double]$b, 6)), $dir" }
+    $want = $expected[$x.Id]
+    if ($want) { Assert-Equal (& $show $want[0] $want[1] $want[2]) (& $show $x.Current $x.Baseline $x.Better) $x.Id }
+}
+$note = { param($id) ($model.Metrics | Where-Object { $_.Id -eq $id }).Note }
+Assert-Match (& $note 'stability.change_failure_rate') '1/3 vs 1/2 PRs (1 vs 0 confirmed)' 'guesses are not confirmed, and the 15-day-old revert is not counted'
+Assert-Match (& $note 'stability.main_failed_runs') '2/5 vs 2/4' 'failed-run counts'
+$snap = $model.Snapshot
+Assert-Equal '4 1 2 0' "$($snap.CurrentFlowPrs) $($snap.CurrentBotPrs) $($snap.BaselineFlowPrs) $($snap.BaselineBotPrs)" 'human and bot PRs per window, without the stacked PR'
+Assert-Equal 1 $snap.UnreleasedPrs 'only PR 504 has not shipped'
+Assert-Equal 2 $snap.OpenBugs 'open bugs 603 and 606'
+Assert-Equal 'v0.1.0-preview.4' $snap.LastRelease 'last release'
+Assert-Equal '524 521 522' (@($model.Details.ExternalPrsWaiting | ForEach-Object { $_.Number }) -join ' ') 'waiting PRs, including one closed after AsOf'
+Assert-Equal 2 $snap.ExternalPrsWaitingOver7d 'only waits over 7 days'
+Assert-Equal '503' ($model.Details.FixesWithoutCause -join ' ') 'bug fixes with no readable cause; "unknown" is an answer'
 
 $md = Format-EngineeringMetricsReport -Model $model -RunUrl 'https://example.test/run'
-Assert-Match $md '| Change-failure rate | 100.0%' 'report row'
-Assert-Match $md '[#300](https://github.com/microsoft/microsoft-ui-reactor/pull/300) | heuristic | [#301]' 'change-failure evidence row'
-Assert-Match $md '[#402](https://github.com/microsoft/microsoft-ui-reactor/issues/402) | cites 0.1.0-preview.1' 'escaped defect row'
+Assert-Match $md '| Change-failure rate | 33.3% | 50.0% | 🟢 -33.3%' 'report row'
+Assert-Match $md '[#501](https://github.com/microsoft/microsoft-ui-reactor/pull/501) | regression | [#504]' 'change-failure evidence row'
+Assert-Match $md 'without a readable `Regressed by` line: **1** ([#503]' 'fixes that need an answer'
+Assert-Match $md '[#602](https://github.com/microsoft/microsoft-ui-reactor/issues/602) | cites 0.1.0-preview.2' 'escaped defect row'
 Assert-Match $md '> test note' 'fetcher notes are surfaced'
 Assert-Match $md 'Generated by [this run](https://example.test/run)' 'run link'
 $json = ConvertTo-EmMetricsJson $model | ConvertFrom-Json
 Assert-Equal 1 $json.schemaVersion 'JSON schema version'
-Assert-Equal 'worse' (@($json.metrics | Where-Object { $_.id -eq 'stability.change_failure_rate' })[0].status) 'JSON carries the delta status'
+Assert-Equal 'improved' (@($json.metrics | Where-Object { $_.id -eq 'stability.change_failure_rate' })[0].status) 'JSON carries the delta status'
+Assert-Equal 'revert False, heuristic True' (@($json.baselineChangeFailures | Sort-Object pr | ForEach-Object { "$($_.signal) $($_.counted)" }) -join ', ') 'JSON explains the baseline rate too'
 
 # The issue copy must not notify anyone or leave entries on the PRs it links to.
 $quiet = ConvertTo-EmQuietMarkdown "[#12](https://github.com/o/r/pull/12) from #34, other/repo#5, a &#124; b, by @someone"
 Assert-Equal '[#12](https://redirect.github.com/o/r/pull/12) from #&#8203;34, other/repo#&#8203;5, a &#124; b, by @&#8203;someone' $quiet 'links, bare references and mentions are neutralized'
+$sneaky = ConvertTo-EmQuietMarkdown (ConvertTo-EmMarkdownCell '&#64;octocat &#35;12 GH-12 http://github.com/o/r/pull/12 https://www.github.com/o/r/pull/12')
+Assert-Equal '&amp;#&#8203;64;octocat &amp;#&#8203;35;12 GH-&#8203;12 https://redirect.github.com/o/r/pull/12 https://redirect.github.com/o/r/pull/12' $sneaky 'encoded and unusual forms are neutralized too'
 $issueBody = Format-EmIssueBody -Model $model -RunUrl 'https://github.com/o/r/actions/runs/1'
 Assert-True $issueBody.StartsWith($script:EmIssueMarker) 'issue body starts with the marker'
 Assert-True (-not $issueBody.Contains('https://github.com/')) 'no direct GitHub links in the issue body'
@@ -330,8 +404,11 @@ $script:EmIssueMaxChars = $saved
 Assert-True ($short.Length -lt 1000) 'an oversized body is cut'
 Assert-Match $short 'The full report is on [the run page](https://example.test/run)' 'a cut body links to the full report'
 $comment = Format-EmIssueComment -Model $model -RunUrl 'https://example.test/run'
-Assert-Match $comment '| Change-failure rate | 100.0% |' 'comment has the headline numbers'
-Assert-Match $comment 'need a look: 1.' 'comment counts the unconfirmed change failures'
+Assert-Match $comment '| Change-failure rate \* | 33.3% |' 'comment has the headline numbers'
+Assert-Match $comment '14 days to fail' 'comment explains the shifted period'
+Assert-True (-not $comment.Contains('need a look')) 'nothing to check when every failure is confirmed'
+$model.Details.ChangeFailures[0].Signal = 'heuristic'
+Assert-Match (Format-EmIssueComment -Model $model) 'need a look: 1.' 'comment counts the unconfirmed change failures'
 Assert-Equal $script:EmHeadlineIds.Count (@($comment -split "`n" | Where-Object { $_ -match '^\| \w' }).Count) 'one row per headline metric'
 
 # An empty snapshot (no PRs in any window) must render, not throw.

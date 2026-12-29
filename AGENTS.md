@@ -201,8 +201,9 @@ only knows what PRs and issues say. When a PR fixes a bug, find out whether it u
 - `Regressed by: not a regression`: it never worked.
 - `Regressed by: unknown`: you looked and couldn't tell. Don't guess, because naming a PR marks it as a failed change.
 
-For the first case, also label the PR and the bug it fixes:
-`gh pr edit <pr> --add-label regression` and `gh issue edit <issue> --add-label regression`. If you can't set labels,
+The line is what the report counts. For the first case, also add the `regression` label to the bug, which confirms the
+cause, and to the PR, which makes it easy to find:
+`gh issue edit <issue> --add-label regression` and `gh pr edit <pr> --add-label regression`. If you can't set labels,
 the line is enough. When you file a bug and know the cause, fill in **Regressed by** and add the label there too.
 
 ## Project Layout

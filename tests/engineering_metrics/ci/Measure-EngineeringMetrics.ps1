@@ -7,12 +7,16 @@
 .DESCRIPTION
     Read-only. Everything it needs comes from:
       - GraphQL search (PRs merged / created / open, bug, regression and flaky-test issues)
-      - REST Actions runs for ci.yml (push to main) and release.yml (release tag pushes)
+      - REST Actions runs for ci.yml (push and nightly schedule on main) and release.yml (release tag pushes)
       - REST releases (publish times) and each human login's permission on the repo
       - local git: release tags and the commits each release shipped (needs full history)
 
     -RawSnapshot replays a saved raw.json instead of calling the network, so a past
-    report can be recomputed exactly and the pipeline can be tested offline.
+    report can be recomputed exactly and the pipeline can be tested offline. It uses the
+    saved date and window lengths unless you pass others.
+
+    raw.json says who can push to the repo, which GitHub only shows to people with push
+    access. The workflow does not upload it, so don't attach it anywhere public.
 
     Run locally (needs `gh auth login` and a full clone with tags):
       pwsh tests/engineering_metrics/ci/Measure-EngineeringMetrics.ps1 -OutDir out/eng-metrics
@@ -56,7 +60,7 @@ function Format-EmSearchDate {
 
 $script:PrFields = @'
 ... on PullRequest {
-  number title body state baseRefName createdAt mergedAt authorAssociation
+  number title body baseRefName createdAt mergedAt closedAt authorAssociation
   author { __typename login }
   mergeCommit { oid }
   commits(first: 1) { totalCount nodes { commit { authoredDate } } }
@@ -122,7 +126,7 @@ function ConvertFrom-EmPrNode {
         AuthorAssociation = $n.authorAssociation
         CreatedAt         = $n.createdAt
         MergedAt          = $n.mergedAt
-        State             = $n.state
+        ClosedAt          = $n.closedAt
         BaseRefName       = $n.baseRefName
         MergeCommitOid    = if ($null -ne $n.mergeCommit) { $n.mergeCommit.oid } else { '' }
         FirstCommitAt     = if ($null -ne $first) { $first.commit.authoredDate } else { $null }
@@ -152,15 +156,27 @@ function ConvertFrom-EmIssueNode {
 }
 
 function Get-EmRuns {
-    param([string]$Workflow, [string]$Query)
-    $jq = '.workflow_runs[] | {Id: .id, CreatedAt: .created_at, StartedAt: .run_started_at, UpdatedAt: .updated_at, Conclusion: (.conclusion // ""), HeadBranch: .head_branch, Event: .event}'
-    $lines = Invoke-EmGh @('api', '--paginate', "repos/$Repo/actions/workflows/$Workflow/runs?per_page=100&$Query", '--jq', $jq)
-    $runs = @($lines | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
-    foreach ($run in (Get-EmRunsToResolve $runs)) {
-        $completed = Invoke-EmGh @('api', "repos/$Repo/actions/runs/$($run.Id)/jobs?per_page=100", '--jq', '[.jobs[].completed_at | select(. != null)] | max // ""')
-        if ($completed) { $run | Add-Member -NotePropertyName CompletedAt -NotePropertyValue ([string]$completed) }
+    # Runs created in [From, To], in date chunks. GitHub returns at most 1,000 runs per
+    # query and drops the rest without an error, so a chunk at the cap fails loudly.
+    param([string]$Workflow, [string]$Filter, [datetime]$From, [datetime]$To, [int]$ChunkDays = 28)
+    $jq = '.total_count, (.workflow_runs[] | {Id: .id, CreatedAt: .created_at, StartedAt: .run_started_at, Conclusion: (.conclusion // ""), HeadBranch: .head_branch, Event: .event})'
+    $runs = [ordered]@{}
+    $start = $From
+    while ($start -lt $To) {
+        $end = $start.AddDays($ChunkDays)
+        if ($end -gt $To) { $end = $To }
+        $created = [uri]::EscapeDataString("$(Format-EmSearchDate $start)..$(Format-EmSearchDate $end)")
+        foreach ($line in (Invoke-EmGh @('api', '--paginate', "repos/$Repo/actions/workflows/$Workflow/runs?per_page=100&$Filter&created=$created", '--jq', $jq))) {
+            if ($line -match '^\d+$') {
+                if ([int]$line -ge 1000) { throw "$Workflow has $line runs between $start and $end (cap is 1000). Narrow the date chunks." }
+            } elseif ($line) {
+                $run = $line | ConvertFrom-Json
+                $runs["$($run.Id)"] = $run
+            }
+        }
+        $start = $end
     }
-    return $runs
+    return @($runs.Values)
 }
 
 function Invoke-EmGit {
@@ -172,10 +188,11 @@ function Invoke-EmGit {
 }
 
 function Get-EmReleases {
-    # Release tags from local git, publish time from the GitHub release (tag commit
-    # time when there is none), and the commits each shipped. Commit lists are only
-    # built for releases that can contain fetched PRs.
-    param([datetime]$FetchStart)
+    # Published GitHub releases whose tag is in local git, and the commits each shipped.
+    # A tag alone only starts the release pipelines, so a tag without a published release
+    # has not shipped: its commits count for the next one that is published. Commit lists
+    # are only built for releases that can contain fetched PRs.
+    param([datetime]$FetchStart, [datetime]$AsOf, [System.Collections.Generic.List[string]]$Notes)
     $published = @{}
     $lines = Invoke-EmGh @('api', '--paginate', "repos/$Repo/releases?per_page=100", '--jq', '.[] | select(.draft == false) | "\(.tag_name) \(.published_at)"')
     foreach ($l in $lines) {
@@ -183,18 +200,23 @@ function Get-EmReleases {
         if ($parts.Count -eq 2 -and $parts[1] -ne 'null') { $published[$parts[0]] = ConvertTo-EmUtc $parts[1] }
     }
     $tags = @(Invoke-EmGit @('tag', '--list') | Where-Object { $_ -match $script:EmReleaseTagPattern })
-    $rel = foreach ($t in $tags) {
-        $at = if ($published.ContainsKey($t)) { $published[$t] } else { ConvertTo-EmUtc ((Invoke-EmGit @('log', '-1', '--format=%cI', $t)) | Select-Object -First 1) }
-        [pscustomobject]@{ Tag = $t; Version = ($t -replace '^v', ''); PublishedAt = $at; Commits = @() }
-    }
-    $rel = @($rel | Sort-Object PublishedAt)
+    $rel = @($tags | Where-Object { $published.ContainsKey($_) } | ForEach-Object {
+            [pscustomobject]@{ Tag = $_; Version = ($_ -replace '^v', ''); PublishedAt = $published[$_]; Commits = @() }
+        } | Sort-Object PublishedAt)
     for ($k = 0; $k -lt $rel.Count; $k++) {
         if ($rel[$k].PublishedAt -lt $FetchStart) { continue }
         $range = if ($k -gt 0) { "$($rel[$k - 1].Tag)..$($rel[$k].Tag)" } else { $rel[$k].Tag }
         $rel[$k].Commits = @(Invoke-EmGit @('rev-list', $range))
     }
+    $last = @($rel | Where-Object { $_.PublishedAt -le $AsOf } | Select-Object -Last 1)
+    foreach ($t in @($tags | Where-Object { -not $published.ContainsKey($_) })) {
+        $at = ConvertTo-EmUtc ([string](Invoke-EmGit @('log', '-1', '--format=%cI', $t) | Select-Object -First 1))
+        if ($at -le $AsOf -and ($last.Count -eq 0 -or $at -gt $last[0].PublishedAt)) {
+            $Notes.Add("Release tag ``$t`` was pushed but has no published GitHub release, so it is not counted as shipped.")
+        }
+    }
     return , @($rel | ForEach-Object {
-            [ordered]@{ Tag = $_.Tag; Version = $_.Version; PublishedAt = $_.PublishedAt.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture); Commits = $_.Commits }
+            [ordered]@{ Tag = $_.Tag; Version = $_.Version; PublishedAt = (Format-EmSearchDate $_.PublishedAt); Commits = $_.Commits }
         })
 }
 
@@ -226,6 +248,14 @@ if ($RawSnapshot) {
     Write-Host "Replaying $RawSnapshot"
     $rawInput = Get-Content -Raw -LiteralPath $RawSnapshot | ConvertFrom-Json
     if ($AsOf) { $rawInput.AsOf = $AsOf }
+    $savedCurrent = Get-EmProp $rawInput 'CurrentDays'
+    $savedBaseline = Get-EmProp $rawInput 'BaselineDays'
+    if ($savedCurrent -and -not $PSBoundParameters.ContainsKey('CurrentDays')) { $CurrentDays = [int]$savedCurrent }
+    if ($savedBaseline -and -not $PSBoundParameters.ContainsKey('BaselineDays')) { $BaselineDays = [int]$savedBaseline }
+    $savedStart = ConvertTo-EmUtc (Get-EmProp $rawInput 'FetchStart')
+    if ($null -ne $savedStart -and (New-EmWindows -AsOf $rawInput.AsOf -CurrentDays $CurrentDays -BaselineDays $BaselineDays).FetchStart -lt $savedStart) {
+        $rawInput.Notes = @($rawInput.Notes) + "These windows start before the saved data does ($(Format-EmSearchDate $savedStart)), so the baseline is undercounted."
+    }
 } else {
     $asOfUtc = if ($AsOf) { ConvertTo-EmUtc $AsOf } else { [datetime]::UtcNow }
     $w = New-EmWindows -AsOf $asOfUtc -CurrentDays $CurrentDays -BaselineDays $BaselineDays
@@ -236,11 +266,13 @@ if ($RawSnapshot) {
 
     $prNodes = [System.Collections.Generic.List[object]]::new()
     # Merged PRs: the flow metrics plus the later PRs that can flag a change failure.
-    # Unmerged PRs created in range, and open PRs: review latency on external PRs (a
-    # merged PR created in range also merged in range, so the first search has it).
+    # PRs created in range, and older ones still open at AsOf: review latency on external
+    # PRs. Neither uses the current state, which is wrong for a report on a past date.
     foreach ($n in (Invoke-EmChunkedSearch -Base "$base is:pr is:merged" -Qualifier 'merged' -From $fetchStart -To $asOfUtc -Fields $script:PrFields)) { $prNodes.Add($n) }
-    foreach ($n in (Invoke-EmChunkedSearch -Base "$base is:pr is:unmerged" -Qualifier 'created' -From $fetchStart -To $asOfUtc -Fields $script:PrFields)) { $prNodes.Add($n) }
-    foreach ($n in (Invoke-EmSearch -Query "$base is:pr is:open" -Fields $script:PrFields)) { $prNodes.Add($n) }
+    foreach ($n in (Invoke-EmChunkedSearch -Base "$base is:pr" -Qualifier 'created' -From $fetchStart -To $asOfUtc -Fields $script:PrFields)) { $prNodes.Add($n) }
+    foreach ($q in @('is:open', "closed:>$(Format-EmSearchDate $asOfUtc)")) {
+        foreach ($n in (Invoke-EmSearch -Query "$base is:pr $q created:<$(Format-EmSearchDate $fetchStart)" -Fields $script:PrFields)) { $prNodes.Add($n) }
+    }
     $prs = @($prNodes | Group-Object number | ForEach-Object { ConvertFrom-EmPrNode $_.Group[0] })
     Write-Host "  $($prs.Count) PRs"
 
@@ -257,15 +289,14 @@ if ($RawSnapshot) {
     $issues = @($issueNodes | Group-Object number | ForEach-Object { ConvertFrom-EmIssueNode $_.Group[0] })
     Write-Host "  $($issues.Count) issues"
 
-    $created = "created=%3E%3D$($fetchStart.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture))"
     # Pushes and the nightly schedule both run main's full suite, so a nightly green
     # closes a red episode that would otherwise stay open over a quiet weekend.
-    $ciRuns = @(Get-EmRuns -Workflow 'ci.yml' -Query "branch=main&$created" | Where-Object { $_.Event -in @('push', 'schedule') })
-    $releaseRuns = @(Get-EmRuns -Workflow 'release.yml' -Query "event=push&$created" | Where-Object { $_.HeadBranch -match $script:EmReleaseTagPattern })
+    $ciRuns = @(Get-EmRuns -Workflow 'ci.yml' -Filter 'branch=main' -From $fetchStart -To $asOfUtc | Where-Object { $_.Event -in @('push', 'schedule') })
+    $releaseRuns = @(Get-EmRuns -Workflow 'release.yml' -Filter 'event=push' -From $fetchStart -To $asOfUtc | Where-Object { $_.HeadBranch -match $script:EmReleaseTagPattern })
     Write-Host "  $($ciRuns.Count) main CI runs, $($releaseRuns.Count) release tag runs"
 
-    $releases = Get-EmReleases -FetchStart $fetchStart
-    Write-Host "  $($releases.Count) release tags"
+    $releases = Get-EmReleases -FetchStart $fetchStart -AsOf $asOfUtc -Notes $notes
+    Write-Host "  $($releases.Count) published releases"
 
     $humans = [System.Collections.Generic.List[string]]::new()
     foreach ($p in $prs) {
@@ -279,6 +310,9 @@ if ($RawSnapshot) {
         SchemaVersion = $script:EmSchemaVersion
         Repo          = $Repo
         AsOf          = (Format-EmSearchDate $asOfUtc)
+        CurrentDays   = $CurrentDays
+        BaselineDays  = $BaselineDays
+        FetchStart    = (Format-EmSearchDate $fetchStart)
         PullRequests  = $prs
         Issues        = $issues
         Releases      = $releases
@@ -303,3 +337,6 @@ $report | Set-Content -LiteralPath (Join-Path $OutDir 'report.md') -Encoding utf
 Format-EmIssueBody -Model $model -RunUrl $RunUrl | Set-Content -LiteralPath (Join-Path $OutDir 'issue.md') -Encoding utf8NoBOM -NoNewline
 Format-EmIssueComment -Model $model -RunUrl $RunUrl | Set-Content -LiteralPath (Join-Path $OutDir 'comment.md') -Encoding utf8NoBOM -NoNewline
 Write-Host "Wrote $(Join-Path $OutDir 'report.md')"
+# A permission lookup that failed and was handled above would otherwise leave gh's exit
+# code behind and fail the workflow step. Real errors have thrown by now.
+exit 0
