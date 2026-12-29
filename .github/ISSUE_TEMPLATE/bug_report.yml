@@ -38,6 +38,12 @@ body:
     validations:
       required: true
 
+  - type: input
+    id: regressed-by
+    attributes:
+      label: Regressed by
+      description: If this used to work, the PR (`#1234`) or commit that broke it. Leave empty if you don't know.
+
   - type: dropdown
     id: platform
     attributes:
