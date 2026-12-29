@@ -72,11 +72,11 @@ function Get-StepScript([string]$Name) {
 # gh, the stub then prints the error JSON on stdout and exits 1.
 Write-Text (Join-Path $tmp 'bin' 'gh') (@(
         '#!/usr/bin/env bash'
-        'filter=.; endpoint='
+        'filter=.; endpoint=; query='
         'while [ $# -gt 0 ]; do'
         '  case "$1" in'
         '    --jq) filter="$2"; shift ;;'
-        '    -f|-F) shift ;;'
+        '    -f|-F) if [[ "$2" == query=* ]]; then query="$2"; fi; shift ;;'
         '    repos/*|graphql) endpoint="$1" ;;'
         '  esac'
         '  shift'
@@ -90,6 +90,12 @@ Write-Text (Join-Path $tmp 'bin' 'gh') (@(
         '  *) file=pr.json ;;'
         'esac'
         'if [ ! -f "$GH_STUB_DIR/$file" ]; then echo ''{"message":"Server Error"}''; exit 1; fi'
+        '# Like the real API, return only the comments the query asked for.'
+        'if [[ "$query" =~ comments\((first|last):\ ([0-9]+)\) ]]; then'
+        '  if [ "${BASH_REMATCH[1]}" = first ]; then range=":${BASH_REMATCH[2]}"; else range="-${BASH_REMATCH[2]}:"; fi'
+        '  jq ".data.repository.pullRequest.reviewThreads.nodes[].comments.nodes |= .[$range]" "$GH_STUB_DIR/$file" > "$GH_STUB_DIR/page.json"'
+        '  file=page.json'
+        'fi'
         'jq -r "$filter" "$GH_STUB_DIR/$file"'
         ''
     ) -join "`n")
@@ -288,7 +294,8 @@ try {
     New-Item -ItemType Directory -Path $captured | Out-Null
     Invoke-Git init -q $workspace
     Write-Text (Join-Path $captured 'planted.txt') 'x'
-    $thread = @{ isResolved = $false; isOutdated = $true; path = 'a.txt'; line = $null; originalLine = 3 }
+    $comments = @(1..100 | ForEach-Object { @{ body = "comment $_" } }) + @(@{ body = 'Not changing: settled' })
+    $thread = @{ isResolved = $true; isOutdated = $true; path = 'a.txt'; line = $null; originalLine = 3; comments = @{ nodes = $comments } }
     $r = Invoke-Step (Get-StepScript 'Capture PR context for the reviewers') @{
         GITHUB_WORKSPACE = ConvertTo-UnixPath $workspace; PR_NUMBER = '7'; HEAD_SHA = $prHead; BASE_SHA = $mergeBase; GENERATED = $generated
         GIT_CONFIG_COUNT = '1'; GIT_CONFIG_KEY_0 = "url.$(ConvertTo-UnixPath (Join-Path $tmp 'origin'))/.insteadOf"; GIT_CONFIG_VALUE_0 = 'https://github.com/'
@@ -303,7 +310,9 @@ try {
         Assert-Contains $diff '+two' 'capture: the diff has the change'
         Assert-True (-not $diff.Contains('docs/guide/g.md')) 'capture: the diff leaves generated files out'
         Assert-Contains (Get-Content (Join-Path $captured 'files.tsv') -Raw) "docs/guide/g.md`tgenerated" 'capture: files.tsv marks generated files'
-        Assert-Equal 3 ([int]@(Get-Content (Join-Path $captured 'threads.json') -Raw | ConvertFrom-Json)[0].originalLine) 'capture: threads keep the original line'
+        $threads = @(Get-Content (Join-Path $captured 'threads.json') -Raw | ConvertFrom-Json)
+        Assert-Equal 3 ([int]$threads[0].originalLine) 'capture: threads keep the original line'
+        Assert-Equal 'Not changing: settled' $threads[0].comments.nodes[-1].body 'capture: a long thread keeps the reply that settled it'
         Assert-True (-not (Test-Path (Join-Path $captured 'planted.txt'))) 'capture: starts from an empty folder'
     }
 

@@ -276,7 +276,8 @@ pre-agent-steps:
       gh api "repos/$REPO/pulls/$PR_NUMBER" \
         --jq '{number, title, body, author: .user.login, base_ref: .base.ref, head_ref: .head.ref, head_repo: .head.repo.full_name, head_sha: .head.sha, base_sha: .base.sha}' > "$dir/pr.json"
 
-      # An outdated thread usually has no line any more, only originalLine.
+      # An outdated thread usually has no line any more, only originalLine. The newest
+      # comments matter most: they say how a thread was settled.
       owner="${REPO%/*}"; name="${REPO#*/}"
       gh api graphql --paginate -F owner="$owner" -F name="$name" -F number="$PR_NUMBER" -f query='
         query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
@@ -284,7 +285,7 @@ pre-agent-steps:
             reviewThreads(first: 100, after: $endCursor) {
               pageInfo { hasNextPage endCursor }
               nodes { isResolved isOutdated path line startLine originalLine originalStartLine
-                comments(first: 20) { nodes { author { login } authorAssociation body createdAt } } } } } } }' \
+                comments(last: 100) { nodes { author { login } authorAssociation body createdAt } } } } } } }' \
         --jq '.data.repository.pullRequest.reviewThreads.nodes[]' | jq -s . > "$dir/threads.json"
 
       echo "Captured $(wc -l < "$dir/files.tsv") files, $(wc -l < "$dir/pr.diff") diff lines, $(jq length "$dir/threads.json") threads." >> "$GITHUB_STEP_SUMMARY"
