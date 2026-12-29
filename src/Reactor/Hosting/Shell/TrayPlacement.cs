@@ -30,7 +30,8 @@ internal static class TrayPlacement
     {
         if (icon is not { } rect) return null;
         int reach = 10 * rect.Width;
-        bool near = reported.x >= rect.X - reach && reported.x <= rect.X + rect.Width + reach
+        bool near = reported is not { x: 0, y: 0 } // unset, which can be near an icon on another monitor
+            && reported.x >= rect.X - reach && reported.x <= rect.X + rect.Width + reach
             && reported.y >= rect.Y - reach && reported.y <= rect.Y + rect.Height + reach;
         return near ? reported
             : new TrayIconComInterop.POINT { x = rect.X + rect.Width / 2, y = rect.Y + rect.Height / 2 };

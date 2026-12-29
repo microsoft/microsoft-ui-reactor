@@ -36,11 +36,12 @@ internal sealed class TrayMenuHostWindow : IDisposable
     // The session whose menu WinUI has open or is still closing. Differs from _session while a menu
     // is being replaced or after a waiting one was hidden.
     private Session? _native;
-    // Runs while a queued menu nobody is waiting for could still open against this window. WinUI opens
-    // it once the flyout ahead of it has closed, or drops it without an event when another one is
-    // queued, so only time tells that it is gone. Far longer than a flyout takes to close.
-    private readonly DispatcherQueueTimer _abandonedTimer;
-    private static readonly TimeSpan AbandonedMenuTimeout = TimeSpan.FromSeconds(2);
+    // Runs while a queued menu could still open against this window. WinUI opens it once the flyout
+    // ahead of it has closed, or drops it without an event when another one is queued, so only time
+    // tells that it is gone. Far longer than a flyout takes to close.
+    private readonly DispatcherQueueTimer _queueTimer;
+    /// <summary>Settable for tests, before the host is created.</summary>
+    internal static TimeSpan QueueTimeout { get; set; } = TimeSpan.FromSeconds(5);
     private bool _disposed;
 
     /// <summary>One shown menu, and the item callbacks waiting for it to close.</summary>
@@ -112,10 +113,10 @@ internal sealed class TrayMenuHostWindow : IDisposable
         _ = SetLayeredWindowAttributes(_hwnd, 0, 0, LWA_ALPHA);
         _appWindow.Resize(new global::Windows.Graphics.SizeInt32(1, 1));
 
-        _abandonedTimer = _dispatcher.CreateTimer();
-        _abandonedTimer.Interval = AbandonedMenuTimeout;
-        _abandonedTimer.IsRepeating = false;
-        _abandonedTimer.Tick += (_, _) => HideAnchorWhenIdle();
+        _queueTimer = _dispatcher.CreateTimer();
+        _queueTimer.Interval = QueueTimeout;
+        _queueTimer.IsRepeating = false;
+        _queueTimer.Tick += (_, _) => OnQueueTimeout();
 
         _window.Activated += OnActivated;
         _appWindow.Closing += OnClosing;
@@ -173,10 +174,21 @@ internal sealed class TrayMenuHostWindow : IDisposable
     {
         if (_native is null) return;
         _native = null;
-        _abandonedTimer.Start();
+        _queueTimer.Start();
     }
 
-    // WinUI can't cancel a queued menu, so its Opened handler closes it.
+    private void OnQueueTimeout()
+    {
+        if (_native is { Queued: true } dropped)
+        {
+            dropped.Dismissed = true;
+            _native = null;
+            if (ReferenceEquals(_session, dropped)) _session = null;
+        }
+        HideAnchorWhenIdle();
+    }
+
+    // WinUI can't cancel a queued menu, so its Opening handler does.
     private static void HideMenu(Session session)
     {
         session.Dismissed = true;
@@ -207,6 +219,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         }
         AbandonNative(); // only a queued one gets here
         session.Queued = !session.Menu.IsOpen;
+        if (session.Queued) _queueTimer.Start();
         _native = session;
     }
 
@@ -230,6 +243,15 @@ internal sealed class TrayMenuHostWindow : IDisposable
             && value is Thickness padding)
             ForEachItem(session.Menu.Items, item => item.Padding = padding);
 
+        // Selecting an item is not canceling, even one without a callback.
+        ForEachItem(session.Menu.Items, item =>
+        {
+            if (item is WinUI.MenuFlyoutItem selectable) selectable.Click += (_, _) => session.Canceled = null;
+        });
+        session.Menu.Opening += (_, _) =>
+        {
+            if (session.Dismissed) session.Menu.Hide();
+        };
         session.Menu.Opened += (_, _) =>
         {
             session.Queued = false;
@@ -243,13 +265,13 @@ internal sealed class TrayMenuHostWindow : IDisposable
     // state overrides Padding.
     private const double TouchItemHeight = 40;
 
-    /// <summary>Applies <paramref name="size"/> to the items that show text, submenus included.</summary>
-    private static void ForEachItem(IList<WinUI.MenuFlyoutItemBase> items, Action<WinUI.MenuFlyoutItemBase> size)
+    /// <summary>Applies <paramref name="action"/> to the items that show text, submenus included.</summary>
+    private static void ForEachItem(IList<WinUI.MenuFlyoutItemBase> items, Action<WinUI.MenuFlyoutItemBase> action)
     {
         foreach (var item in items)
         {
-            if (item is WinUI.MenuFlyoutItem or WinUI.MenuFlyoutSubItem) size(item);
-            if (item is WinUI.MenuFlyoutSubItem sub) ForEachItem(sub.Items, size);
+            if (item is WinUI.MenuFlyoutItem or WinUI.MenuFlyoutSubItem) action(item);
+            if (item is WinUI.MenuFlyoutSubItem sub) ForEachItem(sub.Items, action);
         }
     }
 
@@ -272,7 +294,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
             if (ReferenceEquals(_native, session)) _native = null;
             try
             {
-                if (session.Pending.Count == 0 && ReferenceEquals(_session, session) && GetForegroundWindow() == _hwnd)
+                if (ReferenceEquals(_session, session) && GetForegroundWindow() == _hwnd)
                     session.Canceled?.Invoke();
                 foreach (var callback in session.Pending) RunCallback(callback);
             }
@@ -314,7 +336,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
 
     private void ReleaseWhenIdle()
     {
-        if (_disposed || !IsIdle || _abandonedTimer.IsRunning) return;
+        if (_disposed || !IsIdle || _queueTimer.IsRunning) return;
         if (ReferenceEquals(s_instance, this)) s_instance = null;
         Dispose();
     }
@@ -351,7 +373,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         _session = null;
         _native?.Menu.Hide();
         _disposed = true;
-        _abandonedTimer.Stop();
+        _queueTimer.Stop();
         _window.Activated -= OnActivated;
         _appWindow.Closing -= OnClosing;
         _anchor.Loaded -= OnAnchorLoaded;

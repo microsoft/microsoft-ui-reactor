@@ -204,11 +204,20 @@ internal static class TrayMenuFixtures
                     TrayFlyoutHostWindow.GetOrCreate().WindowForTests.AppWindow.Size, work), 5000));
 
             // The shell does not document a position for a context menu, so one far from the icon is not used.
-            content = MenuItems(MenuItem("Context menu"));
-            Post(WM_CONTEXTMENU);
-            H.Check("TrayMenu_ContextMenu_IgnoresAFarPosition", await Harness.WaitForWithin(
-                () => Host.MenuForTests is { Items: [WinUI.MenuFlyoutItem { Text: "Context menu" }] }
-                    && !IsAt(Host.HwndForTests, clicked), 5000));
+            if (TrayIconComInterop.GetIconRect(TrayHiddenWindow.GetOrCreate().Hwnd, tray.ShellIconIdForTests) is not { } icon)
+                H.Skip("TrayMenu_ContextMenu_IgnoresAFarPosition", "the shell doesn't report where the icon is");
+            else
+            {
+                var center = new TrayIconComInterop.POINT { x = icon.X + icon.Width / 2, y = icon.Y + icon.Height / 2 };
+                var expected = TrayPlacement.ClampToWorkArea(center, 1, 1, TrayPlacement.WorkAreaAt(center));
+                clicked.x = icon.X + (icon.X > 0 ? -20 : 20) * icon.Width;
+                clicked.y = icon.Y;
+                content = MenuItems(MenuItem("Context menu"));
+                Post(WM_CONTEXTMENU);
+                H.Check("TrayMenu_ContextMenu_IgnoresAFarPosition", await Harness.WaitForWithin(
+                    () => Host.MenuForTests is { Items: [WinUI.MenuFlyoutItem { Text: "Context menu" }] }
+                        && IsAt(Host.HwndForTests, new TrayIconComInterop.POINT { x = expected.X, y = expected.Y }), 5000));
+            }
 
             void Post(uint notification) => PostMessageW(TrayHiddenWindow.GetOrCreate().Hwnd, TrayHiddenWindow.TrayCallbackMessage,
                 (nint)(uint)(((clicked.y & 0xFFFF) << 16) | (clicked.x & 0xFFFF)),
@@ -294,6 +303,14 @@ internal static class TrayMenuFixtures
         // WinUI may queue a menu while another flyout on the same thread is closing.
         protected override async Task RunAsync(ReactorTrayIcon tray)
         {
+            var timeout = TrayMenuHostWindow.QueueTimeout;
+            TrayMenuHostWindow.QueueTimeout = TimeSpan.FromSeconds(1);
+            try { await RunQueuedAsync(tray); }
+            finally { TrayMenuHostWindow.QueueTimeout = timeout; }
+        }
+
+        private async Task RunQueuedAsync(ReactorTrayIcon tray)
+        {
             await Open(tray, MenuItem("Load the anchor"));
             tray.HideFlyout();
             await WaitUntilHidden();
@@ -309,10 +326,12 @@ internal static class TrayMenuFixtures
             flyout.Hide();
             tray.ShowFlyout(MenuItems(MenuItem("Hidden at once")));
             var menu = Host.MenuForTests!;
-            Console.WriteLine($"# measured: menu open right after ShowAt behind a closing flyout = {menu.IsOpen}");
+            bool opened = false;
+            menu.Opened += (_, _) => opened = true;
+            H.Check("TrayMenu_BehindAppFlyout_IsQueued", !menu.IsOpen);
             tray.HideFlyout();
             await Harness.Render(500);
-            H.Check("TrayMenu_BehindAppFlyout_StaysHidden", await WaitUntilHidden() && !menu.IsOpen);
+            H.Check("TrayMenu_BehindAppFlyout_StaysHidden", await WaitUntilHidden() && !menu.IsOpen && !opened, $"opened={opened}");
 
             menu = await Open(tray, MenuItem("Next"));
             H.Check("TrayMenu_BehindAppFlyout_CanShowAgain", menu?.IsOpen == true);
@@ -328,7 +347,27 @@ internal static class TrayMenuFixtures
             tray.ShowFlyout(MenuItems(MenuItem("Hidden as well")));
             tray.HideFlyout();
             H.Check("TrayMenu_BehindAppFlyout_AnchorIsReleased",
-                await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 10000));
+                await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 15000));
+
+            // An app flyout takes the menu's place instead, and nothing else is asked of the tray.
+            // The new anchor has to be loaded and kept for this one, or the menu would not be queued.
+            Application.Current.DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
+            await Open(tray, MenuItem("Load the new anchor"));
+            tray.HideFlyout();
+            await WaitUntilHidden();
+            await Harness.Render(100);
+            Application.Current.DispatcherShutdownMode = DispatcherShutdownMode.OnLastWindowClose;
+            var second = new WinUI.Flyout { Content = new WinUI.TextBlock { Text = "second app flyout" } };
+            flyout.ShowAt(target);
+            await Harness.WaitForWithin(() => flyout.IsOpen, 5000);
+            flyout.Hide();
+            tray.ShowFlyout(MenuItems(MenuItem("Superseded by the app")));
+            H.Check("TrayMenu_BehindAppFlyout_IsQueuedAgain", Host.MenuForTests is { IsOpen: false });
+            second.ShowAt(target);
+            H.Check("TrayMenu_BehindAppFlyout_AnchorIsReleasedWithoutAnotherCall",
+                await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 15000));
+            second.Hide();
+            await Harness.WaitForWithin(() => !second.IsOpen, 5000);
             H.SetContent(null);
         }
     }
@@ -345,6 +384,13 @@ internal static class TrayMenuFixtures
             await WaitUntilHidden();
             if (foreground) H.Check("TrayMenu_Foreground_CancelIsReported", canceled == 1, $"canceled={canceled}");
             else H.Skip("TrayMenu_Foreground_CancelIsReported", "this process can't take the foreground here");
+
+            // An item without a callback closes the menu too.
+            Host.Show(MenuItems(MenuItem("No callback")), canceled: () => canceled += 100);
+            await Harness.WaitForWithin(() => Host.MenuForTests is { IsOpen: true, Items: [FrameworkElement { ActualHeight: > 0 }] }, 5000);
+            if (Host.MenuForTests is { IsOpen: true } plain) Invoke(plain);
+            await WaitUntilHidden();
+            H.Check("TrayMenu_SelectingIsNotACancel", canceled < 100, $"canceled={canceled}");
 
             Host.Show(MenuItems(MenuItem("Alt+F4")), canceled: () => canceled++);
             await Harness.WaitForWithin(() => Host.MenuForTests is { IsOpen: true }, 5000);

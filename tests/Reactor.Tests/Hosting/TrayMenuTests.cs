@@ -112,6 +112,14 @@ public class TrayMenuTests
         Assert.Null(TrayPlacement.ContextMenuAnchor(new TrayIconComInterop.POINT { x = x, y = y }, icon: null));
     }
 
+    [Fact]
+    public void An_Unset_Context_Menu_Position_Does_Not_Count_Near_The_Origin()
+    {
+        var anchor = TrayPlacement.ContextMenuAnchor(default, new RectInt32(-60, -40, 24, 40));
+
+        Assert.Equal(new TrayIconComInterop.POINT { x = -48, y = -20 }, anchor);
+    }
+
     [Theory]
     [InlineData(100, 200, 100, 200)]     // fits: opens at the cursor
     [InlineData(1910, 200, 1640, 200)]   // right edge
