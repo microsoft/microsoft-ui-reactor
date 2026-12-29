@@ -308,6 +308,8 @@ dotnet test tests/Reactor.Tests --no-build -p:Platform=x64 --filter-class '*Gall
 
 In-process checks that run inside a real WinUI window at CPU speed. Each fixture (in `tests/Reactor.AppTests.Host/SelfTest/Fixtures/`) mounts UI via `ReactorHost`, runs assertions through `VisualTreeHelper`, and emits TAP to stdout. `SelfTestBatch` launches the Host subprocess, parses TAP, and maps each fixture to a `[TestMethod]` so MSTest reports them individually. This is the **only** way to test the reconciler end-to-end against real WinUI controls.
 
+Content mounted with `H.SetContent` or `H.CreateHost()` is not hit-testable, so the machine's real mouse can't change the state a fixture checks. `FindElementsInHostCoordinates` from the window root skips it too; search from an element inside the fixture instead. Simulate hover through the control's `Simulate*` hooks, and put tests that need real pointer input in the E2E tier.
+
 **When to run:** after reconciler, control mount/update, or any UI-related changes.
 
 ```bash
