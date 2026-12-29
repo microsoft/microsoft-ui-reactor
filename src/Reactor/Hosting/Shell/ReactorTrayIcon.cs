@@ -361,7 +361,8 @@ public sealed class ReactorTrayIcon : IDisposable
                 {
                     TrayFlyoutHostWindow.HideIfShown();
                     return request == ShowRequests; // or a cleanup of the flyout showed something else
-                });
+                },
+                isTouch: _callbacks is { IsTouch: true });
             return;
         }
 

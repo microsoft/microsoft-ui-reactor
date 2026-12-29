@@ -235,6 +235,53 @@ internal static class TrayMenuFixtures
         }
     }
 
+    internal class TouchIsKnownFromTheDigitizer(Harness h) : TrayMenuFixture(h)
+    {
+        private const uint WM_INPUT = 0x00FF;
+        private const uint NIN_SELECT = 0x0400;
+        private const ushort Touch = 0x04;
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool PostMessageW(nint hWnd, uint msg, nint wParam, nint lParam);
+
+        protected override async Task RunAsync(ReactorTrayIcon tray)
+        {
+            var hidden = TrayHiddenWindow.GetOrCreate().Hwnd;
+            H.Check("TrayMenu_Digitizer_IsRegistered", TrayDigitizerInput.GetTarget(Touch) == hidden);
+
+            TrayMenuHostWindow.IsTouchForTests = null;
+            tray.Click += (_, _) => tray.ShowFlyout(MenuItems(MenuItem("Menu")));
+            if (TrayIconComInterop.IsCursorSuppressed())
+            {
+                H.Skip("TrayMenu_Digitizer_ContactMakesItemsTall", "the cursor already says touch, as without a mouse");
+                return;
+            }
+
+            // The cursor still says mouse, as over Remote Desktop.
+            PostMessageW(hidden, WM_INPUT, 1, 0);
+            var item = await Click();
+            H.Check("TrayMenu_Digitizer_ContactMakesItemsTall", item?.MinHeight == 40, $"minHeight={item?.MinHeight}");
+
+            await Harness.Render(TrayDigitizerInput.MaxDelay + 200);
+            item = await Click();
+            if (TrayIconComInterop.IsCursorSuppressed())
+                H.Skip("TrayMenu_Digitizer_MouseAfterTouchIsCompact", "the screen was touched during the test");
+            else
+                H.Check("TrayMenu_Digitizer_MouseAfterTouchIsCompact", item?.MinHeight < 40, $"minHeight={item?.MinHeight}");
+
+            async Task<WinUI.MenuFlyoutItemBase?> Click()
+            {
+                PostMessageW(hidden, TrayHiddenWindow.TrayCallbackMessage, 0, (nint)((tray.ShellIconIdForTests << 16) | NIN_SELECT));
+                await Harness.WaitForWithin(() => Host.MenuForTests is not null, 5000);
+                var clicked = Host.MenuForTests?.Items[0];
+                tray.HideFlyout();
+                await WaitUntilHidden();
+                return clicked;
+            }
+        }
+    }
+
     internal class HideWhileOpeningOrClosing(Harness h) : TrayMenuFixture(h)
     {
         protected override async Task RunAsync(ReactorTrayIcon tray)

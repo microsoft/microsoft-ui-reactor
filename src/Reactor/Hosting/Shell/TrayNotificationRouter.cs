@@ -86,12 +86,12 @@ internal static class TrayNotificationRouter
     /// going out, as from any other Reactor frame (issue #1291).
     /// </summary>
     internal static void DispatchGuarded(
-        TrayCallbackEntry entry, TrayCallbackKind kind, TrayIconComInterop.POINT? anchor = null)
+        TrayCallbackEntry entry, TrayCallbackKind kind, TrayIconComInterop.POINT? anchor = null, bool isTouch = false)
     {
         using var propagationScope = Core.RenderErrorDispatch.EnterPropagationScope();
         // A handler that pumps messages can receive another callback for the same icon.
-        var enclosing = (entry.Anchor, entry.IsDispatching);
-        (entry.Anchor, entry.IsDispatching) = (anchor, true);
+        var enclosing = (entry.Anchor, entry.IsDispatching, entry.IsTouch);
+        (entry.Anchor, entry.IsDispatching, entry.IsTouch) = (anchor, true, isTouch);
         try
         {
             Dispatch(entry, kind);
@@ -102,7 +102,7 @@ internal static class TrayNotificationRouter
         }
         finally
         {
-            (entry.Anchor, entry.IsDispatching) = enclosing;
+            (entry.Anchor, entry.IsDispatching, entry.IsTouch) = enclosing;
         }
     }
 }

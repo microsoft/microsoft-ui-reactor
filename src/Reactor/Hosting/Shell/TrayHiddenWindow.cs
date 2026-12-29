@@ -49,6 +49,8 @@ internal sealed class TrayHiddenWindow : IDisposable
     // receipt; otherwise icons silently disappear after Explorer churn.
     // (spec 036 §11.4)
     private uint _taskbarCreatedMsg;
+    // The message time of the last touch or pen input, null before the first.
+    private int? _lastContact;
 
     /// <summary>The HWND used as the <c>hWnd</c> field of <c>NOTIFYICONDATAW</c>.</summary>
     public nint Hwnd => _hwnd;
@@ -141,6 +143,8 @@ internal sealed class TrayHiddenWindow : IDisposable
         // and just lose Explorer-restart resilience for this process.
         try { _taskbarCreatedMsg = RegisterWindowMessageW("TaskbarCreated"); }
         catch (Exception ex) { Debug.WriteLine($"[Reactor] RegisterWindowMessage(TaskbarCreated) failed: {ex.Message}"); }
+
+        TrayDigitizerInput.Register(_hwnd);
     }
 
     public uint Register(uint id, TrayCallbackEntry entry)
@@ -172,7 +176,7 @@ internal sealed class TrayHiddenWindow : IDisposable
         }
     }
 
-    private void DispatchCallback(uint id, uint mouseMessage, TrayIconComInterop.POINT anchor)
+    private void DispatchCallback(uint id, uint mouseMessage, TrayIconComInterop.POINT anchor, bool isTouch)
     {
         // Snapshot under copy-on-write read; dispatch on UI thread.
         var entries = Volatile.Read(ref _entries);
@@ -198,7 +202,7 @@ internal sealed class TrayHiddenWindow : IDisposable
             // mouse messages are deliberately not routed (issue #1180).
             // DispatchGuarded swallows ordinary callback failures but lets a
             // declined RenderError.Propagate() keep going out (issue #1291).
-            TrayNotificationRouter.DispatchGuarded(hit, TrayNotificationRouter.Classify(mouseMessage), at);
+            TrayNotificationRouter.DispatchGuarded(hit, TrayNotificationRouter.Classify(mouseMessage), at, isTouch);
         });
     }
 
@@ -239,9 +243,13 @@ internal sealed class TrayHiddenWindow : IDisposable
                             x = (short)(wParam & 0xFFFF),
                             y = (short)((wParam >> 16) & 0xFFFF),
                         };
-                        self.DispatchCallback(iconId, notif, anchor);
+                        int time = GetMessageTime();
+                        self._lastContact = TrayDigitizerInput.TakeWaiting(hwnd) ?? self._lastContact;
+                        self.DispatchCallback(iconId, notif, anchor, TrayDigitizerInput.Caused(self._lastContact, time));
                         return 0;
                     }
+                    // Goes on to DefWindowProc, which frees the input.
+                    if (msg == TrayDigitizerInput.WM_INPUT) self._lastContact = GetMessageTime();
                     if (self._taskbarCreatedMsg != 0 && msg == self._taskbarCreatedMsg)
                     {
                         self.DispatchTaskbarCreated();
@@ -285,6 +293,7 @@ internal sealed class TrayHiddenWindow : IDisposable
         _disposed = true;
         try
         {
+            TrayDigitizerInput.Unregister(_hwnd);
             if (_hwnd != 0) DestroyWindow(_hwnd);
         }
         catch (Exception ex) { Debug.WriteLine($"[Reactor] DestroyWindow failed: {ex.Message}"); }
@@ -350,6 +359,9 @@ internal sealed class TrayHiddenWindow : IDisposable
     [DllImport("user32.dll")]
     private static extern nint DefWindowProcW(nint hWnd, uint Msg, nuint wParam, nint lParam);
 
+    [DllImport("user32.dll")]
+    private static extern int GetMessageTime();
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern unsafe nint GetModuleHandleW(char* lpModuleName);
 
@@ -376,6 +388,8 @@ internal sealed class TrayCallbackEntry
     public TrayIconComInterop.POINT? Anchor { get; set; }
     /// <summary>Whether a callback is being dispatched, which <see cref="Anchor"/> can't always tell.</summary>
     public bool IsDispatching { get; set; }
+    /// <summary>Whether the interaction being dispatched came from touch or a pen.</summary>
+    public bool IsTouch { get; set; }
     public Action? OnClick { get; set; }
     public Action? OnDoubleClick { get; set; }
     public Action? OnRightClick { get; set; }

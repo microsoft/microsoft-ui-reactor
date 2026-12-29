@@ -79,23 +79,37 @@ public class TrayMenuTests
     public void A_Nested_Callback_Keeps_The_Position_Of_The_Enclosing_One()
     {
         TrayIconComInterop.POINT? inner = null, afterInner = null;
-        bool dispatchingAfterInner = false;
+        bool dispatchingAfterInner = false, innerTouch = true, touchAfterInner = false;
         var entry = new TrayCallbackEntry();
-        entry.OnClick = () => inner = entry.Anchor;
+        entry.OnClick = () => (inner, innerTouch) = (entry.Anchor, entry.IsTouch);
         entry.OnRightClick = () =>
         {
             TrayNotificationRouter.DispatchGuarded(entry, TrayCallbackKind.Click, new TrayIconComInterop.POINT { x = 1 });
             afterInner = entry.Anchor;
             dispatchingAfterInner = entry.IsDispatching;
+            touchAfterInner = entry.IsTouch;
         };
 
-        TrayNotificationRouter.DispatchGuarded(entry, TrayCallbackKind.RightClick, new TrayIconComInterop.POINT { x = 2 });
+        TrayNotificationRouter.DispatchGuarded(entry, TrayCallbackKind.RightClick, new TrayIconComInterop.POINT { x = 2 }, isTouch: true);
 
         Assert.Equal(new TrayIconComInterop.POINT { x = 1 }, inner);
         Assert.Equal(new TrayIconComInterop.POINT { x = 2 }, afterInner);
         Assert.True(dispatchingAfterInner);
         Assert.False(entry.IsDispatching);
+        Assert.False(innerTouch);
+        Assert.True(touchAfterInner);
+        Assert.False(entry.IsTouch);
     }
+
+    [Theory]
+    [InlineData(null, 1000, false)]
+    [InlineData(1000, 1080, true)]
+    [InlineData(1000, 990, true)]    // the next contact is already in
+    [InlineData(1000, 5000, false)]  // the mouse, after touch
+    [InlineData(int.MaxValue - 20, int.MinValue + 20, true)] // the clock wrapped around
+    [InlineData(int.MinValue, 0, false)]
+    public void A_Tray_Click_Is_Touch_Only_Right_After_A_Contact(int? contact, int callback, bool expected) =>
+        Assert.Equal(expected, TrayDigitizerInput.Caused(contact, callback));
 
     [Theory]
     [InlineData(1010, 1050, 1010, 1050)] // on the icon

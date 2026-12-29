@@ -130,10 +130,11 @@ internal sealed class TrayMenuHostWindow : IDisposable
     /// Open <paramref name="content"/> as a menu at <paramref name="at"/> or else at the cursor,
     /// replacing the open one. <paramref name="canceled"/> runs when the user closes it without
     /// choosing anything or going to another window, as with Esc. <paramref name="replace"/> closes
-    /// what the menu replaces once the menu is built, and returns false to not show it. UI-thread only.
+    /// what the menu replaces once the menu is built, and returns false to not show it.
+    /// <paramref name="isTouch"/> is whether the click is known to come from touch or a pen. UI-thread only.
     /// </summary>
     public void Show(MenuFlyoutContentElement content, TrayIconComInterop.POINT? at = null, Action? canceled = null,
-        Func<bool>? replace = null)
+        Func<bool>? replace = null, bool isTouch = false)
     {
         ArgumentNullException.ThrowIfNull(content);
         if (_disposed) return;
@@ -142,7 +143,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         bool show = false;
         try
         {
-            session = CreateMenuSession(content);
+            session = CreateMenuSession(content, isTouch);
             show = replace?.Invoke() ?? true;
         }
         finally
@@ -263,7 +264,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         }
     }
 
-    private Session CreateMenuSession(MenuFlyoutContentElement content)
+    private Session CreateMenuSession(MenuFlyoutContentElement content, bool isTouch)
     {
         var session = new Session
         {
@@ -277,7 +278,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         // WinUI sizes items by the last input this window has seen, but the shell gets the click on a tray
         // icon: the first menu would be tall for the mouse, and one opened after the window has had the
         // focus compact for a tap. Decide it here instead.
-        if (IsTouchForTests ?? TrayIconComInterop.IsCursorSuppressed())
+        if (IsTouchForTests ?? (isTouch || TrayIconComInterop.IsCursorSuppressed()))
             ForEachItem(session.Menu.Items, static item => item.MinHeight = TouchItemHeight);
         else if (Application.Current.Resources.TryGetValue("MenuFlyoutItemThemePaddingNarrow", out var value)
             && value is Thickness padding)

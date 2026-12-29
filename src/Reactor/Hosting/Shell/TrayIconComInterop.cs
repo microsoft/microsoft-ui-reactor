@@ -140,7 +140,8 @@ internal static class TrayIconComInterop
 
     /// <summary>
     /// Whether the user is on touch or pen: Windows hides the mouse cursor from the first contact until
-    /// the mouse moves again. The shell's tray callback does not say which device was used.
+    /// the mouse moves again. It can do so later than the shell's tray callback, and show the cursor
+    /// again for a moment in between, so <see cref="TrayDigitizerInput"/> is asked first.
     /// </summary>
     public static bool IsCursorSuppressed()
     {
