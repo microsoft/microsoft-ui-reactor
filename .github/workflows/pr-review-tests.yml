@@ -1,0 +1,88 @@
+# Checks for the always-on PR review workflow (pr-review.md), which can't be fully tried
+# on the PR that changes it:
+#   - its inline scripts, run against a fake `gh`
+#   - its compiled lock file, by recompiling it. This catches a missed recompile, and also
+#     a lock file that was edited by hand, which reviewers would otherwise not see.
+name: PR review workflow tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/*.md'
+      - '.github/workflows/*.lock.yml'
+      - '.github/workflows/pr-review-tests.yml'
+      - '.github/aw/**'
+      - 'tests/pr_review/ci/**'
+      # The tests check that the generated-file list covers its outputs.
+      - 'tools/Reactor.ModifierGen/**'
+  pull_request:
+    paths:
+      - '.github/workflows/*.md'
+      - '.github/workflows/*.lock.yml'
+      - '.github/workflows/pr-review-tests.yml'
+      - '.github/aw/**'
+      - 'tests/pr_review/ci/**'
+      # The tests check that the generated-file list covers its outputs.
+      - 'tools/Reactor.ModifierGen/**'
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    name: PR review script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run PR review workflow tests
+        shell: pwsh
+        run: ./tests/pr_review/ci/PrReviewWorkflow.Tests.ps1
+
+  lock-file:
+    name: PR review lock file is current
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The compiler version comes from the lock file, so the check follows an upgrade.
+      - name: Read the compiler version
+        id: compiler
+        run: |
+          set -euo pipefail
+          version="$(grep -oE '"compiler_version":"v[0-9]+\.[0-9]+\.[0-9]+"' .github/workflows/pr-review.lock.yml | head -n 1 | cut -d'"' -f4)"
+          [ -n "$version" ]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install the gh-aw compiler
+        uses: github/gh-aw-actions/setup-cli@77d9990c6365a3aec005be071518ac236abafce5 # v1.4.8
+        with:
+          version: ${{ steps.compiler.outputs.version }}
+
+      - name: Recompile and compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.compiler.outputs.version }}
+        run: |
+          set -euo pipefail
+          for lock in .github/workflows/*.lock.yml; do
+            if [ ! -f "${lock%.lock.yml}.md" ]; then
+              echo "::error file=$lock::$lock has no .md source. Only gh-aw may write *.lock.yml files."
+              exit 1
+            fi
+          done
+          gh aw compile --strict
+          if [ -n "$(git status --porcelain -- .github)" ]; then
+            git --no-pager diff -- .github
+            echo "::error::Compiled workflows don't match their source. Run 'gh aw compile --strict' with gh-aw $VERSION and commit the result."
+            exit 1
+          fi

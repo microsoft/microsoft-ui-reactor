@@ -110,9 +110,9 @@ clear any wakeup, and stop.
 
 **Reuse the automatic review first.** When the always-on review is enabled
 ([`docs/contributing/always-on-pr-review.md`](../../../docs/contributing/always-on-pr-review.md)),
-the `PR review (always-on)` workflow posts a `pr-review` pass for every head as a COMMENT review
-from `github-actions[bot]`, pinned to that commit (`commit_id`), whose body names the full head
-SHA. If one exists for the **current** head, it *is* this phase's pass: don't run `pr-review` locally. Take
+the `PR review (always-on)` workflow posts a `pr-review` pass for each eligible head as a COMMENT
+review from `github-actions[bot]`, pinned to that commit (`commit_id`), whose body ends with the
+marker line below. If one exists for the **current** head, it *is* this phase's pass: don't run `pr-review` locally. Take
 its findings from the inline threads and the review body, handle them as below, and treat its
 Coverage block like the local report's (a dimension it lists as skipped makes the pass
 `partial`). Record `pr-review: done@<sha> (always-on review <id>)`. Answer its threads the way
@@ -120,7 +120,7 @@ Phase 4d does, after you push. If there's no such review for the current head, r
 locally as described below. Don't wait for the workflow.
 
 ```powershell
-gh api --paginate "repos/$repo/pulls/$number/reviews" --jq ".[] | select(.user.login == \"github-actions[bot]\" and .commit_id == \"$headSha\" and ((.body // \"\") | contains(\"$headSha\"))) | {id, submitted_at}"
+gh api --paginate "repos/$repo/pulls/$number/reviews" --jq '.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | contains("[gh-aw-workflow-call-id]: # \"microsoft%2Fmicrosoft-ui-reactor%2Fpr-review\""))) | {id, commit_id, submitted_at}'   # use one whose commit_id is the head
 ```
 
 Run the [`pr-review`](../pr-review/SKILL.md) skill **once** on the PR's full diff
@@ -279,7 +279,8 @@ When a check fails, read the logs first (`gh run view <run-id> --repo $repo --lo
   If the log shows the reviewer itself failed (AI credit cap, timeout, model or inference
   outage), rerun it once. If it fails the same way again and the check isn't required by the
   branch policy, record the reason in the checkpoint and don't let it block the gate; the head
-  simply has no automatic review. Anything else, such as a stale `pr-review.lock.yml`, is a
+  simply has no automatic review. If threat detection blocked the review, don't rerun it to get
+  a different answer; tell the user. Anything else, such as a stale `pr-review.lock.yml`, is a
   deterministic failure to fix.
 
 ### 4d. Thread gate: reply to every thread, resolve the bot ones
@@ -293,7 +294,7 @@ outdated ones:
 |------------------------|--------|----------|
 | `copilot-pull-request-reviewer` | Copilot code review | Fix or dispute, reply, then **resolve** |
 | `github-code-quality` | CodeQL code-quality rules | Fix or dispute, reply, then **resolve** |
-| `github-actions` | Always-on `pr-review` (a COMMENT review whose body starts with `### Automated PR review`) | Fix or dispute, reply, then **resolve** |
+| `github-actions` | Always-on `pr-review` (threads of a review found by the Phase 2 query) | Fix or dispute, reply, then **resolve** |
 | anyone else | Humans and other bots | Fix or dispute, then **reply and leave the thread open** for that person to resolve (`reply_to_review_thread`). Never dismiss a human's changes-request review; re-request their review after you address it |
 
 Not all feedback lives in threads. Every round, also read:
@@ -327,8 +328,8 @@ Decide each thread on the evidence, not on the reviewer's authority:
 - **Dispute** a false positive, something out of scope, or something that conflicts
   with a repo convention. Cite the code, test, spec, or `AGENTS.md` rule that shows it.
 
-Always reply **before** resolving; never resolve a thread silently. For Copilot and
-code-quality threads use `reply_and_resolve_review_thread`, which needs the thread `id`
+Always reply **before** resolving; never resolve a thread silently. For Copilot,
+code-quality and always-on review threads use `reply_and_resolve_review_thread`, which needs the thread `id`
 and the root comment's `databaseId`; for human threads use `reply_to_review_thread`. The
 GraphQL fallback is in [Reference commands](#reference-commands). A human thread you've
 already answered, with no new comment since, doesn't need another reply. Keep each reply
