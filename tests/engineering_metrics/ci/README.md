@@ -91,8 +91,9 @@ bodies quote upstream release notes.
 
 1. **revert** (confirmed): a later merged PR titled `Revert…` cites `#P`, this repo's `owner/name#P`, a P
    pull URL, or a prefix of P's squash SHA (at least 7 characters).
-2. **regression** (confirmed): an issue labeled `regression` cites P the same way in its **Regressed by**
-   field, or anywhere in the issue when that field is empty.
+2. **regression** (confirmed): a later merged PR has a `Regressed by #P` line (a squash SHA works too). No label
+   or time limit applies. Or an issue labeled `regression` names P in its **Regressed by** field or line, or in
+   failure wording (see below) when it has neither. Other PRs a labeled issue mentions are not blamed.
 3. **heuristic** (needs checking): a later merged PR, or a bug, created within 30 days of P merging, with a
    line where P's reference directly follows failure attribution. Examples are "regression from #P",
    "broken by #P", "regressed by: #P", "reverts #P" and "hotfix for #P". A filled **Regressed by** field on
@@ -102,9 +103,10 @@ bodies quote upstream release notes.
 Wording such as "regression test for #P", "regression coverage (#P)", or a failure word elsewhere on the
 line does not count either. The report lists every match with its source so a human can check it.
 
-**To record a regression**: give the bug the `regression` label and fill in **Regressed by** on the bug
-form (or write the PR number or SHA in the issue). That turns a heuristic match into a confirmed one, and
-catches failures the wording heuristic cannot see.
+**To record a regression**: write `Regressed by #P` on its own line in the PR that fixes it. That line is what
+counts, so a forgotten label loses nothing. Also label the PR and the bug `regression`, which makes them easy to
+find and confirms a bug before its fix lands. `AGENTS.md` and the PR template ask agents to do both. HTML
+comments are ignored, so the template's own example never counts.
 
 ## Not measured
 

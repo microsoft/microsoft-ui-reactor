@@ -145,6 +145,31 @@ Assert-Equal 'heuristic' (& $sig 'issue' 204) 'a filled Regressed by field namin
 Assert-Equal 'heuristic' (& $sig 'issue' 205) 'an unlabeled bug whose Regressed by field names P is a heuristic candidate'
 Assert-Equal 9 $cf.Count 'one record per matching source'
 
+# Fixing PRs and labeled bugs that name their cause.
+$dc = { param($t) [string](Get-EmDeclaredCause $t) }
+Assert-Equal '#100' (& $dc "Fixes #5`nRegressed by #100") 'plain line'
+Assert-Equal '#100' (& $dc '- **Regressed by:** #100, found while testing #30') 'bold list item, and later references are not causes'
+Assert-Equal '#100 and #101' (& $dc 'Regressed by: #100 and #101') 'more than one cause'
+Assert-Equal '' (& $dc 'Regressed by: not a regression, see #5') 'an answer that is not a reference'
+Assert-Equal '' (& $dc 'Regressed by: unknown') 'unknown'
+Assert-Equal '' (& $dc 'This was regressed by #100') 'prose stays with the heuristic'
+$causePrs = @(
+    $p100
+    New-TestPr 110 'Fix crash' "Fixes #5`nRegressed by #100" $t0.AddDays(50) $t0.AddDays(50)
+    New-TestPr 111 'Fix other' "<!-- Example: `nRegressed by #100`n-->`nRegressed by: not a regression" $t0.AddDays(5) $t0.AddDays(5)
+    New-TestPr 112 'Fix by SHA' "Regressed by $($oid.Substring(0, 9))" $t0.AddDays(5) $t0.AddDays(5)
+)
+$causeIssues = @(
+    New-TestIssue 210 'Labeled, only related' 'Similar to the work in #100.' $t0.AddDays(5) -Labels @('bug', 'regression')
+    New-TestIssue 211 'Labeled, attributed' 'This is broken by #100.' $t0.AddDays(50) -Labels @('bug', 'regression')
+)
+$cf = Find-EmChangeFailures -CohortPrs @($p100) -AllPrs $causePrs -Issues $causeIssues -Repo $repo -AsOf $t0.AddDays(100)
+Assert-Equal 'regression' (& $sig 'pr' 110) 'a fixing PR that names its cause is confirmed with no label and no time limit'
+Assert-Equal '' (& $sig 'pr' 111) 'the PR template example inside a comment never counts'
+Assert-Equal 'regression' (& $sig 'pr' 112) 'a fixing PR can name the cause by SHA'
+Assert-Equal '' (& $sig 'issue' 210) 'a labeled bug that only mentions P does not blame it'
+Assert-Equal 'regression' (& $sig 'issue' 211) 'a labeled bug that attributes the failure to P is confirmed'
+
 # ── Windows ──────────────────────────────────────────────────────────────────
 $w = New-EmWindows -AsOf '2026-11-24T00:00:00Z' -CurrentDays 28 -BaselineDays 84
 Assert-Equal '2026-10-27' $w.Current.Start.ToString('yyyy-MM-dd') 'current window start'

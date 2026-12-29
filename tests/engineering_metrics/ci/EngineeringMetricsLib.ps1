@@ -387,12 +387,33 @@ function Get-EmShaTokens {
     return , @([regex]::Matches($Text, '\b[0-9a-f]{7,40}\b') | ForEach-Object { $_.Value.ToLowerInvariant() })
 }
 
+# "Regressed by #N" on a line of its own (optionally a list item, bold, or with a colon),
+# followed by one or more PR references or SHAs. Text after them is not read.
+$script:EmDeclaredCausePattern = '(?im)^[ \t]*(?:[-*][ \t]+)?\**Regressed by\**[ \t]*:?\**[ \t]*(?<v>(?:(?:\[[^\]\r\n]+\]\([^)\s]+\)|(?:[\w.\-]+/[\w.\-]+)?#\d+|https://github\.com/\S+|`?\b[0-9a-f]{7,40}\b`?)(?:[ \t]*(?:,|and|&)[ \t]*)?)+)'
+
+function Remove-EmHtmlComments {
+    # Template instructions live in HTML comments and contain example references.
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return '' }
+    return ($Text -replace '(?s)<!--.*?-->', '')
+}
+
+function Get-EmDeclaredCause {
+    # The references from every "Regressed by ..." line, or $null when there are none.
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $null }
+    $found = @([regex]::Matches($Text, $script:EmDeclaredCausePattern) | ForEach-Object { $_.Groups['v'].Value.Trim(' ', ',') })
+    if ($found.Count -eq 0) { return $null }
+    return ($found -join ' ')
+}
+
 function Find-EmChangeFailures {
     <#
       One evidence record per (failed PR, source, signal) for the cohort PRs.
         revert      a later merged PR titled "Revert..." citing #P or P's merge SHA
-        regression  an issue labeled `regression` whose "Regressed by" field (or the
-                    whole issue, when the field is absent) cites #P or P's merge SHA
+        regression  a later merged PR with a "Regressed by #P" line (label or not), or
+                    an issue labeled `regression` that names P in its "Regressed by"
+                    field or line, or in failure wording when it has neither
         heuristic   a later merged PR or bug issue, created within EmHeuristicDays of
                     P merging, with one line citing #P next to failure wording
       A source that matched as revert/regression is not also reported as heuristic.
@@ -426,21 +447,23 @@ function Find-EmChangeFailures {
 
     foreach ($s in @($AllPrs)) {
         if ($null -eq $s.MergedAt -or $s.AuthorIsBot -or $s.MergedAt -gt $AsOf) { continue }
-        $text = "$($s.Title)`n$($s.Body)"
+        $text = "$($s.Title)`n$(Remove-EmHtmlComments $s.Body)"
         $isRevert = $s.Title -match '^\s*Revert\b'
-        $src = [pscustomobject]@{ Type = 'pr'; Number = $s.Number; CreatedAt = $s.CreatedAt; Signal = 'revert'; Title = $s.Title }
-        & $index $src $(if ($isRevert) { $text } else { $null }) $text $true
+        $src = [pscustomobject]@{ Type = 'pr'; Number = $s.Number; CreatedAt = $s.CreatedAt; Signal = $(if ($isRevert) { 'revert' } else { 'regression' }); Title = $s.Title }
+        & $index $src $(if ($isRevert) { $text } else { Get-EmDeclaredCause $text }) $text $true
     }
     foreach ($i in @($Issues)) {
         if ($i.AuthorIsBot -or $null -eq $i.CreatedAt -or $i.CreatedAt -gt $AsOf) { continue }
         $isRegression = Test-EmIssueHasLabel $i 'regression'
         $isBug = Test-EmIsBug $i
         if (-not $isRegression -and -not $isBug) { continue }
-        $text = "$($i.Title)`n$($i.Body)"
+        $text = "$($i.Title)`n$(Remove-EmHtmlComments $i.Body)"
         $field = Get-EmFormField $i.Body 'Regressed by'
         $strongText = $null
         if ($isRegression) {
-            $strongText = if ($null -ne $field) { $field } else { $text }
+            # Not every PR the issue mentions: a labeled bug often links related work too.
+            $strongText = if ($null -ne $field) { $field } else { Get-EmDeclaredCause $text }
+            if (-not $strongText) { $strongText = @((Get-EmFailureLineRefs $text $regex).Keys | ForEach-Object { "#$_" }) -join ' ' }
         }
         # An unlabeled bug's "Regressed by" answer is the reporter's guess, so it is a
         # heuristic candidate until a maintainer adds the label.
@@ -950,7 +973,7 @@ function Format-EngineeringMetricsReport {
 
     $lines.Add('## Change failures in the current cohort')
     $lines.Add('')
-    $lines.Add("PRs merged $(& $day $w.CurrentCohort.Start) to $(& $day $w.CurrentCohort.End). ``revert`` and ``regression`` are confirmed. A ``heuristic`` match is a later PR or bug that attributes a failure to the PR (""regression from #N"", ""broken by #N""), so check it and label the bug ``regression`` if it holds.")
+    $lines.Add("PRs merged $(& $day $w.CurrentCohort.Start) to $(& $day $w.CurrentCohort.End). ``revert`` and ``regression`` are confirmed. A ``heuristic`` match is a later PR or bug that attributes a failure to the PR (""regression from #N"", ""broken by #N""), so check it. If it holds, add a ``Regressed by #N`` line to the fixing PR.")
     $lines.Add('')
     $cf = @($Model.Details.ChangeFailures)
     if ($cf.Count -eq 0) {
