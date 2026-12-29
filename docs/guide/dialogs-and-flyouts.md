@@ -362,6 +362,11 @@ CommandBarFlyout(Border(selection), primaryCommands: commands)
 `IsOpen` is a one-shot trigger, like `FlyoutElement.IsOpen`: it opens the
 flyout on the `false` → `true` edge and the user dismisses it from there.
 
+A closed flyout keeps its generated primary and secondary commands across garbage
+collections, so you don't need to hold references to their native controls. Commands
+you add through `.Set(...)` aren't retained by Reactor; keep your own references to
+those controls.
+
 | Item factory | Shape |
 |---|---|
 | `AppBarButton(label, onClick?, icon?)` | Standard tool-strip button. |

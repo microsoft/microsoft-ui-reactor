@@ -167,6 +167,27 @@ A fixture that deliberately exercises a second projection must call
 locals. The Stack/WrapGrid panel fixtures do this between observations and
 assert both native identity and the reordered child sequence.
 
+For a closed `CommandBarFlyout` GC regression (#1957), keep its target in the live
+tree and collect before reading command controls into locals or lists. The commands
+are factory-created controls, not mounted elements; the target's
+`ReactorState.CommandBarFlyoutCommands` owns their retained wrappers. Leave that
+production retention intact. To observe the original wrappers without retaining
+them, use raw weak `GCHandle`s created in a `NoInlining` helper, as in
+`CommandBarFlyoutCollectionFixtures`. A WinRT weak reference can resolve a fresh
+projection and is not an oracle for the original managed wrapper.
+
+Assert that gen2 collections actually occurred, labels survived, the flyout opened
+through `ShowAt` or target invocation, and the current command callback ran. In each
+case, keep a plain native `CommandBarFlyout` alive with an unreferenced `AppBarButton`
+and require its original wrapper's weak handle to die under the same GC stimulus.
+This collection control proves that unrooted commands are actually collected;
+gen2 counts alone cannot establish that, especially for the allocation variant.
+The explicit-retention positive control still verifies survival with test-owned
+command references, but cannot establish the stimulus's effectiveness on its own.
+Teardown checks keep the retired target alive while checking that it no longer
+retains commands; callback and abandoned-target collectibility checks use full GC
+and avoid keeping the objects under test in collecting locals.
+
 Before interpreting a green mutation run, verify the source diff contains the intended edit at
 exactly the target site, the build and test processes both exited successfully, and the product
 assembly containing that source was rebuilt after the edit. Do not infer success by matching
