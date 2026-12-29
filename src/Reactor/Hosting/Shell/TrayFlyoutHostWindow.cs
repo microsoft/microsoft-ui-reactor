@@ -253,9 +253,16 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         DisposeQuietly(host);
     }
 
-    private void EndHost()
+    // Internal so that a selftest can run it early.
+    internal void EndHost()
     {
         if (_ending is not { } host) return;
+        // State set on another thread can have queued one more render ahead of this.
+        if (host.IsRendering)
+        {
+            host.EnqueueAfterRender(EndHost);
+            return;
+        }
         _ending = null;
         DisposeQuietly(host);
         ShowNext();

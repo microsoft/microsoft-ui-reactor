@@ -1685,6 +1685,7 @@ internal static class RenderErrorHandlerFixtures
 
     private static bool s_updateHides;
     private static bool s_updatePumps;
+    private static bool s_endsDuringUpdate;
     private static Action<int>? s_update;
 
     private static bool s_pumped;
@@ -1728,6 +1729,7 @@ internal static class RenderErrorHandlerFixtures
                 if (s_updateHides) flyout.Hide();
                 else flyout.Show(Component<ReplacementComponent>());
                 if (s_updatePumps) PumpQueuedWork();
+                if (s_endsDuringUpdate) flyout.EndHost();
                 return () => s_replacedCleanups++;
             }, count);
             return TextBlock("Updated");
@@ -1773,10 +1775,15 @@ internal static class RenderErrorHandlerFixtures
                     await RunUpdate("HiddenByUpdate", hides: true);
                     await RunUpdate("ReplacedByModalUpdate", hides: false, pumps: true);
                     await RunUpdate("HiddenByModalUpdate", hides: true, pumps: true);
+                    // Stands in for a render that another thread queued ahead of EndHost.
+                    s_endsDuringUpdate = true;
+                    await RunUpdate("ReplacedWithEndHostInTheUpdate", hides: false);
+                    await RunUpdate("HiddenWithEndHostInTheUpdate", hides: true);
                 }
                 finally
                 {
                     s_effectThrows = false;
+                    s_endsDuringUpdate = false;
                     s_update = null;
                     global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.ResetForTests();
                 }
