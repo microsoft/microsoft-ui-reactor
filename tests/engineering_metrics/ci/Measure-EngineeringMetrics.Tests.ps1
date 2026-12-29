@@ -48,7 +48,7 @@ try {
         Releases      = @([ordered]@{ Tag = 'v0.1.0-preview.1'; Version = '0.1.0-preview.1'; PublishedAt = '2026-11-05T00:00:00Z'; Commits = @('c1', 'c2') })
         CiRuns        = @(
             [ordered]@{ Id = 1; CreatedAt = '2026-11-10T00:00:00Z'; UpdatedAt = '2026-11-10T01:00:00Z'; Conclusion = 'failure'; HeadBranch = 'main'; Event = 'push' }
-            [ordered]@{ Id = 2; CreatedAt = '2026-11-10T02:00:00Z'; UpdatedAt = '2026-11-10T03:00:00Z'; Conclusion = 'success'; HeadBranch = 'main'; Event = 'schedule' }
+            [ordered]@{ Id = 2; CreatedAt = '2026-11-10T02:00:00Z'; UpdatedAt = '2027-02-08T03:00:00Z'; CompletedAt = '2026-11-10T03:00:00Z'; Conclusion = 'success'; HeadBranch = 'main'; Event = 'schedule' }
         )
         ReleaseRuns   = @()
         WriteAccess   = @{}

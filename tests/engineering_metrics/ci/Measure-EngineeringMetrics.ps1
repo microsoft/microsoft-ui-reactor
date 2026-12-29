@@ -7,7 +7,7 @@
     Read-only. Everything it needs comes from:
       - GraphQL search (PRs merged / created / open, bug, regression and flaky-test issues)
       - REST Actions runs for ci.yml (push to main) and release.yml (release tag pushes)
-      - REST releases (publish times) and collaborator permissions (MEMBER authors only)
+      - REST releases (publish times) and each human login's permission on the repo
       - local git: release tags and the commits each release shipped (needs full history)
 
     -RawSnapshot replays a saved raw.json instead of calling the network, so a past
@@ -55,7 +55,7 @@ function Format-EmSearchDate {
 
 $script:PrFields = @'
 ... on PullRequest {
-  number title body state createdAt mergedAt authorAssociation
+  number title body state baseRefName createdAt mergedAt authorAssociation
   author { __typename login }
   mergeCommit { oid }
   commits(first: 1) { totalCount nodes { commit { authoredDate } } }
@@ -122,6 +122,7 @@ function ConvertFrom-EmPrNode {
         CreatedAt         = $n.createdAt
         MergedAt          = $n.mergedAt
         State             = $n.state
+        BaseRefName       = $n.baseRefName
         MergeCommitOid    = if ($null -ne $n.mergeCommit) { $n.mergeCommit.oid } else { '' }
         FirstCommitAt     = if ($null -ne $first) { $first.commit.authoredDate } else { $null }
         CommitCount       = $n.commits.totalCount
@@ -151,9 +152,14 @@ function ConvertFrom-EmIssueNode {
 
 function Get-EmRuns {
     param([string]$Workflow, [string]$Query)
-    $jq = '.workflow_runs[] | {Id: .id, CreatedAt: .created_at, UpdatedAt: .updated_at, Conclusion: (.conclusion // ""), HeadBranch: .head_branch, Event: .event}'
+    $jq = '.workflow_runs[] | {Id: .id, CreatedAt: .created_at, StartedAt: .run_started_at, UpdatedAt: .updated_at, Conclusion: (.conclusion // ""), HeadBranch: .head_branch, Event: .event}'
     $lines = Invoke-EmGh @('api', '--paginate', "repos/$Repo/actions/workflows/$Workflow/runs?per_page=100&$Query", '--jq', $jq)
-    return @($lines | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+    $runs = @($lines | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json })
+    foreach ($run in (Get-EmRunsToResolve $runs)) {
+        $completed = Invoke-EmGh @('api', "repos/$Repo/actions/runs/$($run.Id)/jobs?per_page=100", '--jq', '[.jobs[].completed_at | select(. != null)] | max // ""')
+        if ($completed) { $run | Add-Member -NotePropertyName CompletedAt -NotePropertyValue ([string]$completed) }
+    }
+    return $runs
 }
 
 function Invoke-EmGit {
@@ -192,7 +198,8 @@ function Get-EmReleases {
 }
 
 function Get-EmWriteAccess {
-    # MEMBER only means "in the org". Resolve real write access for those logins.
+    # Real permission per login. See Test-EmHasWriteAccess for why the association is
+    # not enough.
     param([string[]]$Logins, [System.Collections.Generic.List[string]]$Notes)
     $map = [ordered]@{}
     $unresolved = 0
@@ -207,7 +214,7 @@ function Get-EmWriteAccess {
         }
     }
     if ($unresolved -gt 0) {
-        $Notes.Add("Write access could not be checked for $unresolved org member(s); they count as maintainers, which can undercount external reports.")
+        $Notes.Add("Write access could not be checked for $unresolved account(s), so their GitHub association was used instead. Escaped defects and external review latency may be off.")
     }
     return $map
 }
@@ -259,13 +266,13 @@ if ($RawSnapshot) {
     $releases = Get-EmReleases -FetchStart $fetchStart
     Write-Host "  $($releases.Count) release tags"
 
-    $members = [System.Collections.Generic.List[string]]::new()
+    $humans = [System.Collections.Generic.List[string]]::new()
     foreach ($p in $prs) {
-        if ($p.AuthorAssociation -eq 'MEMBER' -and $p.Author) { $members.Add($p.Author) }
-        foreach ($a in @($p.Reviews) + @($p.Comments)) { if ($a.AuthorAssociation -eq 'MEMBER' -and $a.Author) { $members.Add($a.Author) } }
+        if ($p.Author -and -not $p.AuthorIsBot) { $humans.Add($p.Author) }
+        foreach ($a in @($p.Reviews) + @($p.Comments)) { if ($a.Author -and -not (Test-EmBotLogin $a.Author '')) { $humans.Add($a.Author) } }
     }
-    foreach ($i in $issues) { if ($i.AuthorAssociation -eq 'MEMBER' -and $i.Author) { $members.Add($i.Author) } }
-    $writeAccess = Get-EmWriteAccess -Logins $members.ToArray() -Notes $notes
+    foreach ($i in $issues) { if ($i.Author -and -not $i.AuthorIsBot) { $humans.Add($i.Author) } }
+    $writeAccess = Get-EmWriteAccess -Logins $humans.ToArray() -Notes $notes
 
     $rawInput = [ordered]@{
         SchemaVersion = $script:EmSchemaVersion

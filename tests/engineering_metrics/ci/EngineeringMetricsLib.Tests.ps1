@@ -56,8 +56,13 @@ Assert-Equal 8 (ConvertTo-EmUtc '2026-11-24T00:00:00-08:00').Hour 'offset is con
 Assert-True (Test-EmBotLogin 'dependabot' 'Bot') 'Bot typename'
 Assert-True (Test-EmBotLogin 'app/dependabot' '') 'app/ prefix'
 Assert-True (Test-EmBotLogin 'copilot-pull-request-reviewer' 'User') 'Copilot reviewer login'
+Assert-True (Test-EmBotLogin 'copilot-swe-agent' '') 'Copilot coding agent login'
 Assert-True (-not (Test-EmBotLogin 'azchohfi' 'User')) 'a person is not a bot'
+Assert-True (-not (Test-EmBotLogin '' '')) 'a deleted account was a person, not a bot'
 $wa = @{ 'member-reader' = $false; 'member-writer' = $true }
+Assert-True (-not (Test-EmHasWriteAccess 'member-reader' 'COLLABORATOR' $wa)) 'a read-only collaborator is external'
+Assert-True (Test-EmHasWriteAccess 'member-writer' 'CONTRIBUTOR' $wa) 'a maintainer whose org membership is private still has write'
+Assert-True (-not (Test-EmHasWriteAccess '' 'NONE' $wa)) 'a deleted account is external'
 Assert-True (Test-EmHasWriteAccess 'x' 'OWNER' $wa) 'OWNER has write'
 Assert-True (Test-EmHasWriteAccess 'x' 'COLLABORATOR' $wa) 'COLLABORATOR has write'
 Assert-True (-not (Test-EmHasWriteAccess 'member-reader' 'MEMBER' $wa)) 'resolved MEMBER without write'
@@ -89,10 +94,10 @@ Assert-Equal '' (& $fl "The perf sentence fixes #1429's own regression (#1445)")
 # ── Change failures ──────────────────────────────────────────────────────────
 $oid = 'aaaaaaaa11111111222222223333333344444444'
 function New-TestPr {
-    param([int]$Number, [string]$Title = 'x', [string]$Body = '', $CreatedAt, $MergedAt, [bool]$Bot = $false, [string]$Oid = '', [string]$Author = 'dev', [string]$Assoc = 'OWNER', [string]$State = 'MERGED', $FirstCommitAt = $null, [int]$Commits = 1, $Reviews = @(), $Comments = @(), $Closing = @())
+    param([int]$Number, [string]$Title = 'x', [string]$Body = '', $CreatedAt, $MergedAt, [bool]$Bot = $false, [string]$Oid = '', [string]$Author = 'dev', [string]$Assoc = 'OWNER', [string]$State = 'MERGED', $FirstCommitAt = $null, [int]$Commits = 1, $Reviews = @(), $Comments = @(), $Closing = @(), [string]$Base = 'main')
     [pscustomobject]@{
         Number = $Number; Title = $Title; Body = $Body; Author = $Author; AuthorIsBot = $Bot; AuthorAssociation = $Assoc
-        CreatedAt = $CreatedAt; MergedAt = $MergedAt; State = $State; MergeCommitOid = $Oid
+        CreatedAt = $CreatedAt; MergedAt = $MergedAt; State = $State; BaseRefName = $Base; MergeCommitOid = $Oid
         FirstCommitAt = $FirstCommitAt; CommitCount = $Commits; Reviews = @($Reviews); Comments = @($Comments); ClosingIssues = @($Closing)
     }
 }
@@ -169,7 +174,7 @@ Assert-Equal '0.1.0-preview.17' (Get-EmCitedReleaseVersion 'Using Reactor v0.1.0
 Assert-Equal $null (Get-EmCitedReleaseVersion 'WindowsAppSDK 0.1.0-preview.17' $vers) 'free-form version not tied to Reactor'
 
 # ── CI episodes ──────────────────────────────────────────────────────────────
-function New-TestRun { param([int]$H, [string]$C, [int]$Dur = 1) [pscustomobject]@{ Id = $H; CreatedAt = $t0.AddHours($H); UpdatedAt = $t0.AddHours($H + $Dur); Conclusion = $C; HeadBranch = 'main'; Event = 'push' } }
+function New-TestRun { param([int]$H, [string]$C, [int]$Dur = 1) [pscustomobject]@{ Id = $H; CreatedAt = $t0.AddHours($H); CompletedAt = $t0.AddHours($H + $Dur); Conclusion = $C; HeadBranch = 'main'; Event = 'push' } }
 $runs = @((New-TestRun 0 'success'), (New-TestRun 10 'failure'), (New-TestRun 12 'cancelled'), (New-TestRun 14 'failure'), (New-TestRun 20 'success'), (New-TestRun 30 'failure'))
 $eps = Get-EmRedEpisodes $runs
 Assert-Equal 2 $eps.Count 'two red episodes'
@@ -178,6 +183,31 @@ Assert-Equal 2 $eps[0].FailedRuns 'cancelled runs are ignored'
 Assert-Equal $null $eps[1].End 'trailing failure is still open'
 Assert-Equal 21.0 (Get-EmRedHours $eps (New-EmWindow $t0 $t0.AddHours(40) 0)) 'open episode counts to the window end'
 Assert-Equal 6.0 (Get-EmRedHours $eps (New-EmWindow $t0.AddHours(15) $t0.AddHours(24) 0)) 'episodes are clipped to the window'
+
+# GitHub touches updated_at about 90 days after a run, when its logs expire.
+$late = $t0.AddDays(90)
+$apiRuns = @(
+    [pscustomobject]@{ Id = 1; CreatedAt = $t0; UpdatedAt = $late; Conclusion = 'success' }
+    [pscustomobject]@{ Id = 2; CreatedAt = $t0.AddHours(1); UpdatedAt = $late; Conclusion = 'failure' }
+    [pscustomobject]@{ Id = 3; CreatedAt = $t0.AddHours(2); UpdatedAt = $late; Conclusion = 'cancelled' }
+    [pscustomobject]@{ Id = 4; CreatedAt = $t0.AddHours(3); UpdatedAt = $late; Conclusion = 'success' }
+    [pscustomobject]@{ Id = 5; CreatedAt = $t0.AddHours(4); UpdatedAt = $late; Conclusion = 'success' }
+    [pscustomobject]@{ Id = 6; CreatedAt = $t0.AddHours(5); UpdatedAt = $t0.AddHours(6); Conclusion = 'failure' }
+    [pscustomobject]@{ Id = 7; CreatedAt = $t0.AddHours(7); UpdatedAt = $t0.AddHours(8); Conclusion = 'success' }
+)
+Assert-Equal '4' (@((Get-EmRunsToResolve $apiRuns) | ForEach-Object { $_.Id }) -join ',') 'only an episode-closing green run with an implausible updated_at is looked up'
+Assert-Equal $t0.AddHours(3) (ConvertTo-EmRun $apiRuns[3]).CompletedAt 'an unresolved late updated_at falls back to the start'
+Assert-Equal $t0.AddHours(8) (ConvertTo-EmRun $apiRuns[6]).CompletedAt 'a plausible updated_at is the completion time'
+$apiRuns[3] | Add-Member -NotePropertyName CompletedAt -NotePropertyValue $t0.AddHours(3.5)
+Assert-Equal $t0.AddHours(3.5) (ConvertTo-EmRun $apiRuns[3]).CompletedAt 'a resolved completion time wins'
+$rerun = [pscustomobject]@{ Id = 8; CreatedAt = $t0; StartedAt = $t0.AddDays(2); UpdatedAt = $t0.AddDays(2).AddHours(1); Conclusion = 'success' }
+Assert-Equal $t0.AddDays(2).AddHours(1) (ConvertTo-EmRun $rerun).CompletedAt 'a rerun is measured from the rerun start'
+
+$tagRuns = @(
+    [pscustomobject]@{ HeadBranch = 'v1.0.0-preview.2'; CreatedAt = $t0.AddDays(10).AddHours(-1) }
+    [pscustomobject]@{ HeadBranch = 'v1.0.0-preview.2'; CreatedAt = $t0.AddDays(10).AddHours(-5) }
+)
+Assert-Equal '5' ((Get-EmTagToPublished $rels $tagRuns) -join ',') 'tag to published counts from the first run, and skips releases with no run'
 
 # ── Deltas and formatting ────────────────────────────────────────────────────
 Assert-Equal 'improved' (Get-EmDelta 5 10 'lower').Status 'lower is better and went down'
@@ -211,6 +241,7 @@ $rawIn = [ordered]@{
         New-TestPr 303 'external' '' $t0.AddDays(45) $null -Author 'outsider' -Assoc 'CONTRIBUTOR' -State 'OPEN' -Comments @(
             [pscustomobject]@{ Author = 'github-actions'; AuthorAssociation = 'NONE'; At = $t0.AddDays(45) }
             [pscustomobject]@{ Author = 'dev'; AuthorAssociation = 'OWNER'; At = $t0.AddDays(46) })
+        New-TestPr 306 'stacked' '' $t0.AddDays(42) $t0.AddDays(43) -Oid 'o306' -FirstCommitAt $t0.AddDays(30) -Commits 9 -Base 'feature' -Closing @(401)
         New-TestPr 304 'external waiting' '' $t0.AddDays(50) $null -Author 'outsider' -Assoc 'NONE' -State 'OPEN'
         # Baseline window [t0-52, t0+32).
         New-TestPr 305 'old' '' $t0.AddDays(10) $t0.AddDays(11) -Oid 'o305' -FirstCommitAt $t0.AddDays(9) -Commits 1
@@ -235,7 +266,7 @@ $model = Get-EngineeringMetrics -Raw $raw
 $metric = { param($id) ($model.Metrics | Where-Object { $_.Id -eq $id }).Current }
 Assert-Equal 2 $model.Snapshot.CurrentFlowPrs 'bots are excluded from flow PRs'
 Assert-Equal 1 $model.Snapshot.CurrentBotPrs 'bot PRs are counted separately'
-Assert-Equal 1 $model.Snapshot.UnreleasedPrs 'PR 301 has not shipped'
+Assert-Equal 1 $model.Snapshot.UnreleasedPrs 'PR 301 has not shipped, and stacked PR 306 is not counted'
 Assert-Equal 2 $model.Snapshot.OpenBugs 'open bugs 401 and 402; 400 is closed and the flaky issue is not a bug'
 Assert-Equal 72.0 (& $metric 'lead.merge_to_release.p50') 'merge to release uses the shipping release'
 Assert-Equal 24.0 (& $metric 'lead.commit_to_merge.p50') 'lead time from first commit'

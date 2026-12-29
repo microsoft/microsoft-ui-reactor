@@ -15,16 +15,16 @@
     Raw snapshot shape (every date is a UTC [datetime] after ConvertTo-NormalizedRaw):
       AsOf, Repo
       PullRequests[]  Number Title Body Author AuthorIsBot AuthorAssociation
-                      CreatedAt MergedAt State MergeCommitOid FirstCommitAt
+                      CreatedAt MergedAt State BaseRefName MergeCommitOid FirstCommitAt
                       CommitCount Reviews[] Comments[] ClosingIssues[]
                       (Reviews/Comments: Author AuthorAssociation At)
       Issues[]        Number Title Body Author AuthorIsBot AuthorAssociation
                       CreatedAt ClosedAt StateReason Labels[]
       Releases[]      Tag Version PublishedAt Commits[] (full OIDs reachable from
                       the tag but not from the previous release tag)
-      CiRuns[]        Id CreatedAt UpdatedAt Conclusion HeadBranch Event   (ci.yml, push, main)
+      CiRuns[]        Id CreatedAt CompletedAt Conclusion HeadBranch Event   (ci.yml, push + nightly, main)
       ReleaseRuns[]   same shape                                           (release.yml, tag pushes)
-      WriteAccess     login -> $true/$false, resolved for MEMBER authors
+      WriteAccess     login -> $true/$false, resolved for every human login
       Notes[]         caveats the fetcher wants surfaced in the report
 #>
 
@@ -81,8 +81,9 @@ function ConvertTo-EmUtc {
 function Test-EmBotLogin {
     param([string]$Login, [string]$TypeName)
     if ($TypeName -eq 'Bot') { return $true }
-    if ([string]::IsNullOrEmpty($Login)) { return $true }  # deleted accounts ("ghost")
-    return [bool]($Login -match '(\[bot\]$)|(^app/)|(^dependabot)|(^github-actions)|(^copilot-pull-request-reviewer)|(^github-code-quality)|(^Copilot$)')
+    # A deleted account has no login. It was a person, so it is not a bot.
+    if ([string]::IsNullOrEmpty($Login)) { return $false }
+    return [bool]($Login -match '(\[bot\]$)|(^app/)|(^dependabot)|(^github-actions)|(^copilot-pull-request-reviewer)|(^github-code-quality)|(^Copilot$)|(^copilot-swe-agent)')
 }
 
 function Get-EmPercentile {
@@ -144,15 +145,56 @@ function ConvertTo-EmActivity {
     }
 }
 
+# GitHub touches a run's updated_at again about 90 days after it ran, when its logs
+# expire. An updated_at this long after the start is therefore not a completion time.
+$script:EmMaxRunHours = 12
+
+function Get-EmRunStart {
+    param($Run)
+    $started = ConvertTo-EmUtc (Get-EmProp $Run 'StartedAt')
+    if ($null -ne $started) { return $started }
+    return ConvertTo-EmUtc (Get-EmProp $Run 'CreatedAt')
+}
+
+function Test-EmRunCompletionUnknown {
+    param($Run)
+    if ($null -ne (Get-EmProp $Run 'CompletedAt')) { return $false }
+    $updated = ConvertTo-EmUtc (Get-EmProp $Run 'UpdatedAt')
+    return ($null -eq $updated -or ($updated - (Get-EmRunStart $Run)).TotalHours -gt $script:EmMaxRunHours)
+}
+
+function Get-EmRunCompletion {
+    # CompletedAt when the fetcher resolved it from the run's jobs, else a plausible
+    # updated_at, else the start time (short by one run, never by months).
+    param($Run)
+    $completed = ConvertTo-EmUtc (Get-EmProp $Run 'CompletedAt')
+    if ($null -ne $completed) { return $completed }
+    if (Test-EmRunCompletionUnknown $Run) { return Get-EmRunStart $Run }
+    return ConvertTo-EmUtc (Get-EmProp $Run 'UpdatedAt')
+}
+
+function Get-EmRunsToResolve {
+    # Only a green run right after a failed one closes a red episode, so only those need
+    # an exact completion time. Returns the ones whose updated_at cannot be trusted.
+    param([object[]]$Runs)
+    $previousFailed = $false
+    $out = [System.Collections.Generic.List[object]]::new()
+    foreach ($run in @($Runs | Where-Object { $_.Conclusion -in $script:EmCountedConclusions } | Sort-Object { ConvertTo-EmUtc $_.CreatedAt })) {
+        if ($run.Conclusion -eq 'success' -and $previousFailed -and (Test-EmRunCompletionUnknown $run)) { $out.Add($run) }
+        $previousFailed = $run.Conclusion -ne 'success'
+    }
+    return , $out.ToArray()
+}
+
 function ConvertTo-EmRun {
     param($Run)
     [pscustomobject]@{
-        Id         = [long](Get-EmProp $Run 'Id' 0)
-        CreatedAt  = ConvertTo-EmUtc (Get-EmProp $Run 'CreatedAt')
-        UpdatedAt  = ConvertTo-EmUtc (Get-EmProp $Run 'UpdatedAt')
-        Conclusion = [string](Get-EmProp $Run 'Conclusion' '')
-        HeadBranch = [string](Get-EmProp $Run 'HeadBranch' '')
-        Event      = [string](Get-EmProp $Run 'Event' '')
+        Id          = [long](Get-EmProp $Run 'Id' 0)
+        CreatedAt   = ConvertTo-EmUtc (Get-EmProp $Run 'CreatedAt')
+        CompletedAt = Get-EmRunCompletion $Run
+        Conclusion  = [string](Get-EmProp $Run 'Conclusion' '')
+        HeadBranch  = [string](Get-EmProp $Run 'HeadBranch' '')
+        Event       = [string](Get-EmProp $Run 'Event' '')
     }
 }
 
@@ -172,6 +214,7 @@ function ConvertTo-NormalizedRaw {
             CreatedAt         = ConvertTo-EmUtc (Get-EmProp $p 'CreatedAt')
             MergedAt          = ConvertTo-EmUtc (Get-EmProp $p 'MergedAt')
             State             = [string](Get-EmProp $p 'State' '')
+            BaseRefName       = [string](Get-EmProp $p 'BaseRefName' 'main')
             MergeCommitOid    = [string](Get-EmProp $p 'MergeCommitOid' '')
             FirstCommitAt     = ConvertTo-EmUtc (Get-EmProp $p 'FirstCommitAt')
             CommitCount       = [int](Get-EmProp $p 'CommitCount' 0)
@@ -228,16 +271,13 @@ function ConvertTo-NormalizedRaw {
 # ── Classification ───────────────────────────────────────────────────────────
 
 function Test-EmHasWriteAccess {
-    # OWNER/COLLABORATOR have write access. MEMBER only means "in the org", so it is
-    # resolved through the fetched permission map. An unresolved MEMBER counts as
-    # internal (the fetcher adds a note when it could not resolve permissions).
+    # The fetched permission decides. The association is only a fallback, because it
+    # depends on who asks: a token outside the org sees a private org member as
+    # COLLABORATOR or CONTRIBUTOR, and COLLABORATOR can mean read-only.
     param([string]$Login, [string]$Association, [hashtable]$WriteAccess)
+    if ($Login -and $null -ne $WriteAccess -and $WriteAccess.ContainsKey($Login)) { return [bool]$WriteAccess[$Login] }
     if ($script:EmInternalAssociations -contains $Association) { return $true }
-    if ($Association -eq 'MEMBER') {
-        if ($null -ne $WriteAccess -and $WriteAccess.ContainsKey($Login)) { return [bool]$WriteAccess[$Login] }
-        return $true
-    }
-    return $false
+    return ($Association -eq 'MEMBER')
 }
 
 function Get-EmFormField {
@@ -467,7 +507,7 @@ function Get-EmRedEpisodes {
     <#
       Completed runs on one branch -> red episodes. An episode opens at the
       CreatedAt of the first failing run after a green one and closes at the
-      UpdatedAt (completion) of the next successful run. Cancelled and skipped runs
+      CompletedAt of the next successful run. Cancelled and skipped runs
       say nothing about the branch and are ignored. An episode still open has
       End = $null.
     #>
@@ -477,7 +517,7 @@ function Get-EmRedEpisodes {
     foreach ($run in @($Runs | Where-Object { $_.Conclusion -in $script:EmCountedConclusions } | Sort-Object CreatedAt)) {
         if ($run.Conclusion -eq 'success') {
             if ($null -ne $open) {
-                $open.End = $run.UpdatedAt
+                $open.End = $run.CompletedAt
                 $episodes.Add($open)
                 $open = $null
             }
@@ -521,11 +561,17 @@ function Get-EmRatio {
     return [math]::Round(100.0 * $Numerator / $Denominator, 1)
 }
 
+function Test-EmMergedToMain {
+    # A stacked PR merged into another branch reaches main inside its parent PR.
+    param($Pr)
+    return ($null -ne $Pr.MergedAt -and $Pr.BaseRefName -eq 'main')
+}
+
 function Get-EmFlowPrs {
-    # Non-bot PRs merged in the window.
+    # Non-bot PRs merged into main in the window.
     param([object[]]$Prs, $Window)
     # Leading comma: an empty result must stay an empty array, not unroll to $null.
-    return , @($Prs | Where-Object { $null -ne $_ -and -not $_.AuthorIsBot -and (Test-EmInWindow $_.MergedAt $Window) })
+    return , @($Prs | Where-Object { $null -ne $_ -and -not $_.AuthorIsBot -and (Test-EmMergedToMain $_) -and (Test-EmInWindow $_.MergedAt $Window) })
 }
 
 function Get-EmEscapedDefects {
@@ -558,7 +604,7 @@ function Get-EmFixTimes {
     foreach ($i in @($Issues)) { if (Test-EmIsBug $i) { $bugs[$i.Number] = $i } }
     $best = @{}
     foreach ($p in @($Prs)) {
-        if ($p.AuthorIsBot -or $null -eq $p.MergedAt) { continue }
+        if ($p.AuthorIsBot -or -not (Test-EmMergedToMain $p)) { continue }
         foreach ($n in $p.ClosingIssues) {
             if (-not $bugs.ContainsKey($n)) { continue }
             if (-not $best.ContainsKey($n) -or $p.MergedAt -lt $best[$n]) { $best[$n] = $p.MergedAt }
@@ -612,12 +658,25 @@ function Get-EmEpisodeStats {
     }
 }
 
+function Get-EmTagToPublished {
+    # Hours from pushing a release tag (its first release.yml run) to publishing the
+    # GitHub release. That happens after the Azure DevOps build has signed and pushed
+    # the packages, so a failed or retried publish shows up here as extra hours.
+    param([object[]]$Releases, [object[]]$ReleaseRuns)
+    $hours = [System.Collections.Generic.List[double]]::new()
+    foreach ($r in @($Releases)) {
+        $pushed = @($ReleaseRuns | Where-Object { $_.HeadBranch -eq $r.Tag } | Sort-Object CreatedAt | Select-Object -First 1)
+        if ($pushed.Count -and $r.PublishedAt -ge $pushed[0].CreatedAt) { $hours.Add((Get-EmHours $pushed[0].CreatedAt $r.PublishedAt)) }
+    }
+    return , $hours.ToArray()
+}
+
 function Get-EmWindowStats {
     # Every windowed figure for one (window, cohort) pair.
     param($Raw, $Window, $Cohort, [hashtable]$ReleaseIndex, [string[]]$ReleaseVersions, [datetime]$AsOf)
 
     $flow = Get-EmFlowPrs -Prs $Raw.PullRequests -Window $Window
-    $bots = @($Raw.PullRequests | Where-Object { $_.AuthorIsBot -and (Test-EmInWindow $_.MergedAt $Window) })
+    $bots = @($Raw.PullRequests | Where-Object { $_.AuthorIsBot -and (Test-EmMergedToMain $_) -and (Test-EmInWindow $_.MergedAt $Window) })
 
     $commitToMerge = @($flow | Where-Object { $null -ne $_.FirstCommitAt } | ForEach-Object { [math]::Max(0.0, (Get-EmHours $_.FirstCommitAt $_.MergedAt)) })
     $openToMerge = @($flow | ForEach-Object { Get-EmHours $_.CreatedAt $_.MergedAt })
@@ -678,7 +737,7 @@ function Get-EmWindowStats {
         MainCiFailurePct           = Get-EmRatio $ci.Failed $ci.Runs
         ReleaseRuns                = $rel.Runs
         ReleaseRunsFailed          = $rel.Failed
-        ReleaseRecoveryMedianHours = Get-EmMedian $rel.RestoreHours
+        TagToPublishedMedianHours  = Get-EmMedian (Get-EmTagToPublished -Releases $releases -ReleaseRuns $Raw.ReleaseRuns)
         FlakyIssues                = $flaky.Count
         BugsFiled                  = $bugsFiled.Count
         Escaped                    = $escaped.Count
@@ -725,12 +784,12 @@ function Get-EngineeringMetrics {
         New-EmMetric 'lead.merge_to_release.p90' 'Lead time' 'Merge to release (p90)' 'hours' 'lower' $c.MergeToReleaseP90 $b.MergeToReleaseP90 'released PRs only'
         New-EmMetric 'delivery.releases' 'Delivery' 'Releases published' 'count' 'higher' (& $rc $c.Releases) (& $rb $b.Releases) -Rate
         New-EmMetric 'delivery.release_gap.p50' 'Delivery' 'Days between releases (median)' 'days' 'lower' $c.ReleaseGapMedianDays $b.ReleaseGapMedianDays
+        New-EmMetric 'delivery.tag_to_published.p50' 'Delivery' 'Release tag to published (median)' 'hours' 'lower' $c.TagToPublishedMedianHours $b.TagToPublishedMedianHours 'before preview.19 the GitHub release was automatic and did not wait for nuget.org'
         New-EmMetric 'stability.change_failure_rate' 'Stability' 'Change-failure rate' 'percent' 'lower' $c.ChangeFailureRate $b.ChangeFailureRate "$($c.FailedPrs)/$($c.CohortPrs) vs $($b.FailedPrs)/$($b.CohortPrs) PRs ($($c.ConfirmedFailedPrs) vs $($b.ConfirmedFailedPrs) confirmed), cohort lagged $($w.LagDays) d"
         New-EmMetric 'stability.main_red' 'Stability' 'Main CI red time' 'percent' 'lower' $c.MainRedPct $b.MainRedPct
         New-EmMetric 'stability.main_restore.p50' 'Stability' 'Main CI time to restore (median)' 'hours' 'lower' $c.MainRestoreMedianHours $b.MainRestoreMedianHours "$($c.MainRestoreCount) vs $($b.MainRestoreCount) red episodes"
         New-EmMetric 'stability.main_failed_runs' 'Stability' 'Main CI runs failed' 'percent' 'lower' $c.MainCiFailurePct $b.MainCiFailurePct "$($c.MainCiFailedRuns)/$($c.MainCiRuns) vs $($b.MainCiFailedRuns)/$($b.MainCiRuns)"
-        New-EmMetric 'stability.release_failed_runs' 'Stability' 'Release tag runs failed' 'count' 'lower' (& $rc $c.ReleaseRunsFailed) (& $rb $b.ReleaseRunsFailed) "of $($c.ReleaseRuns) vs $($b.ReleaseRuns) runs" -Rate
-        New-EmMetric 'stability.release_recovery.p50' 'Stability' 'Failed release run to next green (median)' 'hours' 'lower' $c.ReleaseRecoveryMedianHours $b.ReleaseRecoveryMedianHours
+        New-EmMetric 'stability.release_failed_runs' 'Stability' 'Release tag package checks failed' 'count' 'lower' (& $rc $c.ReleaseRunsFailed) (& $rb $b.ReleaseRunsFailed) "of $($c.ReleaseRuns) vs $($b.ReleaseRuns) runs, packaging only, publishing runs in Azure DevOps" -Rate
         New-EmMetric 'stability.flaky_issues' 'Stability' 'flaky-test issues opened' 'count' 'lower' (& $rc $c.FlakyIssues) (& $rb $b.FlakyIssues) -Rate
         New-EmMetric 'rework.copilot_rounds.p50' 'Rework' 'Copilot review rounds per PR (median)' 'count' 'lower' $c.CopilotRoundsMedian $b.CopilotRoundsMedian
         New-EmMetric 'rework.copilot_rounds.p90' 'Rework' 'Copilot review rounds per PR (p90)' 'count' 'lower' $c.CopilotRoundsP90 $b.CopilotRoundsP90
@@ -754,7 +813,7 @@ function Get-EngineeringMetrics {
     # are outside the snapshot.
     $firstRelease = @($Raw.Releases | Sort-Object PublishedAt | Select-Object -First 1)
     $unshippedAges = @($Raw.PullRequests | Where-Object {
-            -not $_.AuthorIsBot -and $null -ne $_.MergedAt -and $_.MergedAt -le $asOf -and
+            -not $_.AuthorIsBot -and (Test-EmMergedToMain $_) -and $_.MergedAt -le $asOf -and
             ($firstRelease.Count -eq 0 -or $_.MergedAt -gt $firstRelease[0].PublishedAt) -and
             -not ($releaseIndex.ContainsKey($_.MergeCommitOid) -and $releaseIndex[$_.MergeCommitOid].PublishedAt -le $asOf)
         } | ForEach-Object { ($asOf - $_.MergedAt).TotalDays })
@@ -932,7 +991,7 @@ function Format-EngineeringMetricsReport {
 
     $lines.Add('## Not measured')
     $lines.Add('')
-    $lines.Add('Token and compute cost per accepted change (no data source on GitHub), CI minutes, perf SLOs (perf-compare runs per PR, with no series on main), localization escapes (no label), and coverage trend (coverage.yml reports per PR). Definitions are in `tests/engineering_metrics/ci/README.md`.')
+    $lines.Add('Token and compute cost per accepted change (no data source on GitHub), failed Azure DevOps release runs (not visible from GitHub), CI minutes, perf SLOs (perf-compare runs per PR, with no series on main), localization escapes (no label), and coverage trend (coverage.yml reports per PR). Definitions are in `tests/engineering_metrics/ci/README.md`.')
     foreach ($n in @($Model.Notes)) {
         $lines.Add('')
         $lines.Add("> $n")
