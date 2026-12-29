@@ -37,6 +37,9 @@ internal static class TrayMenuFixtures
             TrayMenuHostWindow.ResetForTests();
             TrayFlyoutHostWindow.ResetForTests();
             TrayMenuHostWindow.IsTouchForTests = false;
+            // What ReactorApp.Run sets. This host doesn't use it, and the anchor is reused only then.
+            var shutdownMode = Application.Current.DispatcherShutdownMode;
+            Application.Current.DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
             var tray = ReactorApp.OpenTrayIcon(new TrayIconSpec(
                 WindowIcon.FromPath("definitely-not-a-real-icon.ico"), "Reactor tray menu selftest"));
             try
@@ -49,6 +52,7 @@ internal static class TrayMenuFixtures
                 await Harness.WaitForWithin(() => Host.MenuForTests is null, 5000);
                 tray.Close();
                 TrayMenuHostWindow.IsTouchForTests = null;
+                Application.Current.DispatcherShutdownMode = shutdownMode;
                 TrayMenuHostWindow.ResetForTests();
                 TrayFlyoutHostWindow.ResetForTests();
             }
@@ -257,6 +261,31 @@ internal static class TrayMenuFixtures
                 tray.ShowFlyout(MenuItems(MenuItem(text)));
                 Host.MenuForTests!.Opened += (_, _) => opened++;
             }
+        }
+    }
+
+    internal class ReleasesTheAnchorForLastWindowClose(Harness h) : TrayMenuFixture(h)
+    {
+        // The mode of a XAML app hosting ReactorHostControl. The harness window stays open throughout.
+        protected override async Task RunAsync(ReactorTrayIcon tray)
+        {
+            await Open(tray, MenuItem("Explicit"));
+            var anchor = Host.HwndForTests;
+            tray.HideFlyout();
+            await WaitUntilHidden();
+            await Harness.Render(100);
+            H.Check("TrayMenu_LastWindow_KeptOtherwise", TrayMenuHostWindow.ExistsForTests && Host.HwndForTests == anchor);
+
+            Application.Current.DispatcherShutdownMode = DispatcherShutdownMode.OnLastWindowClose;
+            int released = 0;
+            for (int i = 0; i < 2; i++)
+            {
+                var menu = await Open(tray, MenuItem("Last window"));
+                if (menu is not { IsOpen: true }) break;
+                tray.HideFlyout();
+                if (await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 5000)) released++;
+            }
+            H.Check("TrayMenu_LastWindow_ReleasedEachTime", released == 2, $"released={released}");
         }
     }
 

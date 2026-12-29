@@ -17,7 +17,8 @@ namespace Microsoft.UI.Reactor.Hosting.Shell;
 /// </summary>
 /// <remarks>
 /// The window is created on the first tray menu and reused: it is hidden between menus and never
-/// closed by the user (Alt+F4 closes the menu instead). Each <see cref="Show"/> is its own
+/// closed by the user (Alt+F4 closes the menu instead). An app that leaves the process lifetime to
+/// WinUI's last window gets a new one each time, because a hidden window counts as open. Each <see cref="Show"/> is its own
 /// <see cref="Session"/>. WinUI queues a menu shown while another one is still closing, and a queued
 /// menu cannot be canceled, so a replacement is held here until the previous menu has closed.
 /// </remarks>
@@ -35,6 +36,8 @@ internal sealed class TrayMenuHostWindow : IDisposable
     // The session whose menu WinUI has open or is still closing. Differs from _session while a menu
     // is being replaced or after a waiting one was hidden.
     private Session? _native;
+    // Queued menus nobody is waiting for. They still open for a moment, against this window.
+    private int _abandoned;
     private bool _disposed;
 
     /// <summary>One shown menu, and the item callbacks waiting for it to close.</summary>
@@ -48,6 +51,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         /// <summary>WinUI has not opened it yet, because another flyout of the app is still closing.</summary>
         internal bool Queued { get; set; }
         internal bool Dismissed { get; set; }
+        internal bool Abandoned { get; set; }
         internal bool Closed { get; set; }
     }
 
@@ -69,6 +73,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
     internal WinUI.MenuFlyout? MenuForTests => _session?.Menu;
     internal nint HwndForTests => _hwnd;
     internal bool IsAnchorVisibleForTests => _appWindow.IsVisible;
+    internal static bool ExistsForTests => s_instance is not null;
     internal static bool? IsTouchForTests { get; set; }
 
     private TrayMenuHostWindow()
@@ -151,10 +156,18 @@ internal sealed class TrayMenuHostWindow : IDisposable
             if (!session.Closed) HideMenu(session);
             // Otherwise OnMenuClosed finishes the session, and runs a clicked item's callback.
             if (!session.Queued) return;
-            _native = null;
+            AbandonNative();
         }
         _session = null;
         HideAnchorWhenIdle();
+    }
+
+    private void AbandonNative()
+    {
+        if (_native is not { } queued) return;
+        _native = null;
+        queued.Abandoned = true;
+        _abandoned++;
     }
 
     // WinUI can't cancel a queued menu, so its Opened handler closes it.
@@ -186,6 +199,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
             HideAnchorWhenIdle();
             throw;
         }
+        AbandonNative(); // only a queued one gets here
         session.Queued = !session.Menu.IsOpen;
         _native = session;
     }
@@ -245,6 +259,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
     {
         if (session.Closed) return;
         session.Closed = true;
+        if (session.Abandoned) _abandoned--;
         // Out of the Closed event as well, so neither a callback nor the next menu runs with WinUI
         // still closing this one.
         _ = _dispatcher.TryEnqueue(() =>
@@ -276,11 +291,27 @@ internal sealed class TrayMenuHostWindow : IDisposable
         catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex)) { RenderErrorDispatch.RaiseUnhandled(ex); }
     }
 
+    private bool IsIdle => _session is null && _native is null;
+
     private void HideAnchorWhenIdle()
     {
-        if (_disposed || _session is not null || _native is not null) return;
-        try { _appWindow.Hide(); }
+        if (_disposed || !IsIdle) return;
+        try
+        {
+            _appWindow.Hide();
+            // Reactor sets OnExplicitShutdown for its own apps, but not for a XAML app that hosts
+            // ReactorHostControl. There the hidden window would keep the process running.
+            if (Application.Current.DispatcherShutdownMode == DispatcherShutdownMode.OnLastWindowClose)
+                _ = _dispatcher.TryEnqueue(ReleaseWhenIdle);
+        }
         catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayMenu Hide failed: {ex.Message}"); }
+    }
+
+    private void ReleaseWhenIdle()
+    {
+        if (_disposed || !IsIdle || _abandoned > 0) return;
+        if (ReferenceEquals(s_instance, this)) s_instance = null;
+        Dispose();
     }
 
     private void OnActivated(object sender, WindowActivatedEventArgs args)

@@ -240,11 +240,17 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     internal static bool IsTearingDown => s_teardowns > 0;
     private static int s_teardowns;
 
-    private static void DisposeQuietly(ReactorHost host)
+    private void DisposeQuietly(ReactorHost host)
     {
         s_teardowns++;
-        try { host.Dispose(); } catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex)) { /* best effort; a declined RenderError.Propagate() keeps going out (issue #1291) */ }
-        finally { s_teardowns--; }
+        bool escaping = true;
+        try { host.Dispose(); escaping = false; } catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex)) { escaping = false; /* best effort; a declined RenderError.Propagate() keeps going out (issue #1291) */ }
+        finally
+        {
+            s_teardowns--;
+            // The error skips the caller's own ShowNext.
+            if (escaping && _next is not null) _ = _window.DispatcherQueue.TryEnqueue(ShowNext);
+        }
     }
 
     private static uint GetDpiForMonitorSafe(TrayIconComInterop.POINT pt)

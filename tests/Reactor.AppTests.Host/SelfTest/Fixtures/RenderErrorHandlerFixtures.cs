@@ -1692,6 +1692,20 @@ internal static class RenderErrorHandlerFixtures
         }
     }
 
+    private sealed class ShowsAndThrowsInCleanupComponent : Component
+    {
+        public override Element Render()
+        {
+            UseEffect(() => () =>
+            {
+                global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate()
+                    .Show(Component<ReplacementComponent>());
+                throw new InvalidOperationException("cleanup boom");
+            }, Array.Empty<object>());
+            return TextBlock("Replaced");
+        }
+    }
+
     // A flyout replaced by its own first effect is torn down before the replacement mounts on the same
     // window, whether or not its mount succeeds.
     internal class TrayFlyout_ReplacedWhileMounting(Harness h) : SelfTestFixtureBase(h)
@@ -1703,6 +1717,7 @@ internal static class RenderErrorHandlerFixtures
                 {
                     await Run("Mounted", throws: false);
                     await Run("MountFailed", throws: true);
+                    await RunCleanupFailure();
                 }
                 finally
                 {
@@ -1710,6 +1725,26 @@ internal static class RenderErrorHandlerFixtures
                     global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.ResetForTests();
                 }
             }));
+
+        private async Task RunCleanupFailure()
+        {
+            global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.ResetForTests();
+            s_effectThrows = false;
+            var flyout = global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate();
+            flyout.Show(Component<ShowsAndThrowsInCleanupComponent>());
+            if (!flyout.IsShowingForTests)
+            {
+                H.Skip("RenderErrorHandler_TrayFlyout_CleanupFailed", "the flyout was dismissed before it could be hidden");
+                return;
+            }
+            Exception? escaped = null;
+            try { flyout.Hide(); }
+            catch (InvalidOperationException ex) { escaped = ex; }
+            H.Check("RenderErrorHandler_TrayFlyout_CleanupFailed_Error", escaped?.Message == "cleanup boom",
+                escaped?.Message ?? "(nothing escaped)");
+            H.Check("RenderErrorHandler_TrayFlyout_CleanupFailed_ReplacementShows", await Harness.WaitForWithin(
+                () => FindTextIn(flyout.WindowForTests.Content, "Replacement") is not null, 5000));
+        }
 
         private async Task Run(string name, bool throws)
         {
