@@ -134,8 +134,7 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         _next = null;
         int request = ReactorTrayIcon.ShowRequests;
         DisposeHost();
-        // A cleanup that shows something has made a newer request. One that hides the flyout means the
-        // content being torn down, not this one.
+        // A cleanup that shows something has made a newer request.
         if (request != ReactorTrayIcon.ShowRequests) return;
 
         int generation = ++_generation;
@@ -233,9 +232,15 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         if (host is not null && !ReferenceEquals(host, _mounting)) DisposeQuietly(host);
     }
 
+    /// <summary>Whether the cleanups of flyout content are running.</summary>
+    internal static bool IsTearingDown => s_teardowns > 0;
+    private static int s_teardowns;
+
     private static void DisposeQuietly(ReactorHost host)
     {
+        s_teardowns++;
         try { host.Dispose(); } catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex)) { /* best effort; a declined RenderError.Propagate() keeps going out (issue #1291) */ }
+        finally { s_teardowns--; }
     }
 
     private static uint GetDpiForMonitorSafe(TrayIconComInterop.POINT pt)

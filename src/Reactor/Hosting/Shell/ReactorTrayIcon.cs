@@ -347,6 +347,10 @@ public sealed class ReactorTrayIcon : IDisposable
         // ContentFlyout(...) only describes a flyout slot and has no handler of its own.
         if (flyoutContent is ContentFlyoutElement contentFlyout) flyoutContent = contentFlyout.Content;
 
+        // WinUI rejects it only when the menu opens, which can be after this call has returned.
+        if (flyoutContent is MenuFlyoutContentElement { Placement: var placement } && !Enum.IsDefined(placement))
+            throw new ArgumentOutOfRangeException(nameof(flyoutContent), placement, "Unknown flyout placement.");
+
         int request = ++ShowRequests;
         if (flyoutContent is MenuFlyoutContentElement menu)
         {
@@ -378,6 +382,8 @@ public sealed class ReactorTrayIcon : IDisposable
     public void HideFlyout()
     {
         ThreadAffinity.ThrowIfNotOnUIThread(nameof(HideFlyout));
+        // From a cleanup of the flyout: it means that flyout, not what is replacing it.
+        if (TrayFlyoutHostWindow.IsTearingDown) return;
         TrayMenuHostWindow.HideIfShown();
         TrayFlyoutHostWindow.HideIfShown();
     }

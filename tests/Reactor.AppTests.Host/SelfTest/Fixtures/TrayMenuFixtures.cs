@@ -407,14 +407,21 @@ internal static class TrayMenuFixtures
     {
         private static int s_cleanups;
 
-        private sealed class OpensAMenuWhenMounted : Component<ReactorTrayIcon>
+        private sealed record ReplaceProps(ReactorTrayIcon Tray, Element Replacement);
+
+        // Its cleanup hides the flyout, which must not reach the replacement.
+        private sealed class ReplacesItselfWhenMounted : Component<ReplaceProps>
         {
             public override Element Render()
             {
                 UseEffect(() =>
                 {
-                    Props.ShowFlyout(MenuItems(MenuItem("From the effect")));
-                    return () => s_cleanups++;
+                    Props.Tray.ShowFlyout(Props.Replacement);
+                    return () =>
+                    {
+                        s_cleanups++;
+                        Props.Tray.HideFlyout();
+                    };
                 }, Array.Empty<object>());
                 return TextBlock("content");
             }
@@ -450,12 +457,21 @@ internal static class TrayMenuFixtures
         {
             s_cleanups = 0;
             tray.ShowFlyout(TextBlock("visible content being replaced"));
-            tray.ShowFlyout(Component<OpensAMenuWhenMounted, ReactorTrayIcon>(tray));
+            tray.ShowFlyout(Component<ReplacesItselfWhenMounted, ReplaceProps>(new(tray, MenuItems(MenuItem("From the effect")))));
             var flyout = TrayFlyoutHostWindow.GetOrCreate();
             H.Check("TrayMenu_FromFirstEffect_ReplacesContent",
                 await Harness.WaitForWithin(() => Host.MenuForTests is not null, 5000)
                 && !flyout.IsShowingForTests && flyout.HostForTests is null && !flyout.WindowForTests.AppWindow.IsVisible);
             H.Check("TrayMenu_FromFirstEffect_RunsItsCleanup", s_cleanups == 1, $"cleanups={s_cleanups}");
+            tray.HideFlyout();
+            await WaitUntilHidden();
+
+            tray.ShowFlyout(Component<ReplacesItselfWhenMounted, ReplaceProps>(new(tray, TextBlock("From the effect"))));
+            H.Check("TrayMenu_FromFirstEffect_ContentReplacesContent", flyout.IsShowingForTests && flyout.HostForTests is not null);
+            Exception? rejected = null;
+            try { tray.ShowFlyout(MenuItems((FlyoutPlacementMode)99, MenuItem("Never opens"))); }
+            catch (ArgumentOutOfRangeException ex) { rejected = ex; }
+            H.Check("TrayMenu_FailedShow_KeepsTheOpenFlyout", rejected is not null && flyout.IsShowingForTests);
             tray.HideFlyout();
             await WaitUntilHidden();
 
