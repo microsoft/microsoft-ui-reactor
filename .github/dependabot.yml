@@ -2,6 +2,10 @@ version: 2
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
+    # Compiled by gh-aw from the .md next to it, so a direct bump is overwritten by
+    # the next compile. See docs/contributing/always-on-pr-review.md.
+    exclude-paths:
+      - ".github/workflows/*.lock.yml"
     schedule:
       interval: "weekly"
     commit-message:

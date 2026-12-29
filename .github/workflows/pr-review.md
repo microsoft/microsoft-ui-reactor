@@ -44,7 +44,7 @@ permissions:
 
 engine:
   id: copilot
-model: gpt-6.1-sol
+model: gpt-6.2-sol
 max-ai-credits: 1500
 max-daily-ai-credits: 8000
 timeout-minutes: 45
@@ -140,7 +140,7 @@ jobs:
           [ -z "$existing" ] || skip "head $head_sha already has an automated review ($existing)."
 
           # Size guardrail, ignoring generated files.
-          generated='^(skills/reactor\.api\.txt|plugins/reactor/skills/reactor-dsl/references/reactor\.api\.txt|samples/ReactorGallery/reactor-search-index\.json|docs/guide/.*|tests/Reactor\.Tests/(YogaGenerated|Md4cGenerated)/.*|\.github/workflows/.*\.lock\.yml)$'
+          generated='^(skills/reactor\.api\.txt|plugins/reactor/skills/reactor-dsl/references/reactor\.api\.txt|samples/ReactorGallery/reactor-search-index\.json|docs/guide/.*|tests/Reactor\.Tests/(YogaGenerated|Md4cGenerated)/.*|src/Reactor/Core/(Diagnostics/)?[A-Za-z.]+\.Generated\.cs|tests/Reactor\.AppTests\.Host/SelfTest/ModifierMatrix/[A-Za-z.]+\.Generated\.cs|\.github/workflows/.*\.lock\.yml)$'
           read -r files lines < <(gh api --paginate "repos/$REPO/pulls/$pr/files?per_page=100" \
             --jq '.[] | [.filename, (.additions + .deletions)] | @tsv' |
             GEN="$generated" awk -F'\t' '$1 !~ ENVIRON["GEN"] { n++; l += $2 } END { printf "%d %d\n", n, l }')
@@ -217,9 +217,12 @@ pre-agent-steps:
         ':(exclude,glob)docs/guide/**' \
         ':(exclude,glob)tests/Reactor.Tests/YogaGenerated/**' \
         ':(exclude,glob)tests/Reactor.Tests/Md4cGenerated/**' \
+        ':(exclude,glob)src/Reactor/Core/*.Generated.cs' \
+        ':(exclude,glob)src/Reactor/Core/Diagnostics/*.Generated.cs' \
+        ':(exclude,glob)tests/Reactor.AppTests.Host/SelfTest/ModifierMatrix/*.Generated.cs' \
         ':(exclude,glob).github/workflows/*.lock.yml' > "$dir/pr.diff"
 
-      generated='^(skills/reactor\.api\.txt|plugins/reactor/skills/reactor-dsl/references/reactor\.api\.txt|samples/ReactorGallery/reactor-search-index\.json|docs/guide/.*|tests/Reactor\.Tests/(YogaGenerated|Md4cGenerated)/.*|\.github/workflows/.*\.lock\.yml)$'
+      generated='^(skills/reactor\.api\.txt|plugins/reactor/skills/reactor-dsl/references/reactor\.api\.txt|samples/ReactorGallery/reactor-search-index\.json|docs/guide/.*|tests/Reactor\.Tests/(YogaGenerated|Md4cGenerated)/.*|src/Reactor/Core/(Diagnostics/)?[A-Za-z.]+\.Generated\.cs|tests/Reactor\.AppTests\.Host/SelfTest/ModifierMatrix/[A-Za-z.]+\.Generated\.cs|\.github/workflows/.*\.lock\.yml)$'
       gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" \
         --jq '.[] | [.status, .additions, .deletions, .filename] | @tsv' |
         GEN="$generated" awk -F'\t' 'BEGIN { OFS = "\t" } { print $1, $2, $3, $4, ($4 ~ ENVIRON["GEN"] ? "generated" : "") }' > "$dir/files.tsv"
@@ -419,7 +422,7 @@ plain and short; no praise, no filler.
 
 ## agent: `review-security`
 ---
-model: gpt-6.1-sol
+model: gpt-6.2-sol
 description: Security dimension reviewer for the Reactor pr-review skill. Read-only.
 ---
 You are the `security` sub-agent for the microsoft-ui-reactor PR review
@@ -432,7 +435,7 @@ specifies. No preamble, no narration.
 
 ## agent: `review-correctness`
 ---
-model: gpt-6.1-sol
+model: gpt-6.2-sol
 description: Correctness and edge-case dimension reviewer for the Reactor pr-review skill. Read-only.
 ---
 You are the `correctness` sub-agent for the microsoft-ui-reactor PR review
@@ -445,7 +448,7 @@ specifies. No preamble, no narration.
 
 ## agent: `review-api-ergonomics`
 ---
-model: gpt-6.1-sol
+model: gpt-6.2-sol
 description: API and DSL ergonomics dimension reviewer for the Reactor pr-review skill. Read-only.
 ---
 You are the `api-ergonomics` sub-agent for the microsoft-ui-reactor PR
@@ -458,7 +461,7 @@ specifies. No preamble, no narration.
 
 ## agent: `review-alternative-solution`
 ---
-model: gpt-6.1-sol
+model: gpt-6.2-sol
 description: Alternative-solution dimension reviewer for the Reactor pr-review skill. Read-only.
 ---
 You are the `alternative-solution` sub-agent for the microsoft-ui-reactor PR
@@ -471,7 +474,7 @@ shared contract specifies. No preamble, no narration.
 
 ## agent: `review-test-coverage`
 ---
-model: gpt-6.1-sol
+model: gpt-6.2-sol
 description: Test-coverage dimension reviewer for the Reactor pr-review skill. Read-only.
 ---
 You are the `test-coverage` sub-agent for the microsoft-ui-reactor PR review
@@ -484,7 +487,7 @@ specifies. No preamble, no narration.
 
 ## agent: `review-docs-and-samples`
 ---
-model: gpt-6.1-sol
+model: gpt-6.2-sol
 description: Docs and samples sync dimension reviewer for the Reactor pr-review skill. Read-only.
 ---
 You are the `docs-and-samples` sub-agent for the microsoft-ui-reactor PR
@@ -497,7 +500,7 @@ shared contract specifies. No preamble, no narration.
 
 ## agent: `review-packaging`
 ---
-model: gpt-6.1-sol
+model: gpt-6.2-sol
 description: Packaging and agent-kit impact dimension reviewer for the Reactor pr-review skill. Read-only.
 ---
 You are the `packaging` sub-agent for the microsoft-ui-reactor PR review

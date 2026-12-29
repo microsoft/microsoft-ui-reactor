@@ -60,8 +60,12 @@ obviously stale.
 
 Generated files are left out of the size count and the diff the reviewers see:
 `skills/reactor.api.txt` and its plugin copy, `samples/ReactorGallery/reactor-search-index.json`,
-`docs/guide/**`, `tests/Reactor.Tests/YogaGenerated/**`, `tests/Reactor.Tests/Md4cGenerated/**`
-and `*.lock.yml`.
+`docs/guide/**`, `tests/Reactor.Tests/YogaGenerated/**`, `tests/Reactor.Tests/Md4cGenerated/**`,
+the `tools/Reactor.ModifierGen` outputs (`*.Generated.cs` under `src/Reactor/Core/` and the
+selftest `ModifierMatrix/`; a unit test fails if one is stale or hand-edited), and `*.lock.yml`.
+
+GitHub doesn't start `pull_request` workflows while a PR has merge conflicts, so a conflicted head
+gets its review only after the conflict is resolved (that's a new push).
 
 ### Manual runs
 
@@ -77,7 +81,7 @@ Only users with write access can start one. The per-SHA dedupe still applies.
 
 ## What the review does
 
-The agent follows the `pr-review` skill: seven read-only dimension reviewers on `gpt-6.1-sol`,
+The agent follows the `pr-review` skill: seven read-only dimension reviewers on `gpt-6.2-sol`,
 and the cross-family check on `claude-opus-5.5` (blind scan, then reconciliation of the critical
 and high findings). Each reviewer is a sub-agent defined at the bottom of `pr-review.md`, and reads
 its prompt from `.github/skills/pr-review/dimensions/`. Before posting, findings that an
@@ -85,7 +89,7 @@ its prompt from `.github/skills/pr-review/dimensions/`. Before posting, findings
 A finding that a resolved thread raised comes back if the code still has the problem.
 
 The model choice follows the [model-selection policy](../../.github/skills/README.md#model-selection).
-To change it, edit the `model:` lines in `pr-review.md`.
+To change it, edit the `model:` lines in `pr-review.md`. Pick models the pinned gh-aw firewall has prices for: it charges an unknown model at a generic estimate, so the credit caps below would be off. That's why the cross-check isn't on `claude-opus-5.6` yet (v0.29.23, from gh-aw v1.4.8, has no price for it).
 
 ## Security model
 
@@ -112,7 +116,9 @@ To change it, edit the `model:` lines in `pr-review.md`.
   checkout and no build. Reviewers read files with `git show`.
 - **Forks never run automatically.** gh-aw blocks fork `pull_request` runs, and the gate checks
   again. A maintainer can review a fork PR with a manual run, which reads its commits as data.
-- **No new secrets.**
+- **No new secrets.** The compiler also gives the `activation` and `conclusion` jobs
+  `id-token: write` (gh-aw v1.4.8 has no switch for it). Nothing here uses it, and those jobs run
+  only gh-aw's pinned scripts, never PR code or the AI. The `agent` job doesn't have it.
 
 ## Cost controls
 
@@ -141,13 +147,17 @@ One AI credit is $0.01. Look at actual spend with `gh aw logs pr-review` and
 
 1. Edit `.github/workflows/pr-review.md`. The skill and dimension prompts can be edited in place
    and need no recompile.
-2. Install the compiler once with `gh extension install github/gh-aw`.
+2. Install the compiler with `gh extension install github/gh-aw`, or update it with
+   `gh extension upgrade gh-aw`. The lock file records the compiler version it was built with.
 3. Run `gh aw compile pr-review --strict`, and `gh aw compile pr-review --strict --validate --no-emit`
    for schema and action-pin checks.
 4. Commit `pr-review.md`, `pr-review.lock.yml` and `.github/aw/actions-lock.json` together. The
-   activation job fails if the lock file is stale.
+   activation job fails if the lock file is stale. It compares the two files from the same
+   commit, so that failure always means a missed recompile.
+
+Dependabot skips the lock file (`exclude-paths` in `.github/dependabot.yml`), because the next
+compile would overwrite its edits. To pick up newer action, firewall and Copilot CLI versions,
+upgrade the compiler and recompile.
 
 A workflow needs to be on `main` before `workflow_dispatch` can run it, so a change can only be
 tried for real after it merges. Test with `PR_REVIEW_MODE=observe` and a manual run on a known PR.
-The PR that changes the workflow may fail its own run's lock-file check, because activation
-reads the prompt from the base branch while the lock file comes from the PR. That's expected.
