@@ -177,11 +177,16 @@ them, use raw weak `GCHandle`s created in a `NoInlining` helper, as in
 projection and is not an oracle for the original managed wrapper.
 
 Assert that gen2 collections actually occurred, labels survived, the flyout opened
-through `ShowAt` or target invocation, and the current command callback ran. An
-explicit-retention positive control checks the same stimulus with test-owned
-command references. Teardown checks keep the retired target alive while checking
-that it no longer retains commands; callback and abandoned-target collectibility
-checks use full GC and avoid keeping the objects under test in collecting locals.
+through `ShowAt` or target invocation, and the current command callback ran. In each
+case, keep a plain native `CommandBarFlyout` alive with an unreferenced `AppBarButton`
+and require its original wrapper's weak handle to die under the same GC stimulus.
+This collection control proves that unrooted commands are actually collected;
+gen2 counts alone cannot establish that, especially for the allocation variant.
+The explicit-retention positive control still verifies survival with test-owned
+command references, but cannot establish the stimulus's effectiveness on its own.
+Teardown checks keep the retired target alive while checking that it no longer
+retains commands; callback and abandoned-target collectibility checks use full GC
+and avoid keeping the objects under test in collecting locals.
 
 Before interpreting a green mutation run, verify the source diff contains the intended edit at
 exactly the target site, the build and test processes both exited successfully, and the product

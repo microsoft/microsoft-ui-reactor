@@ -45,6 +45,15 @@ internal static class CommandBarFlyoutCollectionFixtures
             .Select(static command => GCHandle.Alloc(command, GCHandleType.Weak)).ToArray();
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WinUI.CommandBarFlyout Flyout, GCHandle Command) CreateUntrackedCommand()
+    {
+        var flyout = new WinUI.CommandBarFlyout();
+        var command = new WinUI.AppBarButton { Label = "Untracked" };
+        flyout.PrimaryCommands.Add(command);
+        return (flyout, GCHandle.Alloc(command, GCHandleType.Weak));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void InvokePrimary(WinUI.CommandBarFlyout flyout)
     {
         var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer((WinUI.AppBarButton)flyout.PrimaryCommands[0]);
@@ -57,8 +66,8 @@ internal static class CommandBarFlyoutCollectionFixtures
     {
         public override async Task RunAsync()
         {
-            // A positive control exercises the identical stimulus while the test itself
-            // retains the commands. The regression case must never keep them in a local.
+            // The product case must not retain commands in test locals. The second case
+            // explicitly retains them; both also require an unrooted native command to die.
             await CheckClosedAsync(retainCommands: false);
             await CheckClosedAsync(retainCommands: true);
         }
@@ -85,53 +94,63 @@ internal static class CommandBarFlyoutCollectionFixtures
             H.Check(name + "_Installed", target?.Flyout is WinUI.CommandBarFlyout);
             if (target?.Flyout is not WinUI.CommandBarFlyout flyout) return;
             H.Check(name + "_InitiallyClosed", !flyout.IsOpen);
-            int gen2Before = GC.CollectionCount(2);
-            if (allocation)
-            {
-                for (int round = 0; round < 5; round++)
-                {
-                    await Task.Run(static () =>
-                    {
-                        for (int i = 0; i < 400; i++)
-                        {
-                            var bytes = new byte[2_000_000];
-                            bytes[i] = 1;
-                            GC.KeepAlive(bytes);
-                        }
-                    });
-                    await Harness.Render(50);
-                }
-            }
-            else
-            {
-                for (int round = 0; round < 5; round++) await CollectAsync();
-            }
-            int collections = GC.CollectionCount(2) - gen2Before;
-            int liveWrappers = originalCommands.Count(static handle => handle.Target is not null);
-            string labels = Labels(flyout);
-            Console.WriteLine($"# {name}: gen2 delta={collections}; original wrappers={liveWrappers}/3; labels={labels}");
-            H.Check(name + "_Gen2Ran", collections > 0, $"gen2 delta={collections}");
-            H.Check(name + "_WrappersSurvive", liveWrappers == 3, $"live original wrappers={liveWrappers}/3");
-            H.Check(name + "_LabelsSurvive", labels == "Cut,Copy,More", labels);
+            // Keep the plain flyout alive, but only weakly observe its original command
+            // wrapper. It must be collected under the very same stimulus as the product.
+            var (untrackedFlyout, untrackedCommand) = CreateUntrackedCommand();
             try
             {
-                // Cover both the explicit API and the target's native click-to-open path.
-                if (allocation) H.ClickButton(name);
-                else flyout.ShowAt(target);
-                H.Check(name + "_Opens", await Harness.WaitFor(() => flyout.IsOpen, maxPasses: 40, perPassMs: 25));
-                if (flyout.IsOpen)
+                int gen2Before = GC.CollectionCount(2);
+                if (allocation)
                 {
-                    InvokePrimary(flyout);
-                    await Harness.Render();
-                    H.Check(name + "_CurrentCallback", clicks == 1, $"clicks={clicks}");
+                    for (int round = 0; round < 5; round++)
+                    {
+                        await Task.Run(static () =>
+                        {
+                            for (int i = 0; i < 400; i++)
+                            {
+                                var bytes = new byte[2_000_000];
+                                bytes[i] = 1;
+                                GC.KeepAlive(bytes);
+                            }
+                        });
+                        await Harness.Render(50);
+                    }
                 }
-            }
-            catch (Exception ex)
-            {
-                H.Check(name + "_Opens", false, $"{ex.GetType().Name} 0x{ex.HResult:X8}");
+                else
+                {
+                    for (int round = 0; round < 5; round++) await CollectAsync();
+                }
+                int collections = GC.CollectionCount(2) - gen2Before;
+                bool untrackedCollected = untrackedCommand.Target is null;
+                int liveWrappers = originalCommands.Count(static handle => handle.Target is not null);
+                string labels = Labels(flyout);
+                Console.WriteLine($"# {name}: gen2 delta={collections}; untracked collected={untrackedCollected}; original wrappers={liveWrappers}/3; labels={labels}");
+                H.Check(name + "_Gen2Ran", collections > 0, $"gen2 delta={collections}");
+                H.Check(name + "_UntrackedCollected", untrackedCollected, "plain flyout's original command wrapper must be collected");
+                H.Check(name + "_WrappersSurvive", liveWrappers == 3, $"live original wrappers={liveWrappers}/3");
+                H.Check(name + "_LabelsSurvive", labels == "Cut,Copy,More", labels);
+                try
+                {
+                    // Cover both the explicit API and the target's native click-to-open path.
+                    if (allocation) H.ClickButton(name);
+                    else flyout.ShowAt(target);
+                    H.Check(name + "_Opens", await Harness.WaitFor(() => flyout.IsOpen, maxPasses: 40, perPassMs: 25));
+                    if (flyout.IsOpen)
+                    {
+                        InvokePrimary(flyout);
+                        await Harness.Render();
+                        H.Check(name + "_CurrentCallback", clicks == 1, $"clicks={clicks}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    H.Check(name + "_Opens", false, $"{ex.GetType().Name} 0x{ex.HResult:X8}");
+                }
             }
             finally
             {
+                GC.KeepAlive(untrackedFlyout);
+                untrackedCommand.Free();
                 await CloseAsync(flyout);
                 GC.KeepAlive(retained);
                 foreach (var handle in originalCommands) handle.Free();
