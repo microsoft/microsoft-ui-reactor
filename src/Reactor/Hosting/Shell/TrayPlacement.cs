@@ -37,7 +37,7 @@ internal static class TrayPlacement
             : new TrayIconComInterop.POINT { x = rect.X + rect.Width / 2, y = rect.Y + rect.Height / 2 };
     }
 
-    /// <summary>The work area of the monitor nearest to <paramref name="point"/>, in physical pixels.</summary>
+    /// <summary>The work area of the monitor nearest to <paramref name="point"/>, in screen coordinates like the point.</summary>
     internal static RectInt32 WorkAreaAt(TrayIconComInterop.POINT point) =>
         DisplayArea.GetFromPoint(new PointInt32(point.x, point.y), DisplayAreaFallback.Nearest)?.WorkArea
             ?? DisplayArea.Primary?.WorkArea

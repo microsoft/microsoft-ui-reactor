@@ -272,9 +272,13 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     internal static bool IsTearingDown => s_teardowns > 0;
     private static int s_teardowns;
 
+    /// <summary>Whether one of those cleanups has shown a menu or flyout of its own.</summary>
+    internal static bool TeardownShowedFlyout => ReactorTrayIcon.ShowRequests != s_requestsAtTeardown;
+    private static int s_requestsAtTeardown;
+
     private void DisposeQuietly(ReactorHost host)
     {
-        s_teardowns++;
+        if (s_teardowns++ == 0) s_requestsAtTeardown = ReactorTrayIcon.ShowRequests;
         bool escaping = true;
         try { host.Dispose(); escaping = false; } catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex)) { escaping = false; /* best effort; a declined RenderError.Propagate() keeps going out (issue #1291) */ }
         finally

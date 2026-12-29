@@ -354,11 +354,14 @@ public sealed class ReactorTrayIcon : IDisposable
         int request = ++ShowRequests;
         if (flyoutContent is MenuFlyoutContentElement menu)
         {
-            TrayFlyoutHostWindow.HideIfShown();
-            if (request != ShowRequests) return; // a cleanup of the flyout showed something else
             // The focus was in the notification area only if the shell reported the interaction.
             TrayMenuHostWindow.GetOrCreate().Show(menu, _callbacks?.Anchor,
-                _callbacks is { IsDispatching: true } ? ReturnFocusToTray : null);
+                _callbacks is { IsDispatching: true } ? ReturnFocusToTray : null,
+                replace: () =>
+                {
+                    TrayFlyoutHostWindow.HideIfShown();
+                    return request == ShowRequests; // or a cleanup of the flyout showed something else
+                });
             return;
         }
 
@@ -383,7 +386,7 @@ public sealed class ReactorTrayIcon : IDisposable
     {
         ThreadAffinity.ThrowIfNotOnUIThread(nameof(HideFlyout));
         // From a cleanup of the flyout: it means that flyout, not what is replacing it.
-        if (TrayFlyoutHostWindow.IsTearingDown) return;
+        if (TrayFlyoutHostWindow.IsTearingDown && !TrayFlyoutHostWindow.TeardownShowedFlyout) return;
         TrayMenuHostWindow.HideIfShown();
         TrayFlyoutHostWindow.HideIfShown();
     }

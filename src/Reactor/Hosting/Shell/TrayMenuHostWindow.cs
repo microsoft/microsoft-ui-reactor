@@ -129,21 +129,28 @@ internal sealed class TrayMenuHostWindow : IDisposable
     /// <summary>
     /// Open <paramref name="content"/> as a menu at <paramref name="at"/> or else at the cursor,
     /// replacing the open one. <paramref name="canceled"/> runs when the user closes it without
-    /// choosing anything or going to another window, as with Esc. UI-thread only.
+    /// choosing anything or going to another window, as with Esc. <paramref name="replace"/> closes
+    /// what the menu replaces once the menu is built, and returns false to not show it. UI-thread only.
     /// </summary>
-    public void Show(MenuFlyoutContentElement content, TrayIconComInterop.POINT? at = null, Action? canceled = null)
+    public void Show(MenuFlyoutContentElement content, TrayIconComInterop.POINT? at = null, Action? canceled = null,
+        Func<bool>? replace = null)
     {
         ArgumentNullException.ThrowIfNull(content);
         if (_disposed) return;
 
         Session session;
-        try { session = CreateMenuSession(content); }
-        catch
+        bool show = false;
+        try
+        {
+            session = CreateMenuSession(content);
+            show = replace?.Invoke() ?? true;
+        }
+        finally
         {
             // This can be the first menu, with an anchor that nothing else would release.
-            HideAnchorWhenIdle();
-            throw;
+            if (!show) HideAnchorWhenIdle();
         }
+        if (!show || _disposed) return;
         session.Canceled = canceled;
         _session = session;
         if (_native is { } replaced) HideMenu(replaced);

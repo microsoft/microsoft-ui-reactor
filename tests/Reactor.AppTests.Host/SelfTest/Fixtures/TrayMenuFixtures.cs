@@ -740,6 +740,22 @@ internal static class TrayMenuFixtures
             try { tray.ShowFlyout(MenuItems((FlyoutPlacementMode)99, MenuItem("Never opens"))); }
             catch (ArgumentOutOfRangeException ex) { rejected = ex; }
             H.Check("TrayMenu_FailedShow_KeepsTheOpenFlyout", rejected is not null && flyout.IsShowingForTests);
+            bool failed = false;
+            try { tray.ShowFlyout(new MenuFlyoutContentElement(null!)); }
+            catch (Exception) { failed = true; }
+            H.Check("TrayMenu_FailedMenu_KeepsTheOpenFlyout", failed && flyout.IsShowingForTests && flyout.HostForTests is not null);
+            tray.HideFlyout();
+            await WaitUntilHidden();
+
+            // A cleanup's HideFlyout is for its own flyout, unless the cleanup has shown another one.
+            await FromCleanup("TrayMenu_FromCleanup_HidesTheMenuItShowed", tray,
+                () => { tray.ShowFlyout(MenuItems(MenuItem("From the cleanup"))); tray.HideFlyout(); },
+                () => tray.ShowFlyout(TextBlock("Replaced as well")),
+                () => Host.MenuForTests is null && !flyout.IsShowingForTests);
+            await FromCleanup("TrayMenu_FromCleanup_HidesTheContentItShowed", tray,
+                () => { tray.ShowFlyout(TextBlock("From the cleanup")); tray.HideFlyout(); },
+                () => tray.ShowFlyout(MenuItems(MenuItem("Replaced as well"))),
+                () => Host.MenuForTests is null && !flyout.IsShowingForTests);
             tray.HideFlyout();
             await WaitUntilHidden();
 
