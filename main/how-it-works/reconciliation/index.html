@@ -501,6 +501,20 @@ detach and pool return clear it, and so does disposing a host. A subtree
 dropped without an unmount (app code removing it, a failed mount) keeps a native → state → wrapper → native
 cycle, which the runtime’s reference-tracker walk collects at the next full
 GC. Native attached state, not wrapper identity, remains authoritative.</p>
+<p><code>CommandBarFlyout</code> commands are created by <code>MenuCommandFactory</code> rather than mounted
+from <code>Element</code> records, so they do not use the mounted-control <code>Wrapper</code> cache.
+The target’s <code>ReactorState.CommandBarFlyoutCommands</code> instead holds the owning
+flyout and its generated primary and secondary command controls. These strong
+references stay in place while the flyout is installed, including while closed:
+a native command collection alone can let a full GC reset the closed flyout’s
+commands (issue #1957).</p>
+<p>Rebuilding commands replaces this snapshot rather than accumulating old controls
+and callbacks. Releasing the matching flyout, unmounting or detaching the target,
+and pool return clear the references; host disposal clears them on targets reached
+by its wrapper-release walk. Merely closing the flyout keeps the snapshot for the
+next open. See the <a href="/microsoft-ui-reactor/main/controls/dialogs-and-flyouts#commandbarflyout">flyout guide</a> for the
+author-facing behavior and <code>CommandBarFlyoutCollectionFixtures</code> for the GC and
+collectibility checks.</p>
 <p><code>ReactorState</code> also carries the per-element <code>ModifierEventHandlerState</code>
 (the routed-input family — <code>.OnPointerPressed</code> and friends — allocated
 lazily) and a per-control <code>ControlEventStateBox</code> for control-intrinsic
