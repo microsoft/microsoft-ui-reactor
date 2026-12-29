@@ -232,6 +232,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         }
         catch
         {
+            _opening = false;
             // Nothing opened, so no Closed event will end this session.
             if (ReferenceEquals(_session, session)) _session = null;
             else _ = _dispatcher.TryEnqueue(() => RunCallback(OpenWhenReady));
@@ -372,7 +373,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         catch (Exception ex) when (!RenderErrorDispatch.IsPropagating(ex)) { RenderErrorDispatch.RaiseUnhandled(ex); }
     }
 
-    private bool IsIdle => _session is null && _native is null;
+    private bool IsIdle => !_opening && _session is null && _native is null;
 
     private void HideAnchorWhenIdle()
     {

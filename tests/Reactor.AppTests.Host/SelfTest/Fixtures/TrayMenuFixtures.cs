@@ -443,6 +443,20 @@ internal static class TrayMenuFixtures
                     tray.ShowFlyout(MenuItems(MenuItem("Replacement")));
                     tray.HideFlyout();
                 }, replaces: false);
+
+                // The same with a modal loop in the handler, which must not release the anchor WinUI is using.
+                bool? kept = null;
+                await RunClosing("ReplaceAndHideModally", target, tray, () =>
+                {
+                    Application.Current.DispatcherShutdownMode = DispatcherShutdownMode.OnLastWindowClose;
+                    tray.ShowFlyout(MenuItems(MenuItem("Replacement")));
+                    tray.HideFlyout();
+                    RenderErrorHandlerFixtures.PumpQueuedWork();
+                    kept = TrayMenuHostWindow.ExistsForTests;
+                    Application.Current.DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
+                }, replaces: false);
+                if (kept is { } value) H.Check("TrayMenu_FromAppFlyout_AnchorIsKeptWhileOpening", value);
+                else H.Skip("TrayMenu_FromAppFlyout_AnchorIsKeptWhileOpening", "this WinUI does not close the flyout inside ShowAt");
             }
             finally { H.SetContent(null); }
         }

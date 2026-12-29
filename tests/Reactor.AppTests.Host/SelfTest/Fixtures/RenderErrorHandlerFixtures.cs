@@ -1701,7 +1701,7 @@ internal static class RenderErrorHandlerFixtures
     private static extern nint DispatchMessage(in MSG message);
 
     /// <summary>A nested message loop, like a modal dialog's, that ends once the work queued so far has run.</summary>
-    private static void PumpQueuedWork()
+    internal static void PumpQueuedWork()
     {
         const uint PM_REMOVE = 1;
         bool done = false;
