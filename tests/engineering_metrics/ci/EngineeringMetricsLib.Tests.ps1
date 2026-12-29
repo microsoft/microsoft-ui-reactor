@@ -79,12 +79,16 @@ Assert-Equal '12' (& $refs 'see #12.') 'bare #N'
 Assert-Equal '' (& $refs 'other/repo#12') 'another repo is ignored'
 Assert-Equal '7' (& $refs "Reverts $repo#7") 'this repo owner/name#N'
 Assert-Equal '8' (& $refs "https://github.com/$repo/pull/8") 'PR URL'
+Assert-Equal '8' (& $refs "[the fix](https://github.com/$repo/pull/8)") 'a link counts as its destination'
+Assert-Equal '' (& $refs '[#8](https://github.com/other/repo/pull/8)') 'a link to another repo is not about this one'
 Assert-Equal '' (& $refs 'a &#124; b') 'HTML entity is not a reference'
 Assert-Equal '120' (& $refs '#120') '#120 is not #12'
 
 $fl = { param($t) @((Get-EmFailureLineRefs $t $rx).Keys | Sort-Object) -join ',' }
 Assert-Equal '1429' (& $fl 'Fixes the perf regression from #1429 and keeps its fixes.') 'regression from #N'
 Assert-Equal '10' (& $fl 'This was broken by #10.') 'broken by #N'
+Assert-Equal '10' (& $fl "Regression from [#10](https://github.com/$repo/pull/10).") 'blame through a link'
+Assert-Equal '' (& $fl 'Regression from [#10](https://github.com/other/repo/pull/10).') 'blaming another repo'
 Assert-Equal '11' (& $fl 'Regressed by: #11') 'issue-form style "Regressed by: #N"'
 Assert-Equal '7' (& $fl "Reverts $repo#7") 'GitHub revert body'
 Assert-Equal '' (& $fl "with #1393's package bumps reverted locally (not committed)") 'a failure word elsewhere on the line is not attribution'
@@ -99,6 +103,7 @@ foreach ($text in 'The regression was fixed in #123.', 'The broken layout was fi
 # ── Issue form and PR template ───────────────────────────────────────────────
 Assert-Equal 'a b' (Get-EmFormField "### X`r`n`r`na b`r`n`r`n### Y`r`n`r`nc" 'X') 'form answer, CRLF body'
 Assert-Equal $null (Get-EmFormField "### X`n`n_No response_`n" 'X') 'a blank optional field'
+Assert-Equal $null (Get-EmFormField "### X`n`n<!-- #100 -->`n" 'X') 'a comment is not an answer'
 Assert-Equal $null (Get-EmFormField "### Xy`n`na" 'X') 'the heading must match exactly'
 # Anyone can write these bodies, so the parsers must not slow down on them.
 $spaces = ' ' * 60000
@@ -190,6 +195,8 @@ Assert-Equal '' (& $blame (& $pr 'Bump x' 'Regressed by #100' 2 $true)) 'bot-aut
 $label = @('bug', 'regression')
 Assert-Equal 'regression' (& $blame (& $issue (& $field '#100') 2 $label) $true) 'labeled bug, cause field'
 Assert-Equal 'regression' (& $blame (& $issue (& $field "PR #100") 2 @('regression')) $true) 'the regression label is enough without the bug label'
+Assert-Equal '' (& $blame (& $issue (& $field '<!-- #100 -->') 2 $label) $true) 'a comment in the field blames nobody'
+Assert-Equal '' (& $blame (& $pr 'Fix' 'Regressed by [#100](https://github.com/other/repo/pull/100)' 2)) 'another repo''s PR #100 is not this one'
 Assert-Equal 'regression' (& $blame (& $issue "Text`nRegressed by #100" 2 $label) $true) 'labeled free-form issue with a cause line'
 Assert-Equal 'regression' (& $blame (& $issue (& $field '_No response_' 'broken by #100') 2 $label) $true) 'labeled bug with a blank field falls back to the wording'
 Assert-Equal '' (& $blame (& $issue 'Similar to the work in #100.' 2 $label) $true) 'labeled bug that only mentions P'
@@ -309,14 +316,14 @@ $rawIn = [ordered]@{
     Issues       = @(
         New-TestIssue 601 'a11y bug' '' $t0.AddDays(38) $t0.AddDays(41) -Author 'outsider' -Assoc 'NONE' -Labels @('bug', 'accessibility')
         New-TestIssue 602 'slow' "### Reactor version / commit`n`n0.1.0-preview.2" $t0.AddDays(35) $t0.AddDays(42) -Labels @('bug', 'performance')
-        New-TestIssue 606 'internal bug' "### Reactor version / commit`n`nmain" $t0.AddDays(46)
+        New-TestIssue 606 'cites a version not published by AsOf' "### Reactor version / commit`n`n0.1.0-preview.5" $t0.AddDays(46)
         New-TestIssue 603 'broken' 'This was broken by #512.' $t0.AddDays(8) -Author 'outsider' -Assoc 'NONE' -Labels @('bug', 'performance')
         New-TestIssue 604 'old bug' '' $t0.AddDays(-12) $t0.AddDays(-10)
         New-TestIssue 605 'old a11y bug' '' $t0.AddDays(1) $t0.AddDays(5) -Author 'outsider' -Assoc 'NONE' -Labels @('bug', 'accessibility')
         New-TestIssue 610 'flaky' '' $t0.AddDays(47) -Labels @('flaky-test')
         foreach ($n in 611..616) { New-TestIssue $n 'flaky' '' $t0.AddDays(3) -Labels @('flaky-test') }
     )
-    Releases     = @((& $release 0 -60 @()), (& $release 1 0 @('o511')), (& $release 2 20 @('o512')), (& $release 3 44 @('o501', 'o502', 'o503', 'o531')), (& $release 4 58 @()))
+    Releases     = @((& $release 0 -60 @()), (& $release 1 0 @('o511')), (& $release 2 20 @('o512')), (& $release 3 44 @('o501', 'o502', 'o503', 'o531')), (& $release 4 58 @()), (& $release 5 70 @()))
     CiRuns       = @(
         (& $run 'main' -2 0 'success'), (& $run 'main' -1 0 'failure'), (& $run 'main' -1 6 'success')
         (& $run 'main' 31 0 'failure'), (& $run 'main' 32 10 'success')

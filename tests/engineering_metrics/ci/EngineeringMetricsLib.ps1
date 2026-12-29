@@ -261,7 +261,7 @@ function Get-EmFormField {
     param([string]$Body, [string]$Heading)
     if ([string]::IsNullOrEmpty($Body)) { return $null }
     $answer = $null
-    foreach ($line in $Body.Split("`n")) {
+    foreach ($line in (Remove-EmHtmlComments $Body).Split("`n")) {
         if ($line.StartsWith('### ')) {
             if ($null -ne $answer) { break }
             if ($line.Substring(4).Trim() -eq $Heading) { $answer = [System.Text.StringBuilder]::new() }
@@ -287,7 +287,7 @@ function Get-EmCitedReleaseVersion {
         foreach ($m in [regex]::Matches($field, '(?<![\w.])v?(\d+\.\d+\.\d+(?:-preview\.\d+)?)(?![\w.])')) { $candidates.Add($m.Groups[1].Value) }
     } elseif (-not [string]::IsNullOrEmpty($Body)) {
         # Free-form issue: only trust a version explicitly tied to Reactor.
-        foreach ($m in [regex]::Matches($Body, '(?i)\b(?:Microsoft\.UI\.Reactor|Reactor)\b[^\r\n\d]{0,20}v?(\d+\.\d+\.\d+(?:-preview\.\d+)?)(?![\w.])')) { $candidates.Add($m.Groups[1].Value) }
+        foreach ($m in [regex]::Matches((Remove-EmHtmlComments $Body), '(?i)\b(?:Microsoft\.UI\.Reactor|Reactor)\b[^\r\n\d]{0,20}v?(\d+\.\d+\.\d+(?:-preview\.\d+)?)(?![\w.])')) { $candidates.Add($m.Groups[1].Value) }
     }
     foreach ($c in $candidates) {
         if ($ReleaseVersions -contains $c) { return $c }
@@ -326,16 +326,23 @@ function Get-EmReferenceRegex {
     if (-not [string]::IsNullOrEmpty($Repo)) {
         $r = [regex]::Escape($Repo)
         $parts.Add("(?<![\w.\-/])$r#(?<n>\d+)")
-        $parts.Add("github\.com/$r/(?:pull|issues)/(?<n>\d+)")
+        $parts.Add("(?:https?://)?(?:www\.)?github\.com/$r/(?:pull|issues)/(?<n>\d+)")
     }
     return [regex]::new('(?:' + ($parts -join '|') + ')(?!\d)', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+}
+
+function Resolve-EmMarkdownLinks {
+    # "[#100](https://github.com/other/repo/pull/100)" is about the other repo's PR, so a
+    # link counts as its destination and not as its label.
+    param([string]$Text)
+    return ($Text -replace '\[[^\]\r\n]{0,200}\]\((https?://[^)\s]{1,500})\)', '$1')
 }
 
 function Get-EmReferencedNumbers {
     param([string]$Text, [regex]$Regex)
     $set = [System.Collections.Generic.HashSet[int]]::new()
     if ([string]::IsNullOrEmpty($Text)) { return , $set }
-    foreach ($m in $Regex.Matches($Text)) {
+    foreach ($m in $Regex.Matches((Resolve-EmMarkdownLinks $Text))) {
         $n = 0
         if ([int]::TryParse($m.Groups['n'].Value, [ref]$n)) { [void]$set.Add($n) }
     }
@@ -352,11 +359,12 @@ function Get-EmFailureLineRefs {
     if ([string]::IsNullOrEmpty($Text)) { return $map }
     foreach ($line in ($Text -split "`r?`n")) {
         if ($line -notmatch $script:EmFailureKeywordPattern) { continue }
-        foreach ($m in $Regex.Matches($line)) {
+        $resolved = Resolve-EmMarkdownLinks $line
+        foreach ($m in $Regex.Matches($resolved)) {
             $n = 0
             if (-not [int]::TryParse($m.Groups['n'].Value, [ref]$n) -or $map.ContainsKey($n)) { continue }
             $from = [math]::Max(0, $m.Index - 80)
-            if ($line.Substring($from, $m.Index - $from) -notmatch $script:EmFailurePrefixPattern) { continue }
+            if ($resolved.Substring($from, $m.Index - $from) -notmatch $script:EmFailurePrefixPattern) { continue }
             $t = $line.Trim()
             if ($t.Length -gt 160) { $t = $t.Substring(0, 157) + '...' }
             $map[$n] = $t
@@ -832,7 +840,7 @@ function Get-EngineeringMetrics {
     $w = New-EmWindows -AsOf $Raw.AsOf -CurrentDays $CurrentDays -BaselineDays $BaselineDays
     $asOf = $w.AsOf
     $releaseIndex = Get-EmReleaseIndex $Raw.Releases
-    $versions = [string[]]@($Raw.Releases | ForEach-Object { $_.Version })
+    $versions = [string[]]@($Raw.Releases | Where-Object { $_.PublishedAt -le $asOf } | ForEach-Object { $_.Version })
     $c = Get-EmWindowStats -Raw $Raw -Window $w.Current -Cohort $w.CurrentCohort -ReleaseIndex $releaseIndex -ReleaseVersions $versions -AsOf $asOf
     $b = Get-EmWindowStats -Raw $Raw -Window $w.Baseline -Cohort $w.BaselineCohort -ReleaseIndex $releaseIndex -ReleaseVersions $versions -AsOf $asOf
     $rc = { param($n) Get-EmRate -Count $n -WindowDays $c.Days -PerDays $CurrentDays }

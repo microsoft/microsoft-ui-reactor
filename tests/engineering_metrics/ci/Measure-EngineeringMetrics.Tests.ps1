@@ -122,14 +122,15 @@ try {
     Remove-Item Env:GIT_AUTHOR_DATE, Env:GIT_COMMITTER_DATE
 
     $user = { param($Login, $Type = 'User') @{ __typename = $Type; login = $Login } }
+    $done = @{ hasNextPage = $false; endCursor = $null }
     $prNode = {
         param($n, $Author, $Created, $Merged = $null, $Closed = $Merged, $Oid = '')
         [ordered]@{
-            number = $n; title = "PR $n"; body = 'b'; baseRefName = 'main'; createdAt = $Created; mergedAt = $Merged; closedAt = $Closed; authorAssociation = 'NONE'; author = $Author
+            id = "PR_$n"; number = $n; title = "PR $n"; body = 'b'; baseRefName = 'main'; createdAt = $Created; mergedAt = $Merged; closedAt = $Closed; authorAssociation = 'NONE'; author = $Author
             mergeCommit = $(if ($Oid) { @{ oid = $Oid } }); commits = @{ totalCount = 3; nodes = @(@{ commit = @{ authoredDate = '2026-10-31T00:00:00Z' } }) }
-            reviews = @{ nodes = @(@{ author = (& $user 'copilot-pull-request-reviewer' 'Bot'); authorAssociation = 'NONE'; submittedAt = '2026-11-02T00:00:00Z' }) }
-            comments = @{ nodes = @(@{ author = (& $user 'zed'); authorAssociation = 'MEMBER'; createdAt = '2026-11-03T00:00:00Z' }) }
-            closingIssuesReferences = @{ nodes = @(@{ number = 50 }) }
+            reviews = @{ pageInfo = $done; nodes = @(@{ author = (& $user 'copilot-pull-request-reviewer' 'Bot'); authorAssociation = 'NONE'; submittedAt = '2026-11-02T00:00:00Z' }) }
+            comments = @{ pageInfo = $(if ($n -eq 1) { @{ hasNextPage = $true; endCursor = 'c1' } } else { $done }); nodes = @(@{ author = (& $user 'zed'); authorAssociation = 'MEMBER'; createdAt = '2026-11-03T00:00:00Z' }) }
+            closingIssuesReferences = @{ pageInfo = $done; nodes = @(@{ number = 50; repository = @{ nameWithOwner = 'o/r' } }, @{ number = 51; repository = @{ nameWithOwner = 'other/r' } }) }
         }
     }
     $fixture = [ordered]@{
@@ -165,6 +166,13 @@ $global:Hub = Get-Content -Raw $env:EM_HUB | ConvertFrom-Json -DateKind String
 function global:gh {
     $a = @($args)
     $global:LASTEXITCODE = 0
+    if ($a[1] -eq 'graphql' -and $a -contains 'id=PR_1') {
+        # PR 1 has three pages of comments.
+        $next = @{ 'after=c1' = @('second', 'c2'); 'after=c2' = @('third', $null) }[[string]@($a | Where-Object { $_ -like 'after=*' })[0]]
+        if (-not $next -or ($a -join ' ') -notmatch 'comments\(first: 100, after: \$after\)') { throw "Unexpected page: $($a -join ' ')" }
+        $node = @{ author = @{ __typename = 'User'; login = $next[0] }; authorAssociation = 'NONE'; createdAt = '2026-11-04T00:00:00Z' }
+        return @{ data = @{ node = @{ comments = @{ pageInfo = @{ hasNextPage = [bool]$next[1]; endCursor = $next[1] }; nodes = @($node) } } } } | ConvertTo-Json -Depth 10
+    }
     if ($a[1] -eq 'graphql') {
         $q = (@($a | Where-Object { $_ -like 'q=*' })[0]).Substring(2)
         $cursor = @($a | Where-Object { $_ -like 'cursor=*' })
@@ -224,7 +232,8 @@ function global:gh {
 
     Assert-Equal '1 2 3 4 5 6' (@($raw.PullRequests | ForEach-Object { [int]$_.Number } | Sort-Object) -join ' ') 'PRs merged in range, created in range, and older ones open at AsOf, once each, across pages'
     $p1 = @($raw.PullRequests | Where-Object { $_.Number -eq 1 })[0]
-    Assert-Equal "2026-11-01T00:00:00Z 2026-11-02T00:00:00Z 2026-10-31T00:00:00Z main $c2 3 50" "$($p1.CreatedAt) $($p1.MergedAt) $($p1.FirstCommitAt) $($p1.BaseRefName) $($p1.MergeCommitOid) $($p1.CommitCount) $($p1.ClosingIssues)" 'PR fields'
+    Assert-Equal "2026-11-01T00:00:00Z 2026-11-02T00:00:00Z 2026-10-31T00:00:00Z main $c2 3 50" "$($p1.CreatedAt) $($p1.MergedAt) $($p1.FirstCommitAt) $($p1.BaseRefName) $($p1.MergeCommitOid) $($p1.CommitCount) $($p1.ClosingIssues)" 'PR fields, without the other repository''s issue'
+    Assert-Equal 'zed second third' (@($p1.Comments | ForEach-Object { $_.Author }) -join ' ') 'every page of a long comment list'
     Assert-Equal 'copilot-pull-request-reviewer 2026-11-02T00:00:00Z, zed 2026-11-03T00:00:00Z' "$($p1.Reviews[0].Author) $($p1.Reviews[0].At), $($p1.Comments[0].Author) $($p1.Comments[0].At)" 'reviews and comments'
     Assert-Equal 'False True False' (@(1, 2, 3 | ForEach-Object { $n = $_; @($raw.PullRequests | Where-Object { $_.Number -eq $n })[0].AuthorIsBot }) -join ' ') 'bots, and a deleted account that is not one'
     $i50 = @($raw.Issues)[0]
@@ -236,7 +245,7 @@ function global:gh {
     $notes = @($raw.Notes) -join ' '
     Assert-True ($notes.Contains('v0.1.0-preview.4') -and -not $notes.Contains('v0.1.0-preview.2')) 'a pending release tag is named, an old skipped one is not'
     Assert-Equal 'True True False False' "$($raw.WriteAccess.admin) $($raw.WriteAccess.maintainer) $($raw.WriteAccess.reader) $($raw.WriteAccess.gone)" 'write access by permission, and no access on 404'
-    Assert-True ($null -eq $raw.WriteAccess.PSObject.Properties['zed'] -and $notes.Contains('could not be checked for 1 account')) 'a refused lookup is unknown, not "no access"'
+    Assert-True ($null -eq $raw.WriteAccess.PSObject.Properties['zed'] -and $notes.Contains('could not be checked for 3 account')) 'a refused lookup is unknown, not "no access"'
     Assert-Equal '14 28 2026-09-29T00:00:00Z' "$($raw.CurrentDays) $($raw.BaselineDays) $($raw.FetchStart)" 'windows are saved for replay'
     $liveJson = Get-Content -Raw (Join-Path $live 'metrics.json') | ConvertFrom-Json
     Assert-Equal 2.0 @($liveJson.metrics | Where-Object { $_.id -eq 'stability.main_restore.p50' })[0].current 'the manual run between push and nightly does not end the red episode'

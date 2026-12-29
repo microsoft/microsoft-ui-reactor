@@ -58,23 +58,28 @@ function Format-EmSearchDate {
     return $Date.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
 }
 
-$script:PrFields = @'
+# The lists inside a PR, page by page. Long PRs here pass 100 reviews, because every
+# thread reply is one.
+$script:PrLists = @{
+    reviews                 = 'reviews(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { author { __typename login } authorAssociation submittedAt } }'
+    comments                = 'comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { author { __typename login } authorAssociation createdAt } }'
+    closingIssuesReferences = 'closingIssuesReferences(first: 50, after: $after) { pageInfo { hasNextPage endCursor } nodes { number repository { nameWithOwner } } }'
+}
+$script:PrFields = @"
 ... on PullRequest {
-  number title body baseRefName createdAt mergedAt closedAt authorAssociation
+  id number title body baseRefName createdAt mergedAt closedAt authorAssociation
   author { __typename login }
   mergeCommit { oid }
   commits(first: 1) { totalCount nodes { commit { authoredDate } } }
-  reviews(first: 100) { nodes { author { __typename login } authorAssociation submittedAt } }
-  comments(first: 50) { nodes { author { __typename login } authorAssociation createdAt } }
-  closingIssuesReferences(first: 20) { nodes { number } }
+  $(($script:PrLists.Values | ForEach-Object { $_ -replace ', after: \$after' }) -join "`n  ")
 }
-'@
+"@
 
 $script:IssueFields = @'
 ... on Issue {
   number title body createdAt closedAt stateReason authorAssociation
   author { __typename login }
-  labels(first: 30) { nodes { name } }
+  labels(first: 100) { nodes { name } }
 }
 '@
 
@@ -112,8 +117,26 @@ function Invoke-EmChunkedSearch {
     return , $all.ToArray()
 }
 
+function Complete-EmPrLists {
+    # Fetches the rest of any list that did not fit in the search result.
+    param($Node)
+    foreach ($list in $script:PrLists.Keys) {
+        $page = $Node.$list
+        $all = [System.Collections.Generic.List[object]]::new()
+        foreach ($x in @($page.nodes)) { $all.Add($x) }
+        while ($page.pageInfo.hasNextPage) {
+            $gql = "query(`$id: ID!, `$after: String) { node(id: `$id) { ... on PullRequest { $($script:PrLists[$list]) } } }"
+            $res = (Invoke-EmGh @('api', 'graphql', '-f', "query=$gql", '-f', "id=$($Node.id)", '-f', "after=$($page.pageInfo.endCursor)")) -join "`n" | ConvertFrom-Json
+            $page = $res.data.node.$list
+            foreach ($x in @($page.nodes)) { $all.Add($x) }
+        }
+        $Node.$list.nodes = $all.ToArray()
+    }
+}
+
 function ConvertFrom-EmPrNode {
     param($n)
+    Complete-EmPrLists $n
     $login = [string](Get-EmProp $n.author 'login' '')
     $type = [string](Get-EmProp $n.author '__typename' '')
     $first = @($n.commits.nodes) | Select-Object -First 1
@@ -133,7 +156,7 @@ function ConvertFrom-EmPrNode {
         CommitCount       = $n.commits.totalCount
         Reviews           = @(@($n.reviews.nodes) | ForEach-Object { [ordered]@{ Author = [string](Get-EmProp $_.author 'login' ''); AuthorAssociation = $_.authorAssociation; At = $_.submittedAt } })
         Comments          = @(@($n.comments.nodes) | ForEach-Object { [ordered]@{ Author = [string](Get-EmProp $_.author 'login' ''); AuthorAssociation = $_.authorAssociation; At = $_.createdAt } })
-        ClosingIssues     = @(@($n.closingIssuesReferences.nodes) | ForEach-Object { $_.number })
+        ClosingIssues     = @(@($n.closingIssuesReferences.nodes) | Where-Object { $_.repository.nameWithOwner -eq $Repo } | ForEach-Object { $_.number })
     }
 }
 
