@@ -32140,7 +32140,15 @@ class BarChartDemo : Component
 
 ![Bar chart](/microsoft-ui-reactor/main/images/charting/bar-chart.png)
 
-Bar width is calculated automatically based on the number of data points.
+The Y axis includes zero. Positive bars extend upward from zero and negative
+bars extend downward, so a nonzero minimum remains visible.
+Distinct numeric X values form equally spaced bands in first-seen input order,
+with tick labels centered on their bands. When bands are narrow, category labels
+are thinned to keep their centers at least 40 pixels apart; custom tick renderers
+and names are called only for those selected categories. Bar width is calculated automatically
+from the number of distinct categories, keeping edge bars inside the plot.
+Repeated X values share a band and their bars overlap; they are not aggregated
+or grouped. Non-finite X or Y values do not produce bars.
 Use `.Fill()` to set the bar color and `.FillOpacity()` to control
 transparency.
 
