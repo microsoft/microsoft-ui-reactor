@@ -71,6 +71,17 @@ internal static class D3Fixtures
             XamlInterop.Register(host.Reconciler);
             var denseData = Enumerable.Range(0, 100).Select(i => new DataPoint(i, 2)).ToArray();
             var denseTicks = new List<double>();
+            var signedData = new[] { new DataPoint(20, 2), new DataPoint(-5, -1) };
+            Element FocusedBar(int index)
+            {
+                var chart = (FuncElement)Charts.BarChart(signedData, d => d.X, d => d.Y)
+                    .Width(400).Height(300).Margin(60, 15, 30, 45).Interactive().ToElement();
+                var context = new RenderContext();
+                context.BeginRender(() => { });
+                context.UseState(new Microsoft.UI.Reactor.Charting.Accessibility.ChartKeyboardNavigator.FocusState(0, index, true));
+                context.BeginRender(() => { });
+                return chart.RenderFunc(context);
+            }
             host.Mount(ctx =>
                 VStack(
                     TextBlock("Bar Chart"),
@@ -89,7 +100,9 @@ internal static class D3Fixtures
                             denseTicks.Add(x);
                             return TextBlock($"dense-tick-{x}");
                         })
-                        .ToElement()
+                        .ToElement(),
+                    FocusedBar(0),
+                    FocusedBar(1)
                 )
             );
 
@@ -118,7 +131,7 @@ internal static class D3Fixtures
                     return tick is not null && Math.Abs(WinCanvas.GetLeft(tick) + tick.ActualWidth / 2
                         - WinCanvas.GetLeft(r) - r.Width / 2) < 1;
                 }).All(ok => ok));
-            var defaultTicks = H.FindAllControls<TextBlock>(t => WinCanvas.GetTop(t) == 374);
+            var defaultTicks = H.FindAllControls<TextBlock>(t => Math.Abs(WinCanvas.GetTop(t) - 374) < 1e-6);
             H.Check("D3_BarChart_DefaultTicksCentered",
                 ordered.Length == SampleBars.Length && ordered.Select((r, i) =>
                 {
@@ -128,6 +141,12 @@ internal static class D3Fixtures
                 }).All(ok => ok));
             H.Check("D3_BarChart_DenseTicksThinnedBeforeCallbacks",
                 denseTicks.SequenceEqual(Enumerable.Range(0, 13).Select(i => i * 8d)));
+            var rings = H.FindAllControls<WinShapes.Ellipse>(_ => true);
+            H.Check("D3_BarChart_InteractiveFocusMatchesBars",
+                rings.Count == 4 && rings.Count(r => Math.Abs(WinCanvas.GetLeft(r) + r.Width / 2 - 137.5) < 1e-6
+                    && Math.Abs(WinCanvas.GetTop(r) + r.Height / 2 - 15) < 1e-6) == 2
+                && rings.Count(r => Math.Abs(WinCanvas.GetLeft(r) + r.Width / 2 - 292.5) < 1e-6
+                    && Math.Abs(WinCanvas.GetTop(r) + r.Height / 2 - 255) < 1e-6) == 2);
         }
     }
 

@@ -285,7 +285,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
 
     public Element ToElement()
     {
-        var chart = BuildElement(Data);
+        var chart = BuildElement(Data, out var pointPositions);
 
         // Wrap with keyboard navigator if interactive
         if (_interactive)
@@ -298,6 +298,8 @@ public sealed class ChartElement<T> : IChartAccessibilityData
                 chart, this, _width, _height, _disableKeyboard,
                 new Accessibility.ChartKeyboardOptions
                 {
+                    PointPosition = pointPositions is null ? null : (si, pi) =>
+                        si == 0 && pi >= 0 && pi < pointPositions.Length ? pointPositions[pi] : null,
                     OnPointInvoke = _onPointInvoke is { } handler
                         ? (si, pi) =>
                         {
@@ -328,8 +330,9 @@ public sealed class ChartElement<T> : IChartAccessibilityData
         return chart.ToElement();
     }
 
-    private Element BuildElement(IReadOnlyList<T> data)
+    private Element BuildElement(IReadOnlyList<T> data, out (double X, double Y)?[]? pointPositions)
     {
+        pointPositions = ChartType == ChartType.Bar ? new (double X, double Y)?[data.Count] : null;
         var chartName = _title ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
         var structuralName = _title is null ? chartName : null;
         double plotLeft = _marginLeft, plotTop = _marginTop;
@@ -358,6 +361,8 @@ public sealed class ChartElement<T> : IChartAccessibilityData
         var barLayout = ChartType == ChartType.Bar
             ? BuildBarLayout(data, plotLeft, plotTop, plotWidth, plotHeight)
             : default;
+        if (ChartType == ChartType.Bar)
+            pointPositions = barLayout.PointPositions;
         var yScale = ChartType == ChartType.Bar ? barLayout.YScale :
             new LinearScale([yMin, yMax], [plotTop + plotHeight, plotTop]).Nice();
 
@@ -487,6 +492,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
     }
 
     internal (BandScale<double> XScale, LinearScale YScale, double[] XTicks,
+        (double X, double Y)?[] PointPositions,
         (int Index, double X, double Y, double Width, double Height)[] Bars) BuildBarLayout(
         IReadOnlyList<T> data, double plotLeft, double plotTop, double plotWidth, double plotHeight)
     {
@@ -498,6 +504,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
         var ys = new LinearScale([min, max], [plotTop + plotHeight, plotTop]).Nice();
         double baseline = ys.Map(0);
         var bars = new List<(int Index, double X, double Y, double Width, double Height)>();
+        var positions = new (double X, double Y)?[data.Count];
         for (int i = 0; i < data.Count; i++)
         {
             double x = XAccessor(data[i]), y = YAccessor(data[i]);
@@ -507,11 +514,12 @@ public sealed class ChartElement<T> : IChartAccessibilityData
             if (!double.IsFinite(left) || !double.IsFinite(endpoint) || !double.IsFinite(baseline))
                 continue;
             bars.Add((i, left, Math.Min(baseline, endpoint), xs.Bandwidth, Math.Abs(baseline - endpoint)));
+            positions[i] = (left + xs.Bandwidth / 2, endpoint);
         }
         var domain = xs.Domain;
         int tickStride = Math.Max(1, (int)Math.Min(domain.Length, Math.Ceiling(40 / xs.Step)));
         var ticks = domain.Where((_, i) => i % tickStride == 0).ToArray();
-        return (xs, ys, ticks, bars.ToArray());
+        return (xs, ys, ticks, positions, bars.ToArray());
     }
 
     private Element[] RenderBars((int Index, double X, double Y, double Width, double Height)[] bars)

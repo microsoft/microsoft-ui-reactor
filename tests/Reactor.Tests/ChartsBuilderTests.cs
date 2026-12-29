@@ -78,7 +78,7 @@ public class ChartsBuilderTests
             Assert.Equal(Math.Abs(baseline - endpoint), b.Height, 8);
             Assert.InRange(b.Y, 20, 270);
             Assert.InRange(b.Y + b.Height, 20, 270);
-            Assert.Equal(data[b.Index].Y == 0, b.Height == 0);
+            Assert.Equal(Math.Abs(data[b.Index].Y) < 1e-9, Math.Abs(b.Height) < 1e-9);
         }
         var axes = ((IChartAccessibilityData)chart).Axes;
         Assert.Equal(Math.Min(0, Math.Min(first, second)), axes[1].Min);
@@ -105,7 +105,7 @@ public class ChartsBuilderTests
     [InlineData(100, 8)]
     public void BarChart_CategoryTicks_AreThinnedAtBandCenters(int count, int stride)
     {
-        var data = Enumerable.Range(0, count).Select(i => new DataPoint(i * 10, 2)).ToArray();
+        var data = Enumerable.Range(0, count).Select(i => new DataPoint(i * 10d, 2)).ToArray();
         var layout = Charts.BarChart(data, d => d.X, d => d.Y).BuildBarLayout(data, 40, 20, 540, 350);
 
         Assert.Equal(Enumerable.Range(0, count).Where(i => i % stride == 0).Select(i => i * 10d), layout.XTicks);
@@ -128,11 +128,30 @@ public class ChartsBuilderTests
         var layout = Charts.BarChart(data, d => d.X, d => d.Y).BuildBarLayout(data, 40, 20, 340, 250);
 
         Assert.Equal(new[] { 2, 5 }, layout.Bars.Select(b => b.Index));
+        Assert.Null(layout.PointPositions[0]);
+        Assert.Null(layout.PointPositions[1]);
+        Assert.Null(layout.PointPositions[3]);
+        Assert.Null(layout.PointPositions[4]);
         Assert.All(layout.Bars, b =>
         {
             Assert.True(double.IsFinite(b.X) && double.IsFinite(b.Y) && double.IsFinite(b.Height));
             Assert.InRange(b.X + b.Width, 40, 380);
         });
+    }
+
+    [Fact]
+    public void BarChart_FocusPositions_UseRenderedBandCentersAndSignedEndpoints()
+    {
+        var data = new[] { new DataPoint(20, 2), new DataPoint(-5, -1), new DataPoint(20, 1) };
+        var layout = Charts.BarChart(data, d => d.X, d => d.Y).BuildBarLayout(data, 60, 15, 310, 240);
+
+        var expected = new[] { (X: 137.5, Y: 15d), (X: 292.5, Y: 255d), (X: 137.5, Y: 95d) };
+        for (int i = 0; i < expected.Length; i++)
+        {
+            Assert.True(layout.PointPositions[i].HasValue);
+            Assert.Equal(expected[i].X, layout.PointPositions[i]!.Value.X, 8);
+            Assert.Equal(expected[i].Y, layout.PointPositions[i]!.Value.Y, 8);
+        }
     }
 
     [Theory]
