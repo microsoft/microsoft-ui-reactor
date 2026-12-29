@@ -1684,7 +1684,36 @@ internal static class RenderErrorHandlerFixtures
     }
 
     private static bool s_updateHides;
+    private static bool s_updatePumps;
     private static Action<int>? s_update;
+
+    private static bool s_pumped;
+
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MSG { public nint Hwnd; public uint Message; public nint WParam, LParam; public uint Time; public int X, Y; }
+
+    [global::System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "PeekMessageW")]
+    [return: global::System.Runtime.InteropServices.MarshalAs(global::System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool PeekMessage(out MSG message, nint hwnd, uint min, uint max, uint remove);
+
+    [global::System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "DispatchMessageW")]
+    private static extern nint DispatchMessage(in MSG message);
+
+    /// <summary>A nested message loop, like a modal dialog's, that ends once the work queued so far has run.</summary>
+    private static void PumpQueuedWork()
+    {
+        const uint PM_REMOVE = 1;
+        bool done = false;
+        global::Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()
+            .TryEnqueue(global::Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => done = true);
+        var clock = global::System.Diagnostics.Stopwatch.StartNew();
+        while (!done && clock.ElapsedMilliseconds < 5000)
+        {
+            if (PeekMessage(out var message, 0, 0, 0, PM_REMOVE)) _ = DispatchMessage(message);
+            else Thread.Sleep(1);
+        }
+        s_pumped = done;
+    }
 
     private sealed class LeavesInAnUpdateComponent : Component
     {
@@ -1698,6 +1727,7 @@ internal static class RenderErrorHandlerFixtures
                 var flyout = global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate();
                 if (s_updateHides) flyout.Hide();
                 else flyout.Show(Component<ReplacementComponent>());
+                if (s_updatePumps) PumpQueuedWork();
                 return () => s_replacedCleanups++;
             }, count);
             return TextBlock("Updated");
@@ -1741,6 +1771,8 @@ internal static class RenderErrorHandlerFixtures
                     await RunCleanupFailure();
                     await RunUpdate("ReplacedByUpdate", hides: false);
                     await RunUpdate("HiddenByUpdate", hides: true);
+                    await RunUpdate("ReplacedByModalUpdate", hides: false, pumps: true);
+                    await RunUpdate("HiddenByModalUpdate", hides: true, pumps: true);
                 }
                 finally
                 {
@@ -1771,12 +1803,14 @@ internal static class RenderErrorHandlerFixtures
         }
 
         // An effect of a flyout already on screen: what it returns must still be cleaned up.
-        private async Task RunUpdate(string name, bool hides)
+        private async Task RunUpdate(string name, bool hides, bool pumps = false)
         {
             global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.ResetForTests();
             s_replacedCleanups = 0;
             s_replacementSawCleanup = false;
             s_updateHides = hides;
+            s_updatePumps = pumps;
+            s_pumped = false;
             var flyout = global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate();
             flyout.Show(Component<LeavesInAnUpdateComponent>());
             if (!flyout.IsShowingForTests)
@@ -1789,8 +1823,8 @@ internal static class RenderErrorHandlerFixtures
             bool replaced = hides || await Harness.WaitForWithin(
                 () => FindTextIn(flyout.WindowForTests.Content, "Replacement") is not null, 5000);
             H.Check($"RenderErrorHandler_TrayFlyout_{name}",
-                cleaned && s_replacedCleanups == 1 && replaced && (hides || s_replacementSawCleanup),
-                $"cleanups={s_replacedCleanups} replaced={replaced} sawCleanup={s_replacementSawCleanup}");
+                cleaned && s_replacedCleanups == 1 && replaced && (hides || s_replacementSawCleanup) && s_pumped == pumps,
+                $"pumped={s_pumped} cleanups={s_replacedCleanups} replaced={replaced} sawCleanup={s_replacementSawCleanup}");
         }
 
         private async Task Run(string name, bool throws)

@@ -247,8 +247,8 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         if (!_disposed && host.IsRendering)
         {
             _ending = host;
-            if (_window.DispatcherQueue.TryEnqueue(EndHost)) return;
-            _ending = null;
+            host.EnqueueAfterRender(EndHost);
+            return;
         }
         DisposeQuietly(host);
     }

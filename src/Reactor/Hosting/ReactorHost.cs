@@ -98,6 +98,15 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
     /// <summary>Whether a render pass, its effects included, is running. UI-thread only.</summary>
     internal bool IsRendering => _isRendering;
 
+    private Action? _renderExited;
+
+    /// <summary>
+    /// Queues <paramref name="callback"/> on the dispatcher once the running render pass has exited,
+    /// normally or not. Queuing it earlier is not enough: a nested message loop in an effect would
+    /// run it inside the pass. UI-thread only, while <see cref="IsRendering"/>.
+    /// </summary>
+    internal void EnqueueAfterRender(Action callback) => _renderExited += callback;
+
     // Set when the owning window has raised Closed — i.e. the native window is
     // being torn down. Drives BackdropApplier.Reset so it does NOT write
     // Window.SystemBackdrop on an already-destroyed window, which AVs
@@ -995,6 +1004,11 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
                 // Reset the gate so future setState calls can enqueue — also when a render
                 // error the app chose to propagate (RenderError.Propagate) escapes Render().
                 Interlocked.Exchange(ref _renderPending, 0);
+                if (_renderExited is { } exited)
+                {
+                    _renderExited = null;
+                    _dispatcherQueue.TryEnqueue(() => exited());
+                }
             }
         }
 
