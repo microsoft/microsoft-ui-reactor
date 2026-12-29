@@ -91,7 +91,7 @@ public void Dispose()
 
 #### `HideFlyout` [#hideflyout]
 
-Dismiss the tray flyout. UI-thread only. Idempotent.
+Dismiss the tray menu or flyout. UI-thread only. Idempotent.
 
 ```csharp
 public void HideFlyout()
@@ -99,7 +99,7 @@ public void HideFlyout()
 
 #### `ShowFlyout` [#showflyout]
 
-Show a Reactor [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) as the tray icon's flyout. UI-thread only. The flyout reconciles in a context without an owning window ([`UseWindow`](/microsoft-ui-reactor/main/reference/hooks/UseWindow) returns null inside). Light-dismisses automatically when the user clicks outside it or presses Escape. (spec 036 §7.1, §11.4)
+Show a menu or a Reactor [`Element`](/microsoft-ui-reactor/main/reference/elements/Element). It opens where the icon was clicked or tapped when called from a click handler, and at the mouse cursor otherwise. UI-thread only. Closes automatically when the user clicks outside it. Showing one replaces the menu or flyout that is open. (spec 036 §7.1, §11.4)
 
 ```csharp
 public void ShowFlyout(Element flyoutContent)
@@ -109,7 +109,11 @@ public void ShowFlyout(Element flyoutContent)
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `flyoutContent` | [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) |  |
+| `flyoutContent` | [`Element`](/microsoft-ui-reactor/main/reference/elements/Element) | `MenuItems(...)` opens a native WinUI `MenuFlyout`, placed relative to that point when it is given a placement. Any other element is reconciled into a fixed-size flyout window, in a context without an owning window ([`UseWindow`](/microsoft-ui-reactor/main/reference/hooks/UseWindow) returns null inside). |
+
+**Remarks**
+
+The callback of a menu item runs just after the menu has closed, so it can call [`ReactorApp.Exit`](/microsoft-ui-reactor/main/reference/hosting/ReactorApp#exit). Only a menu passed directly opens as one: a component that returns `MenuItems(...)` does not. Windows can keep a menu or flyout from taking the focus when the app shows it without a click on the icon. A click outside may then not close it, so close it with [`ReactorTrayIcon.HideFlyout`](#hideflyout).
 
 #### `Update` [#update]
 

@@ -129,10 +129,10 @@ SOFTWARE.
 <p>Releases the resources that this object holds.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> void</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Dispose</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">()</span></span></code></pre>
 <h4 id="hideflyout"><a class="blume-heading-anchor" href="#hideflyout"><code>HideFlyout</code></a></h4>
-<p>Dismiss the tray flyout. UI-thread only. Idempotent.</p>
+<p>Dismiss the tray menu or flyout. UI-thread only. Idempotent.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> void</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> HideFlyout</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">()</span></span></code></pre>
 <h4 id="showflyout"><a class="blume-heading-anchor" href="#showflyout"><code>ShowFlyout</code></a></h4>
-<p>Show a Reactor <a href="/microsoft-ui-reactor/main/reference/elements/Element"><code>Element</code></a> as the tray icon’s flyout. UI-thread only. The flyout reconciles in a context without an owning window (<a href="/microsoft-ui-reactor/main/reference/hooks/UseWindow"><code>UseWindow</code></a> returns null inside). Light-dismisses automatically when the user clicks outside it or presses Escape. (spec 036 §7.1, §11.4)</p>
+<p>Show a menu or a Reactor <a href="/microsoft-ui-reactor/main/reference/elements/Element"><code>Element</code></a>. It opens where the icon was clicked or tapped when called from a click handler, and at the mouse cursor otherwise. UI-thread only. Closes automatically when the user clicks outside it. Showing one replaces the menu or flyout that is open. (spec 036 §7.1, §11.4)</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> void</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> ShowFlyout</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Element</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> flyoutContent</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>
 <p><strong>Parameters</strong></p>
 <div class="blume-table-scroll" tabindex="0"><table>
@@ -147,10 +147,12 @@ SOFTWARE.
 <tr>
 <td><code>flyoutContent</code></td>
 <td><a href="/microsoft-ui-reactor/main/reference/elements/Element"><code>Element</code></a></td>
-<td></td>
+<td><code>MenuItems(...)</code> opens a native WinUI <code>MenuFlyout</code>, placed relative to that point when it is given a placement. Any other element is reconciled into a fixed-size flyout window, in a context without an owning window (<a href="/microsoft-ui-reactor/main/reference/hooks/UseWindow"><code>UseWindow</code></a> returns null inside).</td>
 </tr>
 </tbody>
 </table></div>
+<p><strong>Remarks</strong></p>
+<p>The callback of a menu item runs just after the menu has closed, so it can call <a href="/microsoft-ui-reactor/main/reference/hosting/ReactorApp#exit"><code>ReactorApp.Exit</code></a>. Only a menu passed directly opens as one: a component that returns <code>MenuItems(...)</code> does not. Windows can keep a menu or flyout from taking the focus when the app shows it without a click on the icon. A click outside may then not close it, so close it with <a href="#hideflyout"><code>ReactorTrayIcon.HideFlyout</code></a>.</p>
 <h4 id="update"><a class="blume-heading-anchor" href="#update"><code>Update</code></a></h4>
 <p>Diff <code>next</code> against the current spec and re-apply only changed fields. UI-thread only.</p>
 <pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="csharp"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">public</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> void</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Update</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">TrayIconSpec</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> next</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>
