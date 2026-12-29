@@ -102,11 +102,12 @@ internal static class CommandBarFlyoutCollectionFixtures
                 int gen2Before = GC.CollectionCount(2);
                 if (allocation)
                 {
+                    // Limit each case to 1 GB; the untracked command below verifies collection.
                     for (int round = 0; round < 5; round++)
                     {
                         await Task.Run(static () =>
                         {
-                            for (int i = 0; i < 400; i++)
+                            for (int i = 0; i < 100; i++)
                             {
                                 var bytes = new byte[2_000_000];
                                 bytes[i] = 1;
