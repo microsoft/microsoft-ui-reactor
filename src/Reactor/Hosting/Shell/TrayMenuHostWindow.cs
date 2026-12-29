@@ -136,8 +136,16 @@ internal sealed class TrayMenuHostWindow : IDisposable
         ArgumentNullException.ThrowIfNull(content);
         if (_disposed) return;
 
-        _session = CreateMenuSession(content);
-        _session.Canceled = canceled;
+        Session session;
+        try { session = CreateMenuSession(content); }
+        catch
+        {
+            // This can be the first menu, with an anchor that nothing else would release.
+            HideAnchorWhenIdle();
+            throw;
+        }
+        session.Canceled = canceled;
+        _session = session;
         if (_native is { } replaced) HideMenu(replaced);
 
         try

@@ -295,6 +295,13 @@ internal static class TrayMenuFixtures
                 if (await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 5000)) released++;
             }
             H.Check("TrayMenu_LastWindow_ReleasedEachTime", released == 2, $"released={released}");
+
+            // The menu cannot be built, so no session ever ends.
+            bool threw = false;
+            try { tray.ShowFlyout(new MenuFlyoutContentElement(null!)); }
+            catch (Exception) { threw = true; }
+            H.Check("TrayMenu_LastWindow_ReleasedAfterAFailedShow", threw
+                && await Harness.WaitForWithin(() => !TrayMenuHostWindow.ExistsForTests, 5000), $"threw={threw}");
         }
     }
 
