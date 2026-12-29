@@ -39,8 +39,8 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     private int _generation;
     // The host inside its first Mount. Its effects have no cleanups to run until that returns.
     private ReactorHost? _mounting;
-    // Content shown by the first effects of the mounting one. Two hosts must not share the window, so
-    // it waits until that one is disposed.
+    // Content shown by the first effects or the cleanups of another. Two hosts must not share the
+    // window, so the latest one waits until that host is disposed.
     private (Element Content, TrayIconComInterop.POINT? At)? _next;
 
     /// <summary>Acquire the per-process host, creating it on first call. UI-thread only.</summary>
@@ -122,7 +122,7 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         if (_disposed) return;
         ArgumentNullException.ThrowIfNull(flyoutContent);
 
-        if (_mounting is not null)
+        if (_mounting is not null || IsTearingDown)
         {
             _generation++;
             _next = (flyoutContent, at);
@@ -134,8 +134,11 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         _next = null;
         int request = ReactorTrayIcon.ShowRequests;
         DisposeHost();
-        // A cleanup that shows something has made a newer request.
-        if (request != ReactorTrayIcon.ShowRequests) return;
+        if (request != ReactorTrayIcon.ShowRequests) // a cleanup has made a newer one
+        {
+            ShowNext();
+            return;
+        }
 
         int generation = ++_generation;
         var host = _host = new ReactorHost(_window);
@@ -217,6 +220,7 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         // Dispose the per-show host so its hook-state cleanups run promptly;
         // the next Show creates a new host on the same window.
         DisposeHost();
+        ShowNext();
     }
 
     /// <summary>

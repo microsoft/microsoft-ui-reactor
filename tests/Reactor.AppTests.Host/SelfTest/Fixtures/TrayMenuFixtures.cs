@@ -260,6 +260,37 @@ internal static class TrayMenuFixtures
         }
     }
 
+    internal class HideBehindAnAppFlyout(Harness h) : TrayMenuFixture(h)
+    {
+        // WinUI may queue a menu while another flyout on the same thread is closing.
+        protected override async Task RunAsync(ReactorTrayIcon tray)
+        {
+            await Open(tray, MenuItem("Load the anchor"));
+            tray.HideFlyout();
+            await WaitUntilHidden();
+
+            var target = new WinUI.Button { Content = "target" };
+            H.SetContent(target);
+            await Harness.WaitForWithin(() => target.IsLoaded, 5000);
+            var flyout = new WinUI.Flyout { Content = new WinUI.TextBlock { Text = "app flyout" } };
+            flyout.ShowAt(target);
+            await Harness.WaitForWithin(() => flyout.IsOpen, 5000);
+            H.Check("TrayMenu_BehindAppFlyout_Precondition", flyout.IsOpen);
+
+            flyout.Hide();
+            tray.ShowFlyout(MenuItems(MenuItem("Hidden at once")));
+            var menu = Host.MenuForTests!;
+            Console.WriteLine($"# measured: menu open right after ShowAt behind a closing flyout = {menu.IsOpen}");
+            tray.HideFlyout();
+            await Harness.Render(500);
+            H.Check("TrayMenu_BehindAppFlyout_StaysHidden", await WaitUntilHidden() && !menu.IsOpen);
+
+            menu = await Open(tray, MenuItem("Next"));
+            H.Check("TrayMenu_BehindAppFlyout_CanShowAgain", menu?.IsOpen == true);
+            H.SetContent(null);
+        }
+    }
+
     internal class ForegroundDecidesDismissal(Harness h) : TrayMenuFixture(h)
     {
         protected override async Task RunAsync(ReactorTrayIcon tray)
@@ -427,6 +458,17 @@ internal static class TrayMenuFixtures
             }
         }
 
+        private static bool? s_mountedDuringTeardown;
+
+        private sealed class SeesTeardown : Component
+        {
+            public override Element Render()
+            {
+                s_mountedDuringTeardown = TrayFlyoutHostWindow.IsTearingDown;
+                return TextBlock("From the cleanup");
+            }
+        }
+
         private sealed record CleanupProps(Action Cleanup);
 
         private sealed class RunsWhenUnmounted : Component<CleanupProps>
@@ -486,6 +528,13 @@ internal static class TrayMenuFixtures
                 cleanup: () => { if (!shown) { shown = true; tray.ShowFlyout(TextBlock("From the cleanup")); } },
                 replace: () => tray.ShowFlyout(MenuItems(MenuItem("superseded"))),
                 expected: () => Host.MenuForTests is null && flyout.IsShowingForTests);
+            // Two hosts never share the window: the new content mounts after the old one is disposed.
+            shown = false;
+            s_mountedDuringTeardown = null;
+            await FromCleanup("TrayMenu_FromCleanup_ContentWaitsForTeardown", tray,
+                cleanup: () => { if (!shown) { shown = true; tray.ShowFlyout(Component<SeesTeardown>()); } },
+                replace: () => tray.ShowFlyout(TextBlock("superseded")),
+                expected: () => s_mountedDuringTeardown == false && flyout.IsShowingForTests);
             // What it hides is its own content.
             await FromCleanup("TrayMenu_FromCleanup_HideKeepsNewContent", tray,
                 cleanup: tray.HideFlyout,

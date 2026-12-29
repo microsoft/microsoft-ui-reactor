@@ -45,6 +45,9 @@ internal sealed class TrayMenuHostWindow : IDisposable
         internal List<Action> Pending { get; } = [];
         internal Action? Canceled { get; set; }
         internal bool Shown { get; set; }
+        /// <summary>WinUI has not opened it yet, because another flyout of the app is still closing.</summary>
+        internal bool Queued { get; set; }
+        internal bool Dismissed { get; set; }
         internal bool Closed { get; set; }
     }
 
@@ -119,7 +122,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
 
         _session = CreateMenuSession(content);
         _session.Canceled = canceled;
-        _native?.Menu.Hide();
+        if (_native is { } replaced) HideMenu(replaced);
 
         try
         {
@@ -145,11 +148,20 @@ internal sealed class TrayMenuHostWindow : IDisposable
         if (_session is not { } session) return;
         if (session.Shown)
         {
-            if (!session.Closed) session.Menu.Hide(); // OnMenuClosed finishes the session, and runs a clicked item's callback.
-            return;
+            if (!session.Closed) HideMenu(session);
+            // Otherwise OnMenuClosed finishes the session, and runs a clicked item's callback.
+            if (!session.Queued) return;
+            _native = null;
         }
         _session = null;
         HideAnchorWhenIdle();
+    }
+
+    // WinUI can't cancel a queued menu, so its Opened handler closes it.
+    private static void HideMenu(Session session)
+    {
+        session.Dismissed = true;
+        session.Menu.Hide();
     }
 
     /// <summary>
@@ -158,7 +170,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
     /// </summary>
     private void OpenWhenReady()
     {
-        if (_disposed || _native is not null || _session is not { Shown: false } session || !_anchor.IsLoaded) return;
+        if (_disposed || _native is { Queued: false } || _session is not { Shown: false } session || !_anchor.IsLoaded) return;
         session.Shown = true;
         // WinUI ignores the placement of a menu shown at a position. The anchor is at the point the
         // menu was asked for, so an explicit placement is relative to it.
@@ -174,6 +186,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
             HideAnchorWhenIdle();
             throw;
         }
+        session.Queued = !session.Menu.IsOpen;
         _native = session;
     }
 
@@ -197,6 +210,11 @@ internal sealed class TrayMenuHostWindow : IDisposable
             && value is Thickness padding)
             ForEachItem(session.Menu.Items, item => item.Padding = padding);
 
+        session.Menu.Opened += (_, _) =>
+        {
+            session.Queued = false;
+            if (session.Dismissed) session.Menu.Hide();
+        };
         session.Menu.Closed += (_, _) => OnMenuClosed(session);
         return session;
     }
@@ -231,7 +249,7 @@ internal sealed class TrayMenuHostWindow : IDisposable
         // still closing this one.
         _ = _dispatcher.TryEnqueue(() =>
         {
-            _native = null;
+            if (ReferenceEquals(_native, session)) _native = null;
             try
             {
                 if (session.Pending.Count == 0 && ReferenceEquals(_session, session) && GetForegroundWindow() == _hwnd)
