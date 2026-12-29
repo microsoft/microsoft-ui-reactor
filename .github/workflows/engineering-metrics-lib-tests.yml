@@ -36,3 +36,7 @@ jobs:
       - name: Run Measure-EngineeringMetrics replay tests
         shell: pwsh
         run: ./tests/engineering_metrics/ci/Measure-EngineeringMetrics.Tests.ps1
+
+      - name: Run Publish-EngineeringReport tests
+        shell: pwsh
+        run: ./tests/engineering_metrics/ci/Publish-EngineeringReport.Tests.ps1

@@ -8,12 +8,21 @@ not its output volume. PR count appears only as context.
 |---|---|
 | `EngineeringMetricsLib.ps1` | Pure functions: windows, classification, change-failure matching, every metric, markdown and JSON rendering. No network. |
 | `Measure-EngineeringMetrics.ps1` | Fetches GitHub and git data, then writes `raw.json`, `metrics.json` and `report.md`. `-RawSnapshot` replays a saved `raw.json` offline. |
+| `Publish-EngineeringReport.ps1` | Puts the latest report in one GitHub issue and adds a short comment. `-WhatIf` posts nothing. |
 | `*.Tests.ps1` | Dependency-free tests (`engineering-metrics-lib-tests.yml`). |
 
 The workflow is [`.github/workflows/engineering-metrics.yml`](../../../.github/workflows/engineering-metrics.yml).
-It runs Mondays and on demand (`as_of`, `current_days`, `baseline_days` inputs). The report goes to the run's
-job summary, and all three files are uploaded as the `engineering-metrics` artifact (kept 90 days).
-It only reads, and never comments or opens issues.
+It runs Mondays and on demand (`as_of`, `current_days`, `baseline_days` inputs). The report lands in two places:
+
+- **The run**: its job summary shows the report, and the files are uploaded as the `engineering-metrics` artifact
+  (kept 90 days).
+- **One issue**, "Weekly engineering report": the description is always the latest report, and each run adds a comment
+  with six main numbers, which keeps a history. The first run creates it. Close the issue to stop the posts and reopen
+  it to resume. Runs with custom dates or window lengths don't touch it.
+
+The issue copy uses `redirect.github.com` links and breaks up `#123` and `@name`, so the weekly update doesn't notify
+contributors or add "mentioned this" entries to their PRs. The job that computes the report is read-only. Only the job
+that posts it can write issues.
 
 ## Running locally
 
@@ -26,6 +35,7 @@ pwsh tests/engineering_metrics/ci/Measure-EngineeringMetrics.ps1 -RawSnapshot ra
 # Tests:
 pwsh tests/engineering_metrics/ci/EngineeringMetricsLib.Tests.ps1
 pwsh tests/engineering_metrics/ci/Measure-EngineeringMetrics.Tests.ps1
+pwsh tests/engineering_metrics/ci/Publish-EngineeringReport.Tests.ps1
 ```
 
 A live fetch takes about four minutes, mostly GitHub search pagination.

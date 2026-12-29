@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
     Fetches the GitHub + git data behind the engineering outcome report, computes
-    the metrics, and writes raw.json, metrics.json and report.md.
+    the metrics, and writes raw.json, metrics.json and report.md, plus issue.md and
+    comment.md for Publish-EngineeringReport.ps1.
 
 .DESCRIPTION
     Read-only. Everything it needs comes from:
@@ -299,4 +300,6 @@ $model = Get-EngineeringMetrics -Raw $raw -CurrentDays $CurrentDays -BaselineDay
 ConvertTo-EmMetricsJson $model | Set-Content -LiteralPath (Join-Path $OutDir 'metrics.json') -Encoding utf8NoBOM
 $report = Format-EngineeringMetricsReport -Model $model -RunUrl $RunUrl
 $report | Set-Content -LiteralPath (Join-Path $OutDir 'report.md') -Encoding utf8NoBOM -NoNewline
+Format-EmIssueBody -Model $model -RunUrl $RunUrl | Set-Content -LiteralPath (Join-Path $OutDir 'issue.md') -Encoding utf8NoBOM -NoNewline
+Format-EmIssueComment -Model $model -RunUrl $RunUrl | Set-Content -LiteralPath (Join-Path $OutDir 'comment.md') -Encoding utf8NoBOM -NoNewline
 Write-Host "Wrote $(Join-Path $OutDir 'report.md')"

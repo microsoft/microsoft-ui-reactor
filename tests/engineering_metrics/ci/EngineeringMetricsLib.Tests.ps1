@@ -315,6 +315,25 @@ $json = ConvertTo-EmMetricsJson $model | ConvertFrom-Json
 Assert-Equal 1 $json.schemaVersion 'JSON schema version'
 Assert-Equal 'worse' (@($json.metrics | Where-Object { $_.id -eq 'stability.change_failure_rate' })[0].status) 'JSON carries the delta status'
 
+# The issue copy must not notify anyone or leave entries on the PRs it links to.
+$quiet = ConvertTo-EmQuietMarkdown "[#12](https://github.com/o/r/pull/12) from #34, other/repo#5, a &#124; b, by @someone"
+Assert-Equal '[#12](https://redirect.github.com/o/r/pull/12) from #&#8203;34, other/repo#&#8203;5, a &#124; b, by @&#8203;someone' $quiet 'links, bare references and mentions are neutralized'
+$issueBody = Format-EmIssueBody -Model $model -RunUrl 'https://github.com/o/r/actions/runs/1'
+Assert-True $issueBody.StartsWith($script:EmIssueMarker) 'issue body starts with the marker'
+Assert-True (-not $issueBody.Contains('https://github.com/')) 'no direct GitHub links in the issue body'
+Assert-True (-not ($issueBody -match '@\w')) 'no live mentions in the issue body'
+Assert-Match $issueBody '@&#8203;outsider' 'the waiting contributor is still named'
+Assert-Equal '&#91;x](http://evil.test)' (ConvertTo-EmMarkdownCell '[x](http://evil.test)') 'a title cannot inject a link'
+$saved = $script:EmIssueMaxChars; $script:EmIssueMaxChars = 500
+$short = Format-EmIssueBody -Model $model -RunUrl 'https://example.test/run'
+$script:EmIssueMaxChars = $saved
+Assert-True ($short.Length -lt 1000) 'an oversized body is cut'
+Assert-Match $short 'The full report is on [the run page](https://example.test/run)' 'a cut body links to the full report'
+$comment = Format-EmIssueComment -Model $model -RunUrl 'https://example.test/run'
+Assert-Match $comment '| Change-failure rate | 100.0% |' 'comment has the headline numbers'
+Assert-Match $comment 'need a look: 1.' 'comment counts the unconfirmed change failures'
+Assert-Equal $script:EmHeadlineIds.Count (@($comment -split "`n" | Where-Object { $_ -match '^\| \w' }).Count) 'one row per headline metric'
+
 # An empty snapshot (no PRs in any window) must render, not throw.
 $emptyModel = Get-EngineeringMetrics -Raw (ConvertTo-NormalizedRaw ([ordered]@{ Repo = $repo; AsOf = $asOf.ToString('o') }))
 Assert-Equal $null (@($emptyModel.Metrics | Where-Object { $_.Id -eq 'stability.change_failure_rate' })[0].Current) 'empty cohort has no change-failure rate'
