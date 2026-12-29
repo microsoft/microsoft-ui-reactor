@@ -349,7 +349,8 @@ minutes or hours later still publishes the exact bits signed at tag time.
 > The pipeline doesn't create the GitHub release: a GitHub service connection would need a
 > personal access token, and the microsoft org caps those at 8 days. After the run succeeds, a
 > maintainer runs `tools/Publish-GitHubRelease.ps1` with their own `az` and `gh` logins. It
-> attaches only that run's signed, verified files (see the release runbook).
+> attaches only that run's signed, verified files (see the release runbook, which also covers
+> what to do when the push to nuget.org fails).
 > Surface the resolved version in the stage/run display name so the approver can
 > eyeball it before clicking.
 

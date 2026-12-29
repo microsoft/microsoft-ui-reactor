@@ -643,39 +643,28 @@ internal class ReactorSource_RootRemountRenamesOwner(Harness h) : SelfTestFixtur
         return null;
     }
 
-    // Items a root swap re-attributes. The retained CommandBarFlyout's command is checked apart
-    // (CheckFlyoutCommandOwner): after a root swap, a garbage collection can reset a closed
-    // CommandBarFlyout's commands (label and every value gone). That reset is not the owner
-    // rewrite: it reproduces with the rewrite of the command suppressed.
+    // Items a root swap re-attributes. Check the closed CommandBarFlyout's command separately:
+    // its retained control must preserve both its label and the current published owner.
     private static readonly string[] RetainedMenuItems =
         ["remount-menu-item", "remount-submenu-item", "remount-bar-item", "remount-primary", "remount-secondary",
          "remount-hidden-bar-item", "remount-hidden-primary", "remount-hidden-secondary"];
 
     private const string RetainedFlyoutCommand = "remount-command";
 
-    // The retained CommandBarFlyout's command names the owner, unless a collection already reset it
-    // (pre-existing, outside Reactor's control: the label goes too), in which case it is skipped.
+    // The installed flyout retains its commands across root swaps and collection (#1957).
+    // A reset label or missing owner is a regression, not a reason to skip the check.
     private async Task CheckFlyoutCommandOwner(string name, string owner)
     {
         bool owned = await Owned("remount-item:" + RetainedFlyoutCommand, owner);
-        if (RetainedFlyoutCommandLabels() != RetainedFlyoutCommand)
-            H.Skip(name, "the closed CommandBarFlyout's command was reset by a collection");
-        else
-            H.Check(name, owned, RetainedItemSource(RetainedFlyoutCommand) ?? "<not found>");
+        var labels = RetainedFlyoutCommandLabels();
+        H.Check(name, labels == RetainedFlyoutCommand && owned,
+            $"labels={labels}; source={RetainedItemSource(RetainedFlyoutCommand) ?? "<not found>"}");
     }
 
-    // After a root swap the closed CommandBarFlyout's command is no longer kept reachable by XAML's
-    // reference tracking, so a renamed value nothing else references was collected by the next GC
-    // while the command still pointed at it, and reading it threw a NullReferenceException from
-    // CsWinRT (the flaky crash of this fixture). Force that collection and read it straight away,
-    // before XAML gets a pass to reset the command.
+    // Force full GC after a root swap: the retained command must keep its label and renamed
+    // source value. Read its wrapper only after collection so this probe cannot supply retention.
     private void CheckRenamedCommandSurvivesCollection(string name, string owner)
     {
-        if (RetainedFlyoutCommandLabels() != RetainedFlyoutCommand)
-        {
-            H.Skip(name, "the closed CommandBarFlyout's command was reset by a collection before the probe");
-            return;
-        }
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
@@ -685,9 +674,11 @@ internal class ReactorSource_RootRemountRenamesOwner(Harness h) : SelfTestFixtur
         {
             var command = (H.FindControl<WinUI.Button>(b => b.Content as string == "remount-commands-target")?.Flyout as WinUI.CommandBarFlyout)
                 ?.PrimaryCommands.FirstOrDefault() as WinUI.AppBarButton;
+            var label = command?.Label;
             var value = command is null ? null : ReactorDiagnostics.GetSource(command);
-            Console.WriteLine($"# {name}: {value ?? "<not found>"}");
-            return value?.Contains($"|owner={owner}|", StringComparison.Ordinal) == true;
+            Console.WriteLine($"# {name}: label={label ?? "<not found>"}; source={value ?? "<not found>"}");
+            return label == RetainedFlyoutCommand
+                && value?.Contains($"|owner={owner}|", StringComparison.Ordinal) == true;
         });
     }
 

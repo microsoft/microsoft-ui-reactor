@@ -1302,13 +1302,15 @@ internal static class ChartAccessibilityFixtures
 
             // Outer wrapper (the composite host the chart wraps) is hit-test invisible —
             // pointer-invisibility propagates to the whole subtree — and every ancestor up to
-            // it is Raw, so no inner peer surfaces to UIA.
+            // it is Raw, so no inner peer surfaces to UIA. The walk stops at the fixture's own
+            // VStack: the harness content area above it is never hit-test visible.
+            var fixtureRoot = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(refBtn);
             bool hitTestBlocked = false;
             bool ancestorsAllRaw = true;
             DependencyObject? node = niText is null
                 ? null
                 : Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(niText);
-            while (node is FrameworkElement feNode)
+            while (node is FrameworkElement feNode && !ReferenceEquals(feNode, fixtureRoot))
             {
                 if (AutomationProperties.GetAccessibilityView(feNode) != AccessibilityView.Raw)
                     ancestorsAllRaw = false;

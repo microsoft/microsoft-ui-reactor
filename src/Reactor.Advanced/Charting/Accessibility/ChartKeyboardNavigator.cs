@@ -238,8 +238,10 @@ internal static class ChartKeyboardNavigator
             Element? focusOverlay = null;
             if (focusState.HasFocus && !focusState.LegendFocused && si < seriesCount && pi < series[si].Points.Count)
             {
-                focusOverlay = BuildFocusIndicator(
-                    chartData, si, pi, chartWidth, chartHeight, seriesCount, maxPoints);
+                var position = options.PointPosition?.Invoke(si, pi);
+                if (options.PointPosition is null || position.HasValue)
+                    focusOverlay = BuildFocusIndicator(
+                        chartData, si, pi, chartWidth, chartHeight, seriesCount, maxPoints, position);
             }
 
             // Wrap chart in a focusable Grid with the keyboard handler
@@ -269,8 +271,9 @@ internal static class ChartKeyboardNavigator
         IChartAccessibilityData chartData,
         int seriesIndex, int pointIndex,
         double chartWidth, double chartHeight,
-        int seriesCount, int maxPoints)
+        int seriesCount, int maxPoints, (double X, double Y)? position = null)
     {
+        double x, y;
         // Derive plot area from axes if available, otherwise fall back to
         // proportional estimation based on chart dimensions.
         var xAxis = chartData.Axes.FirstOrDefault(a => a.AxisType == ChartAxisType.X);
@@ -282,8 +285,6 @@ internal static class ChartKeyboardNavigator
         double plotTop = chartHeight * 0.06;
         double plotWidth = chartWidth * 0.85;
         double plotHeight = chartHeight * 0.80;
-
-        double x, y;
 
         // Use actual data values + axis range when available for precise positioning
         var series = chartData.Series;
@@ -317,6 +318,8 @@ internal static class ChartKeyboardNavigator
                 ? plotTop + (double)seriesIndex / (seriesCount - 1) * plotHeight
                 : plotTop + plotHeight / 2;
         }
+        if (position is { } actual)
+            (x, y) = actual;
 
         const double outerRadius = 14;
         const double innerRadius = 12;
@@ -367,6 +370,9 @@ internal static class ChartKeyboardNavigator
 /// </summary>
 internal record ChartKeyboardOptions
 {
+    /// <summary>Rendered point coordinates, or null for a point without visible geometry.</summary>
+    public Func<int, int, (double X, double Y)?>? PointPosition { get; init; }
+
     /// <summary>
     /// Called when Enter/Space is pressed on a focused point.
     /// Parameters: seriesIndex, pointIndex.

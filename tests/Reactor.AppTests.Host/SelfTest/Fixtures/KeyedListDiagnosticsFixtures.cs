@@ -606,6 +606,14 @@ internal class FlyoutItemIdentity_Published(Harness h) : SelfTestFixtureBase(h)
         {
             H.CreateHost().Mount(new FlyoutItemsProbe());
             await Harness.Render();
+            // Collect before this fixture reads any command wrappers, so test locals cannot
+            // supply the references the installed flyout must retain itself (#1957).
+            for (int gc = 0; gc < 3; gc++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                await Harness.Render(20);
+            }
 
             var menuTarget = H.FindControl<WinUI.Button>(b => b.Content as string == "Menu target");
             var commandTarget = H.FindControl<WinUI.Button>(b => b.Content as string == "Commands");
@@ -618,18 +626,6 @@ internal class FlyoutItemIdentity_Published(Harness h) : SelfTestFixtureBase(h)
             var primary = commands.PrimaryCommands.ToList();
             var cut = primary.OfType<WinUI.AppBarButton>().FirstOrDefault(b => b.Label == "Cut");
             var primaryLabels = string.Join(",", primary.Select(c => (c as WinUI.AppBarButton)?.Label ?? c?.GetType().Name ?? "null"));
-            // The flyout is never opened, so its commands sit outside the live tree, and a garbage
-            // collection can reset a closed CommandBarFlyout's commands: both are still there, but
-            // their label and every other value are gone (outside Reactor's control; see
-            // ReactorSource_RootRemountRenamesOwner). A collection between the mount and this read
-            // happens on some runs, so the "Cut" command can't be found by its label. That reset
-            // is told apart from a real defect by its shape (the two commands, no label left), and
-            // the command checks are skipped for it; anything else that loses "Cut" still fails.
-            // The in-tree CommandBar commands below are created and published by the same code.
-            bool commandsReset = cut is null
-                && primary.Count == 2
-                && primary.All(c => c is WinUI.AppBarButton b && string.IsNullOrEmpty(b.Label));
-            const string resetReason = "the closed CommandBarFlyout's commands were reset by a collection";
             var alphaValue = alpha is null ? null : ReactorDiagnostics.GetSource(alpha);
             var cutValue = cut is null ? null : ReactorDiagnostics.GetSource(cut);
             Console.WriteLine($"# Alpha: {alphaValue}");
@@ -638,17 +634,10 @@ internal class FlyoutItemIdentity_Published(Harness h) : SelfTestFixtureBase(h)
             H.Check("FlyoutItemIdentity_MenuItemPublished",
                 alphaValue?.Contains("|element=MenuFlyoutItem", StringComparison.Ordinal) == true
                 && alphaValue.Contains("|owner=" + nameof(FlyoutItemsProbe), StringComparison.Ordinal));
-            if (commandsReset)
-            {
-                H.Skip("FlyoutItemIdentity_AppBarButtonPublished", resetReason);
-            }
-            else
-            {
-                H.Check("FlyoutItemIdentity_AppBarButtonPublished",
-                    cutValue?.Contains("|element=AppBarButton", StringComparison.Ordinal) == true
-                    && cutValue.Contains("|owner=" + nameof(FlyoutItemsProbe), StringComparison.Ordinal),
-                    $"Cut: {cutValue ?? "<null>"}; primary commands: {primaryLabels}");
-            }
+            H.Check("FlyoutItemIdentity_AppBarButtonPublished",
+                cutValue?.Contains("|element=AppBarButton", StringComparison.Ordinal) == true
+                && cutValue.Contains("|owner=" + nameof(FlyoutItemsProbe), StringComparison.Ordinal),
+                $"Cut: {cutValue ?? "<null>"}; primary commands: {primaryLabels}");
 
             if (alphaValue?.Contains("|at=", StringComparison.Ordinal) != true)
             {
@@ -664,10 +653,6 @@ internal class FlyoutItemIdentity_Published(Harness h) : SelfTestFixtureBase(h)
                     var cutSite = Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.GetSource(cut);
                     H.Check("FlyoutItemIdentity_AppBarButtonCallSite", cutSite?.LineNumber == FlyoutItemsProbe.CutLine,
                         $"{cutSite?.LineNumber} vs {FlyoutItemsProbe.CutLine}");
-                }
-                else if (commandsReset)
-                {
-                    H.Skip("FlyoutItemIdentity_AppBarButtonCallSite", resetReason);
                 }
                 else
                 {
@@ -714,11 +699,7 @@ internal class FlyoutItemIdentity_Published(Harness h) : SelfTestFixtureBase(h)
             }
             H.Check("FlyoutItemIdentity_ReplacedItemPublished", Owned(replaced, "ToggleMenuFlyoutItem"));
 
-            // Item controls a closed CommandBarFlyout or MenuFlyout holds sit outside the live
-            // tree: nothing Reactor stores on them may be a managed object a collection can take
-            // from under them, so reading their tag, exact source and published value afterwards
-            // must not throw. (A closed CommandBarFlyout's command can itself be reset by a
-            // collection, outside Reactor's control, so the exact site is checked on the menu item.)
+            // Both kinds of closed flyout must preserve item diagnostics through collection.
             for (int gc = 0; gc < 3; gc++)
             {
                 GC.Collect();
@@ -742,7 +723,9 @@ internal class FlyoutItemIdentity_Published(Harness h) : SelfTestFixtureBase(h)
             H.Check("FlyoutItemIdentity_ItemStateSurvivesCollection", gcFailure is null, gcFailure?.ToString() ?? "");
             if (alphaValue?.Contains("|at=", StringComparison.Ordinal) == true && gcFailure is null)
                 H.Check("FlyoutItemIdentity_ItemSiteSurvivesCollection",
-                    Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.GetSource(alpha!)?.LineNumber == FlyoutItemsProbe.AlphaLine);
+                    Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.GetSource(alpha!)?.LineNumber == FlyoutItemsProbe.AlphaLine
+                    && cut is not null
+                    && Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.GetSource(cut)?.LineNumber == FlyoutItemsProbe.CutLine);
 
             // Two item call sites whose published at= text is identical (the same file name, line
             // and column outside the project, so both publish just the file name): GetSource must

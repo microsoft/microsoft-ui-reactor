@@ -36,6 +36,29 @@ Conventions for contributors:
 
 ### Fixed
 
+- **Closed `CommandBarFlyout` commands survive garbage collection (issue #1957).**
+  A full or allocation-driven gen2 collection while the flyout was closed could
+  clear command labels and make `ShowAt` fail with `COMException` 0x80004005.
+  The target now retains its generated primary and secondary command controls
+  while the flyout is installed, including while closed. Command updates replace
+  the retained controls, and flyout release and target teardown drop the references
+  so old commands and their callbacks do not accumulate.
+
+- **`BarChart` draws nonzero minimum values and keeps edge bars inside the plot.**
+  Bars now use a zero baseline and equally spaced category bands, including negative values.
+  Category labels stay centered and thin out on dense charts ([#1986](https://github.com/microsoft/microsoft-ui-reactor/issues/1986)).
+
+- **The component dropdown in the Visual Studio extension works.** Picking a component now switches
+  the preview, and the pick survives an app restart. The dropdown also shows the running component
+  instead of going blank, the preview follows the active file again, and a switch that fails says why
+  ([#1975](https://github.com/microsoft/microsoft-ui-reactor/issues/1975), spec 056).
+
+- **`mur loc translate` works again without `--model`.** Its default model, `gpt-5.4-mini`, was
+  retired from Copilot, so every run that didn't pick a model failed. The default is now
+  `gpt-6-luna`; `--model` and `COPILOT_MODEL` still override it. A model Copilot doesn't serve is
+  now reported once, with where it came from and how to pick another, instead of once per string
+  (spec 005).
+
 ### Security
 
 ## [0.1.0-preview.19] — 2026-12-23
