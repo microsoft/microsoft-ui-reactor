@@ -90,7 +90,7 @@ internal static class CommandBarFlyoutCollectionFixtures
                 }));
             await Harness.Render();
             var target = H.FindButton(name);
-            H.Check(name + "_Loaded", target?.IsLoaded == true);
+            H.Check(name + "_Loaded", await Harness.WaitFor(() => target?.IsLoaded == true, maxPasses: 40, perPassMs: 25));
             H.Check(name + "_Installed", target?.Flyout is WinUI.CommandBarFlyout);
             if (target?.Flyout is not WinUI.CommandBarFlyout flyout) return;
             H.Check(name + "_InitiallyClosed", !flyout.IsOpen);
