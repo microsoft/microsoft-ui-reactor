@@ -219,10 +219,13 @@ internal static class CommandBarFlyoutCollectionFixtures
                     Reconciler.GetOrCreateReactorState(target).CommandBarFlyoutCommands is { Items.Count: 3 } retained
                     && retained.Items.SequenceEqual(flyout.PrimaryCommands.Concat(flyout.SecondaryCommands)));
                 flyout.ShowAt(target);
-                H.Check("CbfGC_UpdatedFlyoutOpens", await Harness.WaitFor(() => flyout.IsOpen));
-                InvokePrimary(flyout);
-                await Harness.Render();
-                H.Check("CbfGC_UpdatedCallbackOnly", clicks == 1, $"clicks={clicks}");
+                H.Check("CbfGC_UpdatedFlyoutOpens", await Harness.WaitFor(() => flyout.IsOpen, maxPasses: 40, perPassMs: 25));
+                if (flyout.IsOpen)
+                {
+                    InvokePrimary(flyout);
+                    await Harness.Render();
+                    H.Check("CbfGC_UpdatedCallbackOnly", clicks == 1, $"clicks={clicks}");
+                }
                 await CloseAsync(flyout);
 
                 UpdateCurrent(reconciler, target, CommandBarFlyout(Button("cbfgc-lifetime")));
