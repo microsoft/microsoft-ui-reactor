@@ -43,6 +43,10 @@ Conventions for contributors:
 
 - `ReactorTrayIcon.ShowFlyout` opens where the icon was tapped or activated with the keyboard, not at
   the mouse cursor, which those leave where it was (spec 036 §11.4, issue #1978).
+- **`BarChart` draws nonzero minimum values and keeps edge bars inside the plot.**
+  Bars now use a zero baseline and equally spaced category bands, including negative values.
+  Category labels stay centered and thin out on dense charts ([#1986](https://github.com/microsoft/microsoft-ui-reactor/issues/1986)).
+
 - **The component dropdown in the Visual Studio extension works.** Picking a component now switches
   the preview, and the pick survives an app restart. The dropdown also shows the running component
   instead of going blank, the preview follows the active file again, and a switch that fails says why

@@ -142,7 +142,7 @@ public sealed class GhAuth
         StatusChanged?.Invoke("Authenticating…");
         try
         {
-            var psi = new ProcessStartInfo("gh", "auth login --web --scopes \"models:read\"")
+            var psi = new ProcessStartInfo("gh", "auth login --web")
             {
                 UseShellExecute = true, // launch a console window the user can interact with
             };

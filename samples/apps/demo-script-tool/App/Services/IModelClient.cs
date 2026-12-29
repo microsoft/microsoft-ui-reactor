@@ -5,9 +5,9 @@ using System.Threading.Tasks;
 namespace DemoScriptTool.App.Services;
 
 /// <summary>
-/// Streaming chat completion contract. <see cref="GithubModelsClient"/> is the
-/// production implementation; tests substitute a fake to drive deterministic
-/// token sequences.
+/// Streaming chat completion contract. <see cref="CopilotSdkClient"/> is the
+/// production implementation; a fake can stand in for it to supply
+/// deterministic token sequences.
 /// </summary>
 public interface IModelClient
 {
@@ -30,13 +30,12 @@ public interface IModelClient
     /// <c>gh auth refresh</c> so an SDK that snapshots its credentials at
     /// startup (e.g. <see cref="CopilotSdkClient"/>'s long-lived
     /// <c>CopilotClient</c>) actually picks up the new ones. Implementations
-    /// that read the token per-call (<see cref="GithubModelsClient"/>) can
-    /// no-op.
+    /// that read the token per-call can no-op.
     /// </summary>
     Task ResetAsync(CancellationToken ct);
 }
 
-/// <summary>Thrown when the GitHub Models API rejects the call as unauthenticated.</summary>
+/// <summary>Thrown when the model backend reports an authentication or authorization error.</summary>
 public sealed class AuthExpiredException : System.Exception
 {
     public AuthExpiredException(string message) : base(message) { }

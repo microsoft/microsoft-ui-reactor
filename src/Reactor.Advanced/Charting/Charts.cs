@@ -285,7 +285,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
 
     public Element ToElement()
     {
-        var chart = BuildElement(Data);
+        var chart = BuildElement(Data, out var pointPositions);
 
         // Wrap with keyboard navigator if interactive
         if (_interactive)
@@ -298,6 +298,8 @@ public sealed class ChartElement<T> : IChartAccessibilityData
                 chart, this, _width, _height, _disableKeyboard,
                 new Accessibility.ChartKeyboardOptions
                 {
+                    PointPosition = pointPositions is null ? null : (si, pi) =>
+                        si == 0 && pi >= 0 && pi < pointPositions.Length ? pointPositions[pi] : null,
                     OnPointInvoke = _onPointInvoke is { } handler
                         ? (si, pi) =>
                         {
@@ -328,8 +330,9 @@ public sealed class ChartElement<T> : IChartAccessibilityData
         return chart.ToElement();
     }
 
-    private Element BuildElement(IReadOnlyList<T> data)
+    private Element BuildElement(IReadOnlyList<T> data, out (double X, double Y)?[]? pointPositions)
     {
+        pointPositions = ChartType == ChartType.Bar ? new (double X, double Y)?[data.Count] : null;
         var chartName = _title ?? Localization.ReactorStrings.Get(Localization.ReactorStringKeys.ChartPlotArea);
         var structuralName = _title is null ? chartName : null;
         double plotLeft = _marginLeft, plotTop = _marginTop;
@@ -353,17 +356,31 @@ public sealed class ChartElement<T> : IChartAccessibilityData
         }
 
         var (xMin, xMax) = FiniteExtent(data, XAccessor);
-        var (yMin, yMax) = FiniteExtent(data, YAccessor);
+        var (yMin, yMax) = YDomain(data);
         var xScale = new LinearScale([xMin, xMax], [plotLeft, plotLeft + plotWidth]).Nice();
-        var yScale = new LinearScale([yMin, yMax], [plotTop + plotHeight, plotTop]).Nice();
+        var barLayout = ChartType == ChartType.Bar
+            ? BuildBarLayout(data, plotLeft, plotTop, plotWidth, plotHeight)
+            : default;
+        if (ChartType == ChartType.Bar)
+            pointPositions = barLayout.PointPositions;
+        var yScale = ChartType == ChartType.Bar ? barLayout.YScale :
+            new LinearScale([yMin, yMax], [plotTop + plotHeight, plotTop]).Nice();
 
         var canvas = D3Canvas(_width, _height,
             [.. _showGrid ? D3Grid(yScale, plotLeft, plotWidth) : [],
-             .. RenderData(data, xScale, yScale, plotLeft, plotTop, plotWidth, plotHeight),
-             .. _showAxes ? D3Axes(xScale, yScale, plotLeft, plotTop, plotWidth, plotHeight,
+             .. ChartType == ChartType.Bar ? RenderBars(barLayout.Bars) :
+                    RenderData(data, xScale, yScale, plotLeft, plotTop, plotWidth, plotHeight),
+             .. !_showAxes ? [] : ChartType == ChartType.Bar ?
+                D3AxesCore(barLayout.XTicks,
+                    x => barLayout.XScale.Map(x) + barLayout.XScale.Bandwidth / 2,
+                    yScale, plotLeft, plotTop, plotWidth, plotHeight,
                     xTickLabel: _xTickLabelView, yTickLabel: _yTickLabelView,
                     xTickInteractive: _xTickInteractive, yTickInteractive: _yTickInteractive,
-                    xTickName: _xTickName, yTickName: _yTickName) : []]);
+                    xTickName: _xTickName, yTickName: _yTickName, centerXLabels: true) :
+                D3Axes(xScale, yScale, plotLeft, plotTop, plotWidth, plotHeight,
+                    xTickLabel: _xTickLabelView, yTickLabel: _yTickLabelView,
+                    xTickInteractive: _xTickInteractive, yTickInteractive: _yTickInteractive,
+                    xTickName: _xTickName, yTickName: _yTickName)]);
 
         if (_onReady is { } cb)
             canvas = canvas.Set(c => cb(new ChartHandle<T>(c)));
@@ -419,7 +436,6 @@ public sealed class ChartElement<T> : IChartAccessibilityData
         return ChartType switch
         {
             ChartType.Line => RenderLine(data, xScale, yScale),
-            ChartType.Bar => RenderBars(data, xScale, yScale, plotTop, plotWidth, plotHeight),
             ChartType.Area => RenderArea(data, xScale, yScale, plotTop, plotHeight),
             _ => [],
         };
@@ -430,6 +446,12 @@ public sealed class ChartElement<T> : IChartAccessibilityData
     // from finite samples only; the invalid rows stay in the data and FiniteDefined gaps them.
     private static (double min, double max) FiniteExtent(IEnumerable<T> data, Func<T, double> accessor) =>
         D3Extent.Extent(data, d => accessor(d) is var v && double.IsFinite(v) ? v : double.NaN);
+
+    private (double min, double max) YDomain(IReadOnlyList<T> data)
+    {
+        var (min, max) = FiniteExtent(data, YAccessor);
+        return ChartType == ChartType.Bar ? (Math.Min(0, min), Math.Max(0, max)) : (min, max);
+    }
 
     // Non-finite samples, and points that map to a non-finite coordinate, become gaps, as with
     // D3's line.defined; otherwise the path markup is rejected and nothing is drawn. The raw values
@@ -469,18 +491,42 @@ public sealed class ChartElement<T> : IChartAccessibilityData
         ];
     }
 
-    private Element[] RenderBars(IReadOnlyList<T> data, LinearScale xScale, LinearScale yScale,
-        double plotTop, double plotWidth, double plotHeight)
+    internal (BandScale<double> XScale, LinearScale YScale, double[] XTicks,
+        (double X, double Y)?[] PointPositions,
+        (int Index, double X, double Y, double Width, double Height)[] Bars) BuildBarLayout(
+        IReadOnlyList<T> data, double plotLeft, double plotTop, double plotWidth, double plotHeight)
     {
-        double barW = Math.Max(1, plotWidth / data.Count * 0.8);
-        double baseline = plotTop + plotHeight;
-        var fillBrush = Brush(_fill);
-        return data.Select((d, i) =>
+        var xs = new BandScale<double>()
+            .SetDomain(data.Select(XAccessor).Where(double.IsFinite).ToArray())
+            .SetRange(plotLeft, plotLeft + plotWidth)
+            .SetPaddingInner(0.2).SetPaddingOuter(0.1);
+        var (min, max) = YDomain(data);
+        var ys = new LinearScale([min, max], [plotTop + plotHeight, plotTop]).Nice();
+        double baseline = ys.Map(0);
+        var bars = new List<(int Index, double X, double Y, double Width, double Height)>();
+        var positions = new (double X, double Y)?[data.Count];
+        for (int i = 0; i < data.Count; i++)
         {
-            double cx = xScale.Map(XAccessor(d)), cy = yScale.Map(YAccessor(d));
-            return (Element)(D3Rect(cx - barW / 2, cy, barW, Math.Max(0, baseline - cy))
-                with { Fill = fillBrush, RadiusX = 2, RadiusY = 2, Key = $"bar-{i}" });
-        }).ToArray();
+            double x = XAccessor(data[i]), y = YAccessor(data[i]);
+            if (!double.IsFinite(x) || !double.IsFinite(y))
+                continue;
+            double left = xs.Map(x), endpoint = ys.Map(y);
+            if (!double.IsFinite(left) || !double.IsFinite(endpoint) || !double.IsFinite(baseline))
+                continue;
+            bars.Add((i, left, Math.Min(baseline, endpoint), xs.Bandwidth, Math.Abs(baseline - endpoint)));
+            positions[i] = (left + xs.Bandwidth / 2, endpoint);
+        }
+        var domain = xs.Domain;
+        int tickStride = Math.Max(1, (int)Math.Min(domain.Length, Math.Ceiling(40 / xs.Step)));
+        var ticks = domain.Where((_, i) => i % tickStride == 0).ToArray();
+        return (xs, ys, ticks, positions, bars.ToArray());
+    }
+
+    private Element[] RenderBars((int Index, double X, double Y, double Width, double Height)[] bars)
+    {
+        var fillBrush = Brush(_fill);
+        return bars.Select(b => (Element)(D3Rect(b.X, b.Y, b.Width, b.Height)
+            with { Fill = fillBrush, RadiusX = 2, RadiusY = 2, Key = $"bar-{b.Index}" })).ToArray();
     }
 
     internal static SolidColorBrush ColorToBrush(string color) { var c = D3Color.Parse(color); return new SolidColorBrush(global::Windows.UI.Color.FromArgb((byte)(c.Opacity * 255), c.R, c.G, c.B)); }
@@ -525,7 +571,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
             if (Data.Count == 0) return [];
 
             var (xMin, xMax) = FiniteExtent(Data, XAccessor);
-            var (yMin, yMax) = FiniteExtent(Data, YAccessor);
+            var (yMin, yMax) = YDomain(Data);
 
             return [
                 new ChartAxisDescriptor(ChartAxisType.X, _xAxisLabel, xMin, xMax, _xUnits),
