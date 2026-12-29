@@ -6,8 +6,8 @@ namespace DemoScriptTool.App.Services;
 
 /// <summary>
 /// Streaming chat completion contract. <see cref="CopilotSdkClient"/> is the
-/// production implementation; tests substitute a fake to drive deterministic
-/// token sequences.
+/// production implementation; a fake can stand in for it to supply
+/// deterministic token sequences.
 /// </summary>
 public interface IModelClient
 {
