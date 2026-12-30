@@ -101,7 +101,7 @@ internal static class HostingCoverageFixtures
 
             // Standalone ReactorHostControl isn't a host Harness.Render() drains,
             // so Harness.Render() can't wait on its render loop directly — give it
-            // wall-clock time, same as the sibling Component / Factory fixtures.
+            // wall-clock time, same as the sibling Component fixture.
             var container = new Border { Child = hostControl };
             H.SetContent(container);
             await Harness.Render(200);
@@ -150,16 +150,14 @@ internal static class HostingCoverageFixtures
                 Props = "test-value",
             };
 
-            // Adding to visual tree triggers Loaded → OnLoaded → Mount.
-            // The Loaded event fires asynchronously after the visual tree processes
-            // the addition. Use extra delay to ensure the mount + render completes
-            // (Harness.Render() doesn't drain this host control).
+            // Adding to the visual tree triggers Loaded → OnLoaded → Mount.
+            var settle = LoadedRootSettle.Attach(hostControl);
             var container = new Border { Child = hostControl };
             H.SetContent(container);
-            await Harness.Render(200);
+            await settle.WaitAsync();
 
             var text = FindInContainer<TextBlock>(hostControl, tb => tb.Text?.StartsWith("WithProps:") == true);
-            H.Check("HostCtrlFactory_Mounted", text is not null);
+            H.Check("HostCtrlFactory_Mounted", text is not null, settle.ToString());
             H.Check("HostCtrlFactory_PropsApplied", text?.Text == "WithProps:test-value");
 
             hostControl.Dispose();
@@ -183,13 +181,15 @@ internal static class HostingCoverageFixtures
             H.Check("HostCtrlXamlType_ParsedFromMarkup",
                 hostControl.ComponentType == typeof(XamlDeclaredHostComponent));
 
+            var settle = LoadedRootSettle.Attach(hostControl);
             H.SetContent(panel);
-            await Harness.Render(200);
+            await settle.WaitAsync();
 
             H.Check("HostCtrlXamlType_NoError",
                 FindInContainer<TextBlock>(hostControl, tb => tb.Text?.StartsWith("Render error:") == true) is null);
             var text = FindInContainer<TextBlock>(hostControl, tb => tb.Text?.StartsWith("XamlDeclared:") == true);
-            H.Check("HostCtrlXamlType_MountedWithMarkupProps", text?.Text == "XamlDeclared:from-markup:0");
+            H.Check("HostCtrlXamlType_MountedWithMarkupProps", text?.Text == "XamlDeclared:from-markup:0",
+                $"text={text?.Text ?? "null"} {settle}");
 
             var btn = FindInContainer<Button>(hostControl, b => b.Content is string s && s == "XamlDeclaredInc");
             if (btn is not null)
@@ -221,12 +221,13 @@ internal static class HostingCoverageFixtures
         {
             var hostControl = new ReactorHostControl { ComponentType = typeof(PropsComponent) };
 
+            var settle = LoadedRootSettle.Attach(hostControl);
             var container = new Border { Child = hostControl };
             H.SetContent(container);
-            await Harness.Render(200);
+            await settle.WaitAsync();
 
             var header = FindInContainer<TextBlock>(hostControl, tb => tb.Text?.StartsWith("Render error:") == true);
-            H.Check("HostCtrlCodeOnlyType_ErrorShown", header is not null);
+            H.Check("HostCtrlCodeOnlyType_ErrorShown", header is not null, settle.ToString());
             H.Check("HostCtrlCodeOnlyType_ErrorNamesFix",
                 header?.Text?.Contains("no XAML activation info", StringComparison.Ordinal) == true
                 && header.Text.Contains("ComponentFactory", StringComparison.Ordinal));
@@ -656,6 +657,40 @@ internal static class HostingCoverageFixtures
             }
             H.Check("Preview_ReadCappedThrows", cappedThrows);
         }
+    }
+
+    // ── Helper: settle a host control whose root is created in Loaded ───────
+    //
+    // A ComponentFactory / ComponentType root is created by the control's own Loaded
+    // handler. WinUI raises Loaded on a later tick, not from UpdateLayout, so the mount can
+    // land after every Harness.Render pass and any fixed delay on a loaded runner (issue
+    // #1998). Wait for the control to show content (its root, or the activation-error
+    // fallback), then drain its render loop, which Harness.Render doesn't, and lay it out.
+    // The checks that follow still fail if nothing ever mounts.
+
+    private sealed class LoadedRootSettle
+    {
+        private readonly ReactorHostControl _host;
+        private bool _loaded;
+        private bool _mounted;
+
+        private LoadedRootSettle(ReactorHostControl host) => _host = host;
+
+        public static LoadedRootSettle Attach(ReactorHostControl host)
+        {
+            var settle = new LoadedRootSettle(host);
+            host.Loaded += (_, _) => settle._loaded = true;
+            return settle;
+        }
+
+        public async Task WaitAsync(int timeoutMs = 10_000)
+        {
+            _mounted = await Harness.WaitForWithin(() => _host.Content is not null, timeoutMs);
+            await _host.WaitForIdleAsync();
+            await Harness.Render();
+        }
+
+        public override string ToString() => $"loaded={_loaded} mounted={_mounted} idle={_host.IsIdle}";
     }
 
     // ── Helper: find controls within a specific ReactorHostControl ──────────
