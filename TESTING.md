@@ -1044,7 +1044,8 @@ The automated tests prove the derivation is *distinct* — different layouts yie
 names and different alias stubs, and one layout is stable across reruns. They do not prove Windows
 then keeps two such registrations and two alias stubs alive **at the same time**, because the
 automated tiers only ever register one package per run. That last step is a machine-level fact, so
-it is checked by hand when the derivation or the registration path changes. Tracked as #1264.
+it is checked by hand when the derivation or the registration path changes. An automated check was
+considered and declined as not worth its cost (#1264).
 
 Roughly ten minutes, and it needs Developer Mode plus a second checkout:
 
