@@ -344,6 +344,40 @@ public class LayoutModifiersTests
     }
 
     [Fact]
+    public void Repeated_Spacing_Reuses_Only_The_Layout_And_Preserves_Other_Modifiers()
+    {
+        var source = new TestElement("cell") { Modifiers = new TaggedModifiers("custom") { FontSize = 13 } };
+        var first = source.Padding(2, 1);
+        var margin = source.Margin(2, 1);
+        var bare = new TestElement("second");
+        var next = bare.Padding(2, 1, 2, 1);
+        Assert.Same(first.Modifiers!.Layout, next.Modifiers!.Layout);
+        Assert.Same(margin.Modifiers!.Layout, bare.Margin(new Thickness(2, 1, 2, 1)).Modifiers!.Layout);
+        Assert.Null(margin.Modifiers.Padding);
+        Assert.Null(next.Modifiers.Margin);
+        Assert.Null(next.Modifiers.FontSize);
+        Assert.Equal(13, Assert.IsType<TaggedModifiers>(first.Modifiers).FontSize);
+        Assert.Equal(new Thickness(2, 1, 2, 1), first.Margin(9).Modifiers!.Padding);
+        Assert.Null(first.Modifiers.Margin);
+        Assert.True(Measure(() => source.Padding(2, 1)) < Measure(() => source with
+        {
+            Modifiers = source.Modifiers with { Layout = new LayoutModifiers { Padding = new Thickness(2, 1, 2, 1) } },
+        }));
+    }
+
+    [Fact]
+    public void Spacing_Cache_Preserves_The_Exact_Requested_Values()
+    {
+        var source = new TestElement("cell");
+        var prior = source.Margin(0);
+        var negative = source.Margin(bottom: -0.0);
+        Assert.True(double.IsNegative(negative.Modifiers!.Margin!.Value.Bottom));
+        Assert.False(double.IsNegative(prior.Modifiers!.Margin!.Value.Bottom));
+        Assert.Equal(new Thickness(1, 2, 3, 4), source.Padding(1, 2, 3, 4).Modifiers!.Padding);
+        Assert.Equal(new Thickness(1, 2, 5, 4), source.Padding(1, 2, 5, 4).Modifiers!.Padding);
+    }
+
+    [Fact]
     public void Fluent_Layout_Updates_Allocate_Only_The_Returned_Records()
     {
         var source = new TestElement("cell")
