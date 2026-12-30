@@ -1199,6 +1199,7 @@ internal static class SelfTestFixtureRegistry
         ("CompositorTransitions_StaggerUpdated", static harness => new CompositorTransitionFixtures.StaggerUpdated(harness)),
         ("CompositorTransitions_NavigationWrites", static harness => new CompositorTransitionFixtures.NavigationWrites(harness)),
         ("CompositorTransitions_EnterWithTransition", static harness => new CompositorTransitionFixtures.EnterWithTransition(harness)),
+        ("CompositorTransitions_WrapperMountOrder", static harness => new CompositorTransitionFixtures.WrapperMountOrder(harness)),
         ("CompositorTransitions_Diagnostic", static harness => new CompositorTransitionFixtures.Diagnostic(harness)),
         ("TransformsOnVisual_LazyHandoff", static harness => new TransformsOnVisualFixtures.LazyHandoff(harness)),
         ("TransformsOnVisual_Channel", static harness => new TransformsOnVisualFixtures.Channel(harness)),

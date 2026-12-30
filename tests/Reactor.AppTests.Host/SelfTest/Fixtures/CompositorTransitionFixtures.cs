@@ -595,6 +595,67 @@ internal static class CompositorTransitionFixtures
     }
 
     /// <summary>
+    /// A wrapper sharing its target's control (a flyout decorator, a keyed <c>Memo</c>) writes its
+    /// modifiers before the target's motion starts, on mount and when an update remounts the target.
+    /// So the wrapper's <c>.Scale()</c> neither stops the target's enter nor animates through the
+    /// target's <c>.ScaleTransition()</c>, and the enter starts relative to it. The unwrapped
+    /// element is the positive control.
+    /// </summary>
+    internal sealed class WrapperMountOrder(Harness h) : TransitionFixture(h, "CompositorTransitions_WrapperMountOrder")
+    {
+        private static readonly (string Name, Func<Element, Element> Wrap)[] Wrappers =
+        [
+            ("Direct", static e => e),
+            ("Flyout", static e => Flyout(e, TextBlock("content"))),
+            ("MenuFlyout", static e => MenuFlyout(e, MenuItem("item"))),
+            ("Memo", static e => Memo("key", () => e)),
+            ("FlyoutOverMemo", static e => Flyout(Memo("key", () => e), TextBlock("content"))),
+            ("MemoOverFlyout", static e => Memo("key", () => Flyout(e, TextBlock("content")))),
+        ];
+
+        protected override async Task Run()
+        {
+            foreach (var (name, wrap) in Wrappers)
+            {
+                await Mount(wrap(Entering()).Scale(1.2f));
+                CheckEnter(name);
+                await Mount(wrap(Target().ScaleTransition(Vector(Long))).Scale(1.2f));
+                CheckNoMotion(name);
+            }
+
+            // The flyout updates in place and remounts its target, whose type changed.
+            await Mount(Flyout(TextBlock("old"), TextBlock("content")).Scale(1.2f));
+            await Update(Flyout(Entering(), TextBlock("content")).Scale(1.2f));
+            CheckEnter("ReplacedTarget");
+            await Mount(Flyout(TextBlock("old"), TextBlock("content")).Scale(1.2f));
+            await Update(Flyout(Target().ScaleTransition(Vector(Long)), TextBlock("content")).Scale(1.2f));
+            CheckNoMotion("ReplacedTarget");
+        }
+
+        private static Element Entering()
+            => Target().Transition(Animation.Transition.Scale(0.5f), Animation.Curve.Linear(60000));
+
+        private void CheckEnter(string name)
+        {
+            var visual = Visual;
+            bool running = TransformsMatrixRecorder.Controller(visual, "Scale") is not null;
+            // The getter returns the last value written: the enter's start, half of the declared 1.2.
+            H.Check($"{Name}_{name}_EnterRunsFromHalf", running && Near(visual.Scale.X, 0.6f),
+                $"running={running} start={visual.Scale.X:F3}");
+            visual.StopAnimation("Scale");
+        }
+
+        private void CheckNoMotion(string name)
+        {
+            var visual = Visual;
+            bool running = TransformsMatrixRecorder.Controller(visual, "Scale") is not null;
+            // The key must be there, or nothing could have animated.
+            H.Check($"{Name}_{name}_MountDoesNotAnimate", !running && Near(visual.Scale.X, 1.2f) && Keys() == "Scale",
+                $"running={running} scale={visual.Scale.X:F3} keys={Keys()}");
+        }
+    }
+
+    /// <summary>
     /// A child's transition key keeps its <c>.Stagger()</c> delay while the stagger stays, so a write
     /// in an update starts staggered, and dropping the stagger clears the delay before the children
     /// write that update's values.

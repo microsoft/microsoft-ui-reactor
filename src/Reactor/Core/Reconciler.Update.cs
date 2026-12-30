@@ -289,7 +289,11 @@ public sealed partial class Reconciler
         // A keyed Memo or flyout decorator updates what it wraps one layer deeper on the same
         // control; anything else starts the elements it updates at depth 0 (see FlyoutLayer).
         int sharedLayerDepth = _sharedLayerDepth;
-        _sharedLayerDepth = WrapsSharedLayer(newEl) ? sharedLayerDepth + 1 : 0;
+        bool wrapsSharedLayer = WrapsSharedLayer(newEl);
+        _sharedLayerDepth = wrapsSharedLayer ? sharedLayerDepth + 1 : 0;
+        // Collects the motion of a target this layer remounts, until its modifiers are written.
+        var outerPendingMotion = _pendingMotion;
+        if (wrapsSharedLayer) _pendingMotion = null;
 
         UIElement? result;
         bool registeredType = false;
@@ -794,6 +798,8 @@ public sealed partial class Reconciler
         if ((newEl.ResourceOverrides is not null || oldEl.ResourceOverrides is not null) && target is FrameworkElement resFe)
             ApplyResourceOverrides(resFe, oldEl.ResourceOverrides, newEl.ResourceOverrides, effectiveTheme);
 
+        if (wrapsSharedLayer) StartPendingMotion();
+
         // Theme transitions apply after the update. Implicit transitions already ran before the
         // setters (spec 066 §6.3). A replaced control is new to this layer: its inner layers just
         // mounted it, so this layer claims as Mount does, at slot 0 above their claims (§6.1).
@@ -895,6 +901,7 @@ public sealed partial class Reconciler
             }
             _reconcilingElement = prevReconcilingElement;
             _sharedLayerDepth = sharedLayerDepth;
+            if (wrapsSharedLayer) _pendingMotion = outerPendingMotion;
             if (themeChanged)
                 ExitThemeChange();
             if (providerChanged)
