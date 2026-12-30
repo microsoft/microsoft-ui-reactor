@@ -273,11 +273,12 @@ public sealed partial class Reconciler
             wrappedMemo.MemoWrapsDecorator = false;
 
         // Inside a keyed Memo or flyout decorator, the layers above still have modifiers to write on this
-        // control, so motion waits for them. A layer without motion joins a waiting chain too, because it
-        // has to shift the claims made under it.
+        // control, so motion waits for them. A layer without motion joins a waiting chain too, and so does
+        // one whose .OnMount already started the chain, because it has to shift the claims made under it.
         if (sharedLayerDepth > 0)
         {
-            if (control is not null && (DeclaresMotion(element) || _pendingMotion is { Count: > 0 }))
+            if (control is not null && (DeclaresMotion(element) || _pendingMotion is { Count: > 0 }
+                || _lastClaimFrame > mountFrame))
                 (_pendingMotion ??= []).Add(new(control, element, mountFrame, staggerIdx, staggerDly));
         }
         else
@@ -343,6 +344,23 @@ public sealed partial class Reconciler
         if (_pendingMotion is not { } pending) return;
         _pendingMotion = null;
         foreach (var motion in pending) StartMountMotion(motion);
+    }
+
+    /// <summary>
+    /// Starts the waiting motion of the layers under a wrapper before the wrapper's <c>.OnMount</c>
+    /// runs, so what the callback writes replaces that motion (#1682). Other controls (a flyout's
+    /// content mounts while its target waits) keep waiting.
+    /// </summary>
+    private void StartPendingMotionBeforeCallback(UIElement control)
+    {
+        if (_pendingMotion is not { Count: > 0 } pending) return;
+        for (int i = 0; i < pending.Count;)
+        {
+            if (!ReferenceEquals(pending[i].Control, control)) { i++; continue; }
+            var motion = pending[i];
+            pending.RemoveAt(i);
+            StartMountMotion(motion);
+        }
     }
 
     /// <summary>

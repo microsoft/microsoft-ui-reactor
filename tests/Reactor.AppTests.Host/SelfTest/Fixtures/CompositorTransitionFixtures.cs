@@ -607,6 +607,7 @@ internal static class CompositorTransitionFixtures
         [
             ("Direct", static e => e),
             ("Flyout", static e => Flyout(e, TextBlock("content"))),
+            ("FlyoutOnMount", static e => Flyout(e, TextBlock("content").OnMount(static _ => { })).OnMount(static _ => { })),
             ("MenuFlyout", static e => MenuFlyout(e, MenuItem("item"))),
             ("Memo", static e => Memo("key", () => e)),
             ("FlyoutOverMemo", static e => Flyout(Memo("key", () => e), TextBlock("content"))),

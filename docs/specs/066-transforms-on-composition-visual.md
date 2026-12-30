@@ -389,7 +389,8 @@ transition policy runs **before** setters and modifier writes, both releases and
 reduced-motion gate. That also gives XAML parity for attach-and-write in one reconcile (F3b, F3c). On
 mount the order stays as it is (modifiers, then transitions), so a declared initial value should not
 animate in. That covers every layer sharing the control: what an element inside a keyed `Memo` or flyout
-decorator declares about motion starts after the outermost layer has written its modifiers. That's unmeasured, though. Every spike probe attached the transition before writing, and
+decorator declares about motion starts after the outermost layer has written its modifiers.
+A wrapper's `.OnMount` still runs after the motion under it started, so what the callback writes replaces it. That's unmeasured, though. Every spike probe attached the transition before writing, and
 Reactor's mount writes first. Layer V adds a write-then-attach probe (in the same tick, before entering
 the tree) for both XAML on `main` and the compositor path. If they differ, it gets a §9 row before
 layer 2 lands. §12 tests removal and addition together with a value change in the same reconcile.
