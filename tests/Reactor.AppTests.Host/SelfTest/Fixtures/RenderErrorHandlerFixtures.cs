@@ -1568,12 +1568,13 @@ internal static class RenderErrorHandlerFixtures
                 ComponentFactory = () => throw new InvalidOperationException("activation boom"),
                 RenderErrorHandler = Recording(log, _ => Component<StatefulFallback, CountSetterSink>(sink)),
             };
+            var settle = LoadedRootSettle.Attach(control);
             H.SetContent(control);
-            await Harness.Render(50);
+            await settle.WaitAsync();
             H.Check("RenderErrorHandler_Activation_FallbackShown",
                 H.FindText("StatefulFallback:0") is not null && log.Count == 1
                     && log[0].Source == RenderErrorSource.RootRender && log[0].Exception.Message == "activation boom",
-                Sources(log));
+                $"{Sources(log)} {settle}");
 
             sink.Set?.Invoke(1);
             await Harness.Render(50);

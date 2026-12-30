@@ -659,40 +659,6 @@ internal static class HostingCoverageFixtures
         }
     }
 
-    // ── Helper: settle a host control whose root is created in Loaded ───────
-    //
-    // A ComponentFactory / ComponentType root is created by the control's own Loaded
-    // handler. WinUI raises Loaded on a later tick, not from UpdateLayout, so the mount can
-    // land after every Harness.Render pass and any fixed delay on a loaded runner (issue
-    // #1998). Wait for the control to show content (its root, or the activation-error
-    // fallback), then drain its render loop, which Harness.Render doesn't, and lay it out.
-    // The checks that follow still fail if nothing ever mounts.
-
-    private sealed class LoadedRootSettle
-    {
-        private readonly ReactorHostControl _host;
-        private bool _loaded;
-        private bool _mounted;
-
-        private LoadedRootSettle(ReactorHostControl host) => _host = host;
-
-        public static LoadedRootSettle Attach(ReactorHostControl host)
-        {
-            var settle = new LoadedRootSettle(host);
-            host.Loaded += (_, _) => settle._loaded = true;
-            return settle;
-        }
-
-        public async Task WaitAsync(int timeoutMs = 10_000)
-        {
-            _mounted = await Harness.WaitForWithin(() => _host.Content is not null, timeoutMs);
-            await _host.WaitForIdleAsync();
-            await Harness.Render();
-        }
-
-        public override string ToString() => $"loaded={_loaded} mounted={_mounted} idle={_host.IsIdle}";
-    }
-
     // ── Helper: find controls within a specific ReactorHostControl ──────────
 
     private static T? FindInContainer<T>(DependencyObject root, Func<T, bool> predicate)
