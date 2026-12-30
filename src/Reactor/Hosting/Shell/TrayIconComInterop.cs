@@ -11,6 +11,7 @@ internal static class TrayIconComInterop
     public const uint NIM_ADD    = 0x00000000;
     public const uint NIM_MODIFY = 0x00000001;
     public const uint NIM_DELETE = 0x00000002;
+    public const uint NIM_SETFOCUS = 0x00000003;
     public const uint NIM_SETVERSION = 0x00000004;
 
     public const uint NIF_MESSAGE = 0x00000001;
@@ -101,4 +102,50 @@ internal static class TrayIconComInterop
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetCursorPos(out POINT lpPoint);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NOTIFYICONIDENTIFIER { public uint cbSize; public nint hWnd; public uint uID; public Guid guidItem; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int left; public int top; public int right; public int bottom; }
+
+    [DllImport("shell32.dll")]
+    private static extern int Shell_NotifyIconGetRect(ref NOTIFYICONIDENTIFIER identifier, out RECT iconLocation);
+
+    /// <summary>
+    /// Where the shell shows the icon, or null when it can't tell. For an icon in the closed overflow
+    /// this is the button that opens it.
+    /// </summary>
+    public static global::Windows.Graphics.RectInt32? GetIconRect(nint hwnd, uint id)
+    {
+        var identifier = new NOTIFYICONIDENTIFIER
+        {
+            cbSize = (uint)Marshal.SizeOf<NOTIFYICONIDENTIFIER>(),
+            hWnd = hwnd,
+            uID = id,
+        };
+        return Shell_NotifyIconGetRect(ref identifier, out var rect) == 0
+            ? new global::Windows.Graphics.RectInt32(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
+            : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CURSORINFO { public int cbSize; public uint flags; public nint hCursor; public POINT ptScreenPos; }
+
+    private const uint CURSOR_SUPPRESSED = 0x00000002;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorInfo(ref CURSORINFO pci);
+
+    /// <summary>
+    /// Whether the user is on touch or pen: Windows hides the mouse cursor from the first contact until
+    /// the mouse moves again. It can do so later than the shell's tray callback, and show the cursor
+    /// again for a moment in between, so <see cref="TrayDigitizerInput"/> is asked first.
+    /// </summary>
+    public static bool IsCursorSuppressed()
+    {
+        var info = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+        return GetCursorInfo(ref info) && (info.flags & CURSOR_SUPPRESSED) != 0;
+    }
 }

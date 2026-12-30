@@ -110,14 +110,20 @@ class WindowsDemo : Component
             Tooltip: "Reactor TestApp — WindowsDemo tab",
             Key: WindowKey.Of("testapp-tray")));
 
-        // Subscribe once: clicking the tray icon flashes the keyed window
-        // open. UseEffect cleanup unsubscribes on unmount / when `tray`
+        // Subscribe once: clicking the tray icon opens the keyed window, and
+        // right-clicking it shows a native menu. UseEffect cleanup unsubscribes on unmount / when `tray`
         // changes identity.
         UseEffect(() =>
         {
             if (tray is null) return () => { };
             EventHandler onClick = (_, _) => setShowSecondary(true);
-            EventHandler onRight = (_, _) => setShowSecondary(false);
+            EventHandler onRight = (_, _) => tray.ShowFlyout(MenuItems(
+                MenuItem("Open keyed window", () => setShowSecondary(true)),
+                MenuItem("Close keyed window", () => setShowSecondary(false)),
+                MenuSubItem("More",
+                    MenuItem("Bring TestApp to the front", () => ReactorApp.PrimaryWindow?.Activate())),
+                MenuSeparator(),
+                MenuItem("Quit", () => ReactorApp.Exit())));
             tray.Click += onClick;
             tray.RightClick += onRight;
             return () =>
@@ -192,7 +198,7 @@ class WindowsDemo : Component
                     ? "Tray icon not available — UI dispatcher missing or shell COM unavailable."
                     : $"Tray icon registered — id={tray.Id}, key={tray.Key}")
                     .Foreground(TertiaryText),
-                TextBlock("Left-click the icon: opens the keyed window above. Right-click: closes it.")
+                TextBlock("Left-click the icon: opens the keyed window above. Right-click: shows a menu.")
                     .Foreground(TertiaryText),
                 TextBlock($"Icon source: {trayIconPath}")
                     .Foreground(TertiaryText)

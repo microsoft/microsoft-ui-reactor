@@ -28,6 +28,11 @@ Conventions for contributors:
 
 ### Added
 
+- **`ReactorTrayIcon.ShowFlyout(MenuItems(...))` opens a native `MenuFlyout` (spec 036
+  §11.4, issue #1978).** It has submenus, keyboard navigation and menu roles, and sizes to its items;
+  before, it showed a render error. Item callbacks run after the menu has closed. Other elements still
+  open in the flyout window.
+
 ### Changed
 
 ### Deprecated
@@ -36,6 +41,8 @@ Conventions for contributors:
 
 ### Fixed
 
+- `ReactorTrayIcon.ShowFlyout` opens where the icon was tapped or activated with the keyboard, not at
+  the mouse cursor, which those leave where it was (spec 036 §11.4, issue #1978).
 - **Closed `CommandBarFlyout` commands survive garbage collection (issue #1957).**
   A full or allocation-driven gen2 collection while the flyout was closed could
   clear command labels and make `ShowAt` fail with `COMException` 0x80004005.
