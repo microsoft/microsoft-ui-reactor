@@ -1047,20 +1047,26 @@ internal static class ModifierEmitter
 
     private static string StorageField(string name) => "_" + char.ToLowerInvariant(name[0]) + name[1..];
 
-    // Separate the presence flags from the values so the CLR can pack them together
-    // instead of padding every Nullable<double> to 16 bytes. Do not reserve a sentinel:
-    // even zero, NaN and the default enum values are distinct from an absent modifier.
+    // A shared mask preserves every payload, including zero, NaN and undefined enum values.
     private static void EmitInlineValues(StringBuilder sb, List<ModifierSlot> slots)
     {
-        foreach (var slot in slots.Where(s => s.Bucket == ModifierBucket.Layout && ColdGroup(s) is null && s.ClrType != "bool"))
+        var inline = slots.Where(s => s.Bucket == ModifierBucket.Layout && ColdGroup(s) is null && s.ClrType != "bool").ToList();
+        if (inline.Count == 0) return;
+        if (inline.Count > 16) throw new InvalidOperationException("Widen the LayoutModifiers presence mask.");
+
+        sb.Append("    [global::System.Flags]\n    private enum Present : ushort\n    {\n");
+        for (int i = 0; i < inline.Count; i++)
+            sb.Append($"        {inline[i].Name} = 1 << {i},\n");
+        sb.Append("    }\n    private readonly Present _present;\n");
+        foreach (var slot in inline)
         {
             var field = StorageField(slot.Name);
             var type = Global(slot.ClrType);
             sb.Append($"    private readonly {type} {field};\n");
-            sb.Append($"    private readonly bool _has{slot.Name};\n");
             sb.Append($"    public partial {type}? {slot.Name}\n    {{\n");
-            sb.Append($"        get => _has{slot.Name} ? {field} : null;\n");
-            sb.Append($"        init {{ {field} = value.GetValueOrDefault(); _has{slot.Name} = value.HasValue; }}\n    }}\n");
+            sb.Append($"        get => (_present & Present.{slot.Name}) != 0 ? {field} : null;\n");
+            sb.Append($"        init\n        {{\n            {field} = value.GetValueOrDefault();\n");
+            sb.Append($"            _present = value.HasValue ? _present | Present.{slot.Name} : _present & ~Present.{slot.Name};\n        }}\n    }}\n");
         }
     }
 

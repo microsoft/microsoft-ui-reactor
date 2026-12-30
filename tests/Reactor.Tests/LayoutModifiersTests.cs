@@ -211,7 +211,7 @@ public class LayoutModifiersTests
     public void Empty_Modifier_Records_Stay_At_Their_Measured_Sizes()
     {
         Check(static () => new ElementModifiers(), 168);
-        Check(static () => new LayoutModifiers(), 176);
+        Check(static () => new LayoutModifiers(), 160);
         Check(static () => new VisualModifiers(), 72);
 
         static void Check<T>(Func<T> build, int expected) where T : class
@@ -238,6 +238,12 @@ public class LayoutModifiersTests
         Assert.NotEqual(empty, empty with { RequestedTheme = ElementTheme.Default });
         Assert.Equal(sized, sized.Merge(empty));
         Assert.True(double.IsNaN(sized.Width!.Value));
+        var partial = sized with { Width = null, Padding = null };
+        Assert.Null(partial.Width);
+        Assert.Null(partial.Padding);
+        Assert.Equal(0, partial.Height);
+        Assert.Equal(ElementTheme.Default, partial.RequestedTheme);
+        Assert.Equal(sized, partial with { Width = double.NaN, Padding = default(Thickness) });
         var cleared = sized with
         {
             Width = null, Height = null, MinWidth = null, MaxWidth = null, Padding = null, RequestedTheme = null,

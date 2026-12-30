@@ -110,9 +110,9 @@ Flat describes the API, not the memory layout. A cell that sets only
 `Padding` and `Foreground` shares empty storage for routed handlers,
 interactions, tooltips and flyouts, lifecycle callbacks, control options,
 logical insets, transforms and border geometry. On x64, an empty
-`ElementModifiers` allocates 168 bytes, `LayoutModifiers` 176 bytes and
-`VisualModifiers` 72 bytes. Common layout values stay inline, with their
-presence flags stored separately so `0` and `null` remain distinct without
+`ElementModifiers` allocates 168 bytes, `LayoutModifiers` 160 bytes and
+`VisualModifiers` 72 bytes. Common layout values stay inline, with a shared
+bit mask for non-boolean values so `0` and `null` remain distinct without
 padding every nullable value. Writing a grouped property copies its group,
 leaving earlier records untouched. `Merge` combines a whole group at once,
 but each write in a record initializer can still allocate a copy. If the
