@@ -39,6 +39,7 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
     internal const string InterceptorNamespace = SourceMapPositions.InterceptorNamespace;
     private const string FactoriesMetadataName = "Microsoft.UI.Reactor.Factories";
     private const string ElementMetadataName = "Microsoft.UI.Reactor.Core.Element";
+    private const string ReactorSourceMapMetadataName = "Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap";
     private const string EmptyElementMetadataName = "Microsoft.UI.Reactor.Core.EmptyElement";
     private const string MenuFlyoutItemBaseMetadataName = "Microsoft.UI.Reactor.Core.MenuFlyoutItemBase";
     private const string AppBarItemBaseMetadataName = "Microsoft.UI.Reactor.Core.AppBarItemBase";
@@ -214,7 +215,9 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
         if (method.MethodKind != MethodKind.Ordinary) return null;
 
         // Same open-definition rule as TryDescribe: the interceptor restates the
-        // declared signature, never the caller's substituted type arguments.
+        // declared signature, never the caller's substituted type arguments (except where
+        // EmittableForm closes a constrained one).
+        var bound = method;
         method = method.OriginalDefinition;
 
         var owner = method.ContainingType?.ToDisplayString();
@@ -257,7 +260,7 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             filePath: ResolveMappedPath(lineSpan, invocation.SyntaxTree.FilePath),
             line: lineSpan.StartLinePosition.Line + 1,
             column: CallSiteColumn(invocation, lineSpan, ct),
-            signature: Signature.From(method, elementSymbol, emptyElementSymbol: null),
+            signature: Signature.From(EmittableForm(bound, compilation), method.Name, elementSymbol, emptyElementSymbol: null),
             isInstance: !method.IsStatic,
             returnsVoid: method.ReturnsVoid);
     }
@@ -291,12 +294,12 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
         sb.AppendLine("    file static class ReactorSourceMapRootMountInterceptors");
         sb.AppendLine("    {");
 
-        int index = 0;
+        var names = new InterceptorNames();
         foreach (var site in sites.Where(static s => s is not null))
         {
             var sig = site!.Signature;
             var mapped = ApplyPathMap(site.FilePath, pathMap);
-            var name = $"__ReactorRoot_{sig.MethodName}_{index}";
+            var name = names.Next("__ReactorRoot_", sig);
             var parameters = site.IsInstance
                 ? (sig.ParameterList.Length == 0 ? $"this {sig.OwnerType} __self" : $"this {sig.OwnerType} __self, {sig.ParameterList}")
                 : sig.ParameterList;
@@ -320,7 +323,6 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             sb.AppendLine("            }");
             sb.AppendLine("        }");
             sb.AppendLine();
-            index++;
         }
 
         sb.AppendLine("    }");
@@ -412,6 +414,9 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
         // record-typed argument) are checked against constraints the record does not satisfy
         // yet, so the candidate set here can differ from the real one. Declined, not guessed.
         if (wrappersInPlay && method.TypeArguments.Any(t => MentionsIncompleteWrapper(t, ctx.SemanticModel.Compilation))) return null;
+        // Kept for EmittableForm, the one place the signature may use the call's own type
+        // arguments: to avoid restating a constraint.
+        var bound = method;
         method = method.OriginalDefinition;
 
         // Only the Reactor DSL surface, plus (spec 010 mechanism 1) any static
@@ -566,10 +571,103 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             line: lineSpan.StartLinePosition.Line + 1,
             column: CallSiteColumn(invocation, lineSpan, ct),
             declaredName: DeclaredNameOf(invocation, ctx.SemanticModel, elementSymbol, ct),
-            signature: Signature.From(method, elementSymbol, compilation.GetTypeByMetadataName(EmptyElementMetadataName)),
+            signature: Signature.From(
+                // A speculative binding stood wrapper records in for Element, so its type
+                // arguments may not be the real ones.
+                EmittableForm(speculative ? method : bound, compilation),
+                method.Name, elementSymbol, compilation.GetTypeByMetadataName(EmptyElementMetadataName)),
             argumentStamps: speculative
                 ? DescribeArgumentStampsWithoutOperation(ctx.SemanticModel, invocation, method, elementSymbol, ct)
                 : DescribeArgumentStamps(ctx, invocation, method, elementSymbol, ct));
+    }
+
+    // ── Hot Reload ────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The method an interceptor for a call to <paramref name="bound"/> forwards to, and so
+    /// whose signature it restates: the open definition, unless that has a type constraint.
+    ///
+    /// <para>Hot Reload adds an interceptor for every call added while the app runs, and
+    /// Roslyn writes an added type parameter's constraints onto an unrelated one
+    /// (dotnet/roslyn#73448). The interceptor's own <c>T</c> ends up unconstrained, so calling
+    /// the constrained factory throws <c>VerificationException</c>. Only constraints that name
+    /// a type are affected (<c>struct</c> included: it is stored as <c>ValueType</c>);
+    /// <c>class</c> and <c>new()</c> are flags. Two ways to avoid one:</para>
+    /// <list type="bullet">
+    ///   <item><c>Component&lt;T&gt;</c> and <c>Component&lt;T, TProps&gt;</c> go through
+    ///   <c>ReactorSourceMap.CreateComponent</c>, which needs only <c>new()</c>. Components are
+    ///   often private nested types, which generated code cannot name.</item>
+    ///   <item>Anything else is intercepted by a non-generic method with the call's own type
+    ///   arguments written out, when generated code can name them all.</item>
+    /// </list>
+    /// <para>What remains (a constrained helper called with a private type) keeps its
+    /// constraints: it works in a build, and fails only when Hot Reload adds the call.</para>
+    /// </summary>
+    private static IMethodSymbol EmittableForm(IMethodSymbol bound, Compilation compilation)
+    {
+        var definition = bound.OriginalDefinition;
+        if (!definition.TypeParameters.Any(static tp =>
+                !tp.ConstraintTypes.IsEmpty || tp.HasValueTypeConstraint || tp.HasUnmanagedTypeConstraint))
+        {
+            return definition;
+        }
+
+        if (definition.Name == "Component"
+            && definition.ContainingType?.ToDisplayString() == FactoriesMetadataName
+            && compilation.GetTypeByMetadataName(ReactorSourceMapMetadataName) is { } sourceMap
+            && sourceMap.GetMembers("CreateComponent").OfType<IMethodSymbol>()
+                .FirstOrDefault(m => m.Arity == definition.Arity && m.Parameters.Length == definition.Parameters.Length) is { } create)
+        {
+            return create;
+        }
+
+        return bound.TypeArguments.All(a => CanBeNamedByGeneratedCode(a, compilation)) ? bound : definition;
+    }
+
+    private static bool CanBeNamedByGeneratedCode(ITypeSymbol type, Compilation compilation)
+    {
+        switch (type)
+        {
+            case IArrayTypeSymbol array:
+                return CanBeNamedByGeneratedCode(array.ElementType, compilation);
+            case INamedTypeSymbol { TypeKind: not TypeKind.Error, IsAnonymousType: false } named:
+                for (var t = named; t is not null; t = t.ContainingType)
+                {
+                    if (t.IsFileLocal || !t.TypeArguments.All(a => CanBeNamedByGeneratedCode(a, compilation))) return false;
+                    // Naming one of these is a diagnostic of its own, which the user may have
+                    // suppressed at the call but cannot suppress in a generated file.
+                    if (t.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() is
+                        "System.ObsoleteAttribute" or "System.Diagnostics.CodeAnalysis.ExperimentalAttribute")) return false;
+                }
+                // `global::` does not reach an assembly referenced only through an extern alias.
+                return compilation.IsSymbolAccessibleWithin(named, compilation.Assembly)
+                    && (compilation.GetMetadataReference(named.ContainingAssembly)?.Properties.Aliases is not { IsDefaultOrEmpty: false } aliases
+                        || aliases.Contains(MetadataReferenceProperties.GlobalAlias));
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Names interceptors so that a name always means the same signature.
+    ///
+    /// <para>Hot Reload matches old and new methods by name. Numbering every interceptor by its
+    /// position made an inserted call shift the names after it, so <c>_3</c> could change from
+    /// <c>Component&lt;T&gt;()</c> to <c>Component&lt;T, TProps&gt;(TProps)</c>, which Hot Reload
+    /// rejects or applies as a pile of added methods. Here the number counts only calls with the
+    /// same signature, and the signature's hash is part of the name.</para>
+    /// </summary>
+    private sealed class InterceptorNames
+    {
+        private readonly Dictionary<string, int> _next = new(StringComparer.Ordinal);
+
+        public string Next(string prefix, Signature signature)
+        {
+            var name = $"{prefix}{signature.InterceptedName}_{signature.ShapeHash}";
+            _next.TryGetValue(name, out var index);
+            _next[name] = index + 1;
+            return $"{name}_{index}";
+        }
     }
 
     /// <summary>
@@ -921,14 +1019,14 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
         sb.AppendLine("    file static class ReactorSourceMapInterceptors");
         sb.AppendLine("    {");
 
-        int index = 0;
+        var names = new InterceptorNames();
         var needsArgumentHelper = sites.Any(static s => s is { ArgumentStamps.IsEmpty: false });
 
         foreach (var site in sites.Where(static s => s?.Signature is not null))
         {
             var sig = site!.Signature!;
             var mapped = ApplyPathMap(site.FilePath, pathMap);
-            var name = $"__Reactor_{sig.MethodName}_{index}";
+            var name = names.Next("__Reactor_", sig);
             var stamps = site.ArgumentStamps;
 
             sb.AppendLine($"        {site.Attribute}");
@@ -1004,7 +1102,6 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             sb.AppendLine("            };");
             sb.AppendLine("        }");
             sb.AppendLine();
-            index++;
         }
 
         if (needsArgumentHelper)
@@ -1285,15 +1382,17 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             SymbolDisplayFormat.FullyQualifiedFormat
                 .WithMiscellaneousOptions(
                     SymbolDisplayMiscellaneousOptions.UseSpecialTypes
+                    | SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers
                     | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
-        private Signature(string ownerType, string methodName, string returnType, string parameterList, string argumentList, bool returnsNullable,
+        private Signature(string ownerType, string methodName, string interceptedName, string returnType, string parameterList, string argumentList, bool returnsNullable,
                           bool canReturnEmpty,
                           string typeParameterList, string typeArgumentList, ImmutableArray<string> constraintClauses)
         {
             CanReturnEmpty = canReturnEmpty;
             OwnerType = ownerType;
             MethodName = methodName;
+            InterceptedName = interceptedName;
             ReturnType = returnType;
             ParameterList = parameterList;
             ArgumentList = argumentList;
@@ -1301,6 +1400,8 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             TypeParameterList = typeParameterList;
             TypeArgumentList = typeArgumentList;
             ConstraintClauses = constraintClauses;
+            ShapeHash = Hash(string.Join("|",
+                new[] { ownerType, methodName, returnType, typeParameterList, typeArgumentList, parameterList }.Concat(constraintClauses)));
         }
 
         /// <summary>
@@ -1311,7 +1412,15 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
         /// </summary>
         public string OwnerType { get; }
 
+        /// <summary>The method the interceptor calls; see <c>EmittableForm</c>.</summary>
         public string MethodName { get; }
+
+        /// <summary>The method the user called. Differs from <see cref="MethodName"/> only for <c>Component</c>.</summary>
+        public string InterceptedName { get; }
+
+        /// <summary>Identifies this signature in the interceptor's name; the same in every compilation.</summary>
+        public string ShapeHash { get; }
+
         public string ReturnType { get; }
         public string ParameterList { get; }
         public string ArgumentList { get; }
@@ -1327,14 +1436,17 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
         /// <summary><c>&lt;T, TProps&gt;</c> on the interceptor declaration, or empty.</summary>
         public string TypeParameterList { get; }
 
-        /// <summary><c>&lt;T, TProps&gt;</c> on the forwarding call, or empty.</summary>
+        /// <summary>
+        /// <c>&lt;T, TProps&gt;</c> on the forwarding call, or empty; the call's own type
+        /// arguments when the interceptor is not generic.
+        /// </summary>
         public string TypeArgumentList { get; }
 
         /// <summary>One rendered <c>where …</c> clause per constrained type parameter.</summary>
         public ImmutableArray<string> ConstraintClauses { get; }
 
         public static Signature From(
-            IMethodSymbol method, INamedTypeSymbol elementSymbol, INamedTypeSymbol? emptyElementSymbol)
+            IMethodSymbol method, string interceptedName, INamedTypeSymbol elementSymbol, INamedTypeSymbol? emptyElementSymbol)
         {
             var parameters = new List<string>(method.Parameters.Length);
             var arguments = new List<string>(method.Parameters.Length);
@@ -1350,10 +1462,15 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             }
 
             var typeParams = string.Empty;
+            var typeArgs = string.Empty;
             var constraints = ImmutableArray<string>.Empty;
-            if (method.IsGenericMethod)
+            if (method.IsGenericMethod && !SymbolEqualityComparer.Default.Equals(method, method.OriginalDefinition))
             {
-                typeParams = "<" + string.Join(", ", method.TypeParameters.Select(tp => tp.Name)) + ">";
+                typeArgs = "<" + string.Join(", ", method.TypeArguments.Select(static a => a.ToDisplayString(s_typeFormat))) + ">";
+            }
+            else if (method.IsGenericMethod)
+            {
+                typeParams = typeArgs = "<" + string.Join(", ", method.TypeParameters.Select(tp => tp.Name)) + ">";
                 constraints = method.TypeParameters
                     .Select(RenderConstraintClause)
                     .Where(c => c is not null)
@@ -1377,14 +1494,26 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             return new Signature(
                 method.ContainingType.ToDisplayString(s_typeFormat),
                 method.Name,
+                interceptedName,
                 method.ReturnType.ToDisplayString(s_typeFormat),
                 string.Join(", ", parameters),
                 string.Join(", ", arguments),
                 method.ReturnType.NullableAnnotation == NullableAnnotation.Annotated,
                 canReturnEmpty,
                 typeParams,
-                typeParams,
+                typeArgs,
                 constraints);
+        }
+
+        /// <summary>FNV-1a. <c>string.GetHashCode</c> is seeded per process, so it can't go in a name.</summary>
+        private static string Hash(string value)
+        {
+            unchecked
+            {
+                var h = 2166136261u;
+                foreach (var c in value) h = (h ^ c) * 16777619u;
+                return h.ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
+            }
         }
 
         /// <summary>
@@ -1434,7 +1563,9 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
                && MethodName == other.MethodName
                && ReturnType == other.ReturnType
                && ParameterList == other.ParameterList
+               && InterceptedName == other.InterceptedName
                && TypeParameterList == other.TypeParameterList
+               && TypeArgumentList == other.TypeArgumentList
                && ConstraintClauses.SequenceEqual(other.ConstraintClauses);
 
         public override bool Equals(object? obj) => Equals(obj as Signature);
@@ -1448,6 +1579,7 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
                 h = (h * 397) ^ ReturnType.GetHashCode();
                 h = (h * 397) ^ ParameterList.GetHashCode();
                 h = (h * 397) ^ TypeParameterList.GetHashCode();
+                h = (h * 397) ^ TypeArgumentList.GetHashCode();
                 foreach (var c in ConstraintClauses) h = (h * 397) ^ c.GetHashCode();
                 return h;
             }

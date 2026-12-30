@@ -426,6 +426,20 @@ small allocation per *component*, never per leaf, and nothing while the flag is 
   wrapper generator only emits interceptors when `ReactorSourceMap` is true and the
   build lists `Microsoft.UI.Reactor.Generated` in `InterceptorsNamespaces`, which
   `Microsoft.UI.Reactor.targets` does for you.
+- **Hot Reload can't add a call that passes a private type to a constrained helper.** If a
+  `[ReactorSourceTransparent]` helper has a type constraint (`Row<T>(T item) where T : IRow`)
+  and you add a call to it whose type argument is private, file-local or itself a type
+  parameter, the app shows a `VerificationException` until you undo the edit or restart.
+  Hot Reload loses type constraints on methods it adds
+  ([dotnet/roslyn#73448](https://github.com/dotnet/roslyn/issues/73448)). The generator avoids
+  them by writing the type argument out, which it can't do for a type it can't name. Making the
+  type `internal` avoids it. `Component<T>()` isn't affected, private or not.
+- **`dotnet watch` can crash on the edit after a save that changed nothing.** With mapping on,
+  adding an element, saving again without changes, and then making another edit can end
+  `dotnet watch` with a `NullReferenceException` in `GetPreviousMethodHandle`. It's an SDK bug
+  ([dotnet/roslyn#79898](https://github.com/dotnet/roslyn/issues/79898)), fixed upstream but
+  still in SDK 10.0.405 and 11.0.101. Run `dotnet watch` again, or set
+  `<ReactorSourceMap>false</ReactorSourceMap>` if you hit it often.
 - **Unannotated entry points outside `Factories` are not stamped.** A few
   element-producing APIs live elsewhere — `PropertyGridDefaults`'s templates and
   `intl.RichMessage(...)` (`IntlAccessor`) are built-in examples. They build their

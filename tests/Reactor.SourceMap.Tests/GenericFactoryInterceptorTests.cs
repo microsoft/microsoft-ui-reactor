@@ -92,6 +92,43 @@ public sealed class GenericFactoryInterceptorTests : IDisposable
         Assert.Equal(Outcome.AppliedAndCorrect, Classify("Component<T,TProps>", element, expected));
     }
 
+    // ── Issue #1999: the emitted interceptor carries no type constraint ────
+
+    [Fact]
+    public void Component_InterceptedCall_BuildsWhatTheFactoryBuilds()
+    {
+        // The interceptor calls ReactorSourceMap.CreateComponent instead of the factory. Both
+        // component types are private, so generated code could not have named them.
+        Element plain = Component<ProbeComponent>();
+        Element typed = Component<ProbeTypedComponent, ProbeProps>(new ProbeProps("x"));
+
+        var plainElement = Assert.IsType<ComponentElement>(plain);
+        Assert.Equal(typeof(ProbeComponent), plainElement.ComponentType);
+        Assert.IsType<ProbeComponent>(plainElement.CreateInstance());
+        var typedElement = Assert.IsType<ComponentElement<ProbeProps>>(typed);
+        Assert.Equal(typeof(ProbeTypedComponent), typedElement.ComponentType);
+        Assert.Equal(new ProbeProps("x"), typedElement.Props);
+        Assert.IsType<ProbeTypedComponent>(typedElement.CreateInstance());
+        Assert.All([plainElement, typedElement], static e => Assert.NotNull(e._factory));
+    }
+
+    [Fact]
+    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "This test project is never trimmed.")]
+    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "This test project is never trimmed.")]
+    public void NoComponentInterceptorHasATypeConstraint()
+    {
+        // Hot Reload loses a type constraint on a method it adds (dotnet/roslyn#73448).
+        var interceptors = typeof(GenericFactoryInterceptorTests).Assembly.GetTypes()
+            .Where(static t => t.Name.EndsWith("ReactorSourceMapInterceptors", StringComparison.Ordinal))
+            .SelectMany(static t => t.GetMethods(global::System.Reflection.BindingFlags.Static | global::System.Reflection.BindingFlags.Public))
+            .Where(static m => m.Name.StartsWith("__Reactor_Component_", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.Contains(interceptors, static m => m.GetGenericArguments().Length == 1);
+        Assert.Contains(interceptors, static m => m.GetGenericArguments().Length == 2);
+        Assert.All(interceptors, static m => Assert.All(m.GetGenericArguments(), static a => Assert.Empty(a.GetGenericParameterConstraints())));
+    }
+
     // ── Type parameter used inside parameter types (ordering matters) ──────
 
     [Fact]

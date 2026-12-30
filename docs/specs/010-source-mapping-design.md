@@ -292,6 +292,14 @@ wrappers."*
 >   the *call site* from the constructed symbol. Rendering the constructed symbol's
 >   substituted parameter types alongside an open type-parameter list produces a
 >   non-binding interceptor whose symptom is a misleading `CS0122` accessibility error.
+>   The exception is a generic with a type constraint, which Hot Reload can't add
+>   ([dotnet/roslyn#73448](https://github.com/dotnet/roslyn/issues/73448), issue #1999): its
+>   interceptor is closed over the call's type arguments, parameter types included, when
+>   generated code can name them all. `Component` goes through
+>   `ReactorSourceMap.CreateComponent` instead, since components are often private.
+> - An interceptor's name must always mean the same signature. Hot Reload matches methods by
+>   name, so numbering by position turned an inserted call into renamed and added methods.
+>   Names carry a hash of the signature, and the number counts only calls that share it.
 > - The generator must apply the compiler's `PathMap` itself, including separator
 >   normalization. `[CallerFilePath]` is rewritten under `DeterministicSourcePaths`
 >   (which this repo enables when `CI=true`, see `Directory.Build.props`); a
