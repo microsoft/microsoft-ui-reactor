@@ -79,6 +79,23 @@ public static class UseMemoCellsExtensions
 
         var stateRef = ctx.UseRef<MemoCellsState<T>?>(null);
         var prev = stateRef.Current;
+        // Equality checks and builders can run user code. A nested render must
+        // not overwrite the snapshot an outer pass is still comparing against.
+        if (prev is not null) prev.Readers++;
+        try
+        {
+            return BuildCells(stateRef, prev, items, builder, dependencies);
+        }
+        finally
+        {
+            if (prev is not null) prev.Readers--;
+        }
+    }
+
+    private static Element[] BuildCells<T>(
+        Ref<MemoCellsState<T>?> stateRef, MemoCellsState<T>? prev, IReadOnlyList<T> items,
+        Func<T, int, Element> builder, object[] dependencies) where T : notnull
+    {
         var depsChanged = prev is null || !RenderContext.DepsEqual(prev.Deps, dependencies);
         var count = items.Count;
 
@@ -130,10 +147,16 @@ public static class UseMemoCellsExtensions
             }
         }
 
-        stateRef.Current = new MemoCellsState<T>(SnapshotItems(items), children, SnapshotDeps(dependencies))
+        // Recycle only a private input buffer, after all callbacks have succeeded.
+        // A general list's indexer can throw partway through taking its snapshot.
+        var source = items as T[];
+        bool reuse = source is not null && prev is { Readers: 1 } && prev.Items.Length == count;
+        var next = new MemoCellsState<T>(reuse ? prev!.Items : SnapshotItems(items), children, SnapshotDeps(dependencies))
         {
             AnyThemeSensitive = anyThemeSensitive,
         };
+        if (reuse) Array.Copy(source!, next.Items, count);
+        stateRef.Current = next;
         return children;
     }
 
@@ -425,6 +448,8 @@ public static class UseMemoCellsExtensions
 
     private sealed record MemoCellsState<T>(T[] Items, Element[] Children, object[] Deps)
     {
+        public int Readers;
+
         // Issue #659 review (narrowed #758): true when any cell in Children carries a
         // ThemeRef-backed ResourceOverride (a concrete brush that does NOT self-heal).
         // Gates the base full-cache-hit early-out: a reference-equal Children array would
