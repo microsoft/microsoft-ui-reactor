@@ -23,6 +23,7 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
         private bool _errorOverlayVisible;
         private string _errorTitle = string.Empty;
         private string _errorDetail = string.Empty;
+        private string _previewError = string.Empty;
         private bool _buildingVisible;
         private bool _placeholderVisible = true;
         private bool _embeddedHostVisible;
@@ -44,8 +45,25 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
         public string? SelectedComponent
         {
             get => _selectedComponent;
-            set => SetSelectedComponent(value, manualPin: true);
+            set
+            {
+                // A bound ComboBox writes null when its selected item goes away. That isn't a pick.
+                if (value == null)
+                {
+                    return;
+                }
+
+                var changed = !string.Equals(_selectedComponent, value, StringComparison.Ordinal);
+                SetSelectedComponent(value, manualPin: true);
+                if (changed)
+                {
+                    ComponentPicked?.Invoke(this, value);
+                }
+            }
         }
+
+        /// <summary>Raised when the user picks a component in the dropdown, not when code selects one.</summary>
+        public event EventHandler<string>? ComponentPicked;
 
         public bool IsManuallyPinned => _manuallyPinned;
 
@@ -80,6 +98,24 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
             get => _errorDetail;
             private set => SetProperty(ref _errorDetail, value);
         }
+
+        /// <summary>
+        /// Why the last component switch failed, or empty. Shown in its own row above the preview:
+        /// the app keeps running, and its HWND would cover the error overlay.
+        /// </summary>
+        public string PreviewError
+        {
+            get => _previewError;
+            internal set
+            {
+                if (SetProperty(ref _previewError, value))
+                {
+                    OnPropertyChanged(nameof(PreviewErrorVisible));
+                }
+            }
+        }
+
+        public bool PreviewErrorVisible => _previewError.Length > 0;
 
         public bool BuildingVisible
         {
@@ -182,6 +218,7 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
             EmbeddedHostVisible = status == EmbedStatus.Embedded || status == EmbedStatus.Building;
             PlaceholderVisible = !EmbeddedHostVisible;
             UpdatePlaceholderMessage(status);
+            PreviewError = string.Empty;
 
             if (status == EmbedStatus.BuildFailed)
             {
@@ -230,6 +267,9 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
         {
             var componentList = components.Where(component => !string.IsNullOrWhiteSpace(component)).Distinct(StringComparer.Ordinal).ToList();
             var previousSelection = SelectedComponent;
+
+            // Deselect first. If the selection didn't change, the ComboBox would keep it but show no text.
+            SetSelectedComponent(null, manualPin: false);
             Components.Clear();
             foreach (var component in componentList)
             {
@@ -251,6 +291,15 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
             }
 
             SetSelectedComponent(nextSelection, manualPin: false);
+        }
+
+        /// <summary>Selects what the app is showing. Unlike a user's pick, it neither pins nor switches the preview.</summary>
+        internal void SelectRunningComponent(string? component)
+        {
+            if (component != null && Components.Contains(component))
+            {
+                SetSelectedComponent(component, manualPin: false);
+            }
         }
 
         public void OnPlaceholderResized(Rect rect)
@@ -328,12 +377,8 @@ namespace Microsoft.UI.Reactor.VsExtension.UI
 
         private void SetSelectedComponent(string? value, bool manualPin)
         {
-            if (SetProperty(ref _selectedComponent, value) && manualPin)
-            {
-                _manuallyPinned = true;
-                OnPropertyChanged(nameof(IsManuallyPinned));
-            }
-            else if (manualPin && !_manuallyPinned)
+            SetProperty(ref _selectedComponent, value, nameof(SelectedComponent));
+            if (manualPin && !_manuallyPinned)
             {
                 _manuallyPinned = true;
                 OnPropertyChanged(nameof(IsManuallyPinned));

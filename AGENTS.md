@@ -84,6 +84,8 @@ Echo handling is a documented hybrid (spec-047 §8.3). Synchronous, exact-compar
 
 `ReactorState.Wrapper` keeps the control's managed projection alive so CsWinRT reuses it on `UIElementCollection` reads instead of building a new one each time. Unmount, detach and pool return clear it, and host disposal clears what its tree walk reaches. A subtree dropped without an unmount keeps a native → state → wrapper → native cycle that the runtime's reference-tracker walk collects at the next full GC, so it is not a leak. Native attached state, never wrapper identity, remains authoritative.
 
+`CommandBarFlyout` commands are created by `MenuCommandFactory`, outside the mounted-element path. The target's `ReactorState.CommandBarFlyoutCommands` retains their wrappers and the owning flyout while installed, including while closed (#1957). Rebuilding commands replaces the snapshot; matching flyout release, target teardown and host disposal clear it. GC-survival fixtures must not retain command controls in test locals across collection; see `CommandBarFlyoutCollectionFixtures` and `TESTING.md`.
+
 ## Key Conventions
 
 ### Elements are immutable records
@@ -190,6 +192,21 @@ Everything is C#. No `.xaml` files for UI (except `ReactorApplication.xaml` whic
 ### User guide docs are generated
 
 Docs under `docs/guide/` are compiled from `docs/_pipeline/templates/*.md.dt` via `dotnet run --project tools/Reactor.DocPipeline -- compile`. Edit the templates, not the compiled output.
+
+### Bug-fix PRs name what caused the bug
+
+The weekly engineering report (`tests/engineering_metrics/ci/README.md`) counts changes that broke something, and it
+only knows what PRs and issues say. When a PR fixes a bug, find out whether it used to work (`git log -S`,
+`git log -L`, `git blame`), then add one of these on its own line under **Linked issue / spec** in the PR body:
+
+- `Regressed by #1234`: a PR merged to `main` broke it. Use that PR's number, or the commit SHA if there is no PR.
+- `Regressed by: not a regression`: it never worked.
+- `Regressed by: unknown`: you looked and couldn't tell. Don't guess, because naming a PR marks it as a failed change.
+
+The line is what the report counts. For the first case, also add the `regression` label to the bug, which confirms the
+cause, and to the PR, which makes it easy to find:
+`gh issue edit <issue> --add-label regression` and `gh pr edit <pr> --add-label regression`. If you can't set labels,
+the line is enough. When you file a bug and know the cause, fill in **Regressed by** and add the label there too.
 
 ## Project Layout
 

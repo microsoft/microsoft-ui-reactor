@@ -1661,6 +1661,199 @@ internal static class RenderErrorHandlerFixtures
             }));
     }
 
+    private static int s_replacedCleanups;
+    private static bool s_effectThrows;
+    private static bool s_replacementSawCleanup;
+
+    private sealed class ReplacesItselfComponent : Component
+    {
+        public override Element Render()
+        {
+            UseEffect(() =>
+            {
+                global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate()
+                    .Show(Component<ReplacementComponent>());
+                return () => s_replacedCleanups++;
+            }, Array.Empty<object>());
+            UseEffect(() =>
+            {
+                if (s_effectThrows) throw new InvalidOperationException("later effect boom");
+            }, Array.Empty<object>());
+            return TextBlock("Replaced");
+        }
+    }
+
+    private static bool s_updateHides;
+    private static bool s_updatePumps;
+    private static bool s_endsDuringUpdate;
+    private static Action<int>? s_update;
+
+    private static bool s_pumped;
+
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MSG { public nint Hwnd; public uint Message; public nint WParam, LParam; public uint Time; public int X, Y; }
+
+    [global::System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "PeekMessageW")]
+    [return: global::System.Runtime.InteropServices.MarshalAs(global::System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool PeekMessage(out MSG message, nint hwnd, uint min, uint max, uint remove);
+
+    [global::System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "DispatchMessageW")]
+    private static extern nint DispatchMessage(in MSG message);
+
+    /// <summary>A nested message loop, like a modal dialog's, that ends once the work queued so far has run.</summary>
+    internal static void PumpQueuedWork()
+    {
+        const uint PM_REMOVE = 1;
+        bool done = false;
+        global::Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()
+            .TryEnqueue(global::Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => done = true);
+        var clock = global::System.Diagnostics.Stopwatch.StartNew();
+        while (!done && clock.ElapsedMilliseconds < 5000)
+        {
+            if (PeekMessage(out var message, 0, 0, 0, PM_REMOVE)) _ = DispatchMessage(message);
+            else Thread.Sleep(1);
+        }
+        s_pumped = done;
+    }
+
+    private sealed class LeavesInAnUpdateComponent : Component
+    {
+        public override Element Render()
+        {
+            var (count, setCount) = UseState(0);
+            s_update = setCount;
+            UseEffect(() =>
+            {
+                if (count == 0) return () => { };
+                var flyout = global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate();
+                if (s_updateHides) flyout.Hide();
+                else flyout.Show(Component<ReplacementComponent>());
+                if (s_updatePumps) PumpQueuedWork();
+                if (s_endsDuringUpdate) flyout.EndHost();
+                return () => s_replacedCleanups++;
+            }, count);
+            return TextBlock("Updated");
+        }
+    }
+
+    private sealed class ReplacementComponent : Component
+    {
+        public override Element Render()
+        {
+            s_replacementSawCleanup = s_replacedCleanups == 1;
+            return TextBlock("Replacement");
+        }
+    }
+
+    private sealed class ShowsAndThrowsInCleanupComponent : Component
+    {
+        public override Element Render()
+        {
+            UseEffect(() => () =>
+            {
+                global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate()
+                    .Show(Component<ReplacementComponent>());
+                throw new InvalidOperationException("cleanup boom");
+            }, Array.Empty<object>());
+            return TextBlock("Replaced");
+        }
+    }
+
+    // A flyout replaced by its own first effect is torn down before the replacement mounts on the same
+    // window, whether or not its mount succeeds.
+    internal class TrayFlyout_ReplacedWhileMounting(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override Task RunAsync() => WithDefault(e => { e.Propagate(); return null; }, () =>
+            WithUnhandledCallback(_ => false, async () =>
+            {
+                try
+                {
+                    await Run("Mounted", throws: false);
+                    await Run("MountFailed", throws: true);
+                    await RunCleanupFailure();
+                    await RunUpdate("ReplacedByUpdate", hides: false);
+                    await RunUpdate("HiddenByUpdate", hides: true);
+                    await RunUpdate("ReplacedByModalUpdate", hides: false, pumps: true);
+                    await RunUpdate("HiddenByModalUpdate", hides: true, pumps: true);
+                    // Stands in for a render that another thread queued ahead of EndHost.
+                    s_endsDuringUpdate = true;
+                    await RunUpdate("ReplacedWithEndHostInTheUpdate", hides: false);
+                    await RunUpdate("HiddenWithEndHostInTheUpdate", hides: true);
+                }
+                finally
+                {
+                    s_effectThrows = false;
+                    s_endsDuringUpdate = false;
+                    s_update = null;
+                    global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.ResetForTests();
+                }
+            }));
+
+        private async Task RunCleanupFailure()
+        {
+            global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.ResetForTests();
+            s_effectThrows = false;
+            var flyout = global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate();
+            flyout.Show(Component<ShowsAndThrowsInCleanupComponent>());
+            if (!flyout.IsShowingForTests)
+            {
+                H.Skip("RenderErrorHandler_TrayFlyout_CleanupFailed", "the flyout was dismissed before it could be hidden");
+                return;
+            }
+            Exception? escaped = null;
+            try { flyout.Hide(); }
+            catch (InvalidOperationException ex) { escaped = ex; }
+            H.Check("RenderErrorHandler_TrayFlyout_CleanupFailed_Error", escaped?.Message == "cleanup boom",
+                escaped?.Message ?? "(nothing escaped)");
+            H.Check("RenderErrorHandler_TrayFlyout_CleanupFailed_ReplacementShows", await Harness.WaitForWithin(
+                () => FindTextIn(flyout.WindowForTests.Content, "Replacement") is not null, 5000));
+        }
+
+        // An effect of a flyout already on screen: what it returns must still be cleaned up.
+        private async Task RunUpdate(string name, bool hides, bool pumps = false)
+        {
+            global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.ResetForTests();
+            s_replacedCleanups = 0;
+            s_replacementSawCleanup = false;
+            s_updateHides = hides;
+            s_updatePumps = pumps;
+            s_pumped = false;
+            var flyout = global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate();
+            flyout.Show(Component<LeavesInAnUpdateComponent>());
+            if (!flyout.IsShowingForTests)
+            {
+                H.Skip($"RenderErrorHandler_TrayFlyout_{name}", "the flyout was dismissed before it could update");
+                return;
+            }
+            s_update!(1);
+            bool cleaned = await Harness.WaitForWithin(() => s_replacedCleanups > 0, 5000);
+            bool replaced = hides || await Harness.WaitForWithin(
+                () => FindTextIn(flyout.WindowForTests.Content, "Replacement") is not null, 5000);
+            H.Check($"RenderErrorHandler_TrayFlyout_{name}",
+                cleaned && s_replacedCleanups == 1 && replaced && (hides || s_replacementSawCleanup) && s_pumped == pumps,
+                $"pumped={s_pumped} cleanups={s_replacedCleanups} replaced={replaced} sawCleanup={s_replacementSawCleanup}");
+        }
+
+        private async Task Run(string name, bool throws)
+        {
+            global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.ResetForTests();
+            s_replacedCleanups = 0;
+            s_replacementSawCleanup = false;
+            s_effectThrows = throws;
+            var flyout = global::Microsoft.UI.Reactor.Hosting.Shell.TrayFlyoutHostWindow.GetOrCreate();
+            Exception? escaped = null;
+            try { flyout.Show(Component<ReplacesItselfComponent>()); }
+            catch (InvalidOperationException ex) { escaped = ex; }
+            H.Check($"RenderErrorHandler_TrayFlyout_{name}_Error",
+                escaped?.Message == (throws ? "later effect boom" : null), escaped?.Message ?? "(nothing escaped)");
+            H.Check($"RenderErrorHandler_TrayFlyout_{name}_ReplacementMounts", await Harness.WaitForWithin(
+                () => FindTextIn(flyout.WindowForTests.Content, "Replacement") is not null, 5000));
+            H.Check($"RenderErrorHandler_TrayFlyout_{name}_TornDownFirst",
+                s_replacementSawCleanup && s_replacedCleanups == 1,
+                $"sawCleanup={s_replacementSawCleanup} cleanups={s_replacedCleanups}");
+        }
+    }
+
     // Replacing or releasing a failed tree finishes its teardown even when one cleanup throws:
     // the host forgets that tree afterwards, so a cleanup skipped here would leak for good.
     // Covers replacement by an app fallback and release on a handled Propagate().

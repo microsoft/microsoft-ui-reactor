@@ -6,4 +6,4 @@
 # validating the new commit with the same prep patches /perf applies (RustHarness.ps1). A bump
 # must re-check the port's tree against tests/stress_perf/SPEC.md (Grid Layout). See README.md,
 # "Keeping the Rust reference current".
-1db473b25b925546ebda3d7e530f4db5fe6dc2ee
+6876fedabae54017ed23460149e288ccd08df692

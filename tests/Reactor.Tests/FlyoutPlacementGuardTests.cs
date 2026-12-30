@@ -107,6 +107,7 @@ public class FlyoutPlacementGuardTests
     private static readonly string[] PlacementApplyingMethods =
     [
         "CreateFlyoutFromElement",
+        "CreateMenuSession",
         "MountCommandBarFlyout",
         "MountFlyout",
         "UpdateCommandBarFlyout",

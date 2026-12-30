@@ -19,7 +19,9 @@ Thanks for contributing to Reactor! A few notes before you open this PR:
 
 ## Linked issue / spec
 
-<!-- Fixes #...  /  Implements docs/specs/0XX-...  /  Part of #... -->
+<!-- Fixes #...  /  Implements docs/specs/0XX-...  /  Part of #...
+Bug fixes also need one of these lines, outside this comment (see "Bug-fix PRs" in AGENTS.md):
+Regressed by #1234  /  Regressed by: not a regression  /  Regressed by: unknown -->
 
 ## Test plan
 

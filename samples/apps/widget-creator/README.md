@@ -56,9 +56,9 @@ dotnet run --project samples/apps/widget-creator/widget-creator.csproj -p:Platfo
    `gh auth login --web` with a Copilot-enabled account (`gh auth status` to
    confirm). The bundled Copilot CLI rides that account.
 
-   The model defaults to `claude-sonnet-4.6`. Override it with
-   `WIDGET_CREATOR_MODEL` (e.g. `gpt-5.4`) if that model is retired or you want
-   a different one — `session.create` fails with *Model "…" is not available*
+   The model defaults to `claude-sonnet-5.6`. Override it with
+   `WIDGET_CREATOR_MODEL` (e.g. `gpt-6.2-sol`) if that model is retired or you want
+   a different one — generation fails with *Model "…" is not available*
    when the id is no longer served.
 2. **Windows App Runtime** — generated widgets are *framework-dependent*
    (`WindowsAppSDKSelfContained=false`), so they bind the machine-wide

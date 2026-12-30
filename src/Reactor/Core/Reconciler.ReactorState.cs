@@ -66,6 +66,9 @@ public sealed partial class Reconciler
         // Target controls keep their own element for event dispatch. Flyout decorators
         // share that control, but need a separate identity for callbacks and teardown.
         internal Element? DecoratorElement;
+        // Commands are factory-created controls, not mounted elements. Their wrappers must
+        // stay reachable from the live target while a closed CommandBarFlyout owns them (#1957).
+        internal OverlayLifecycle.CommandBarFlyoutCommands? CommandBarFlyoutCommands;
         // Shared-control child roots with transform or opacity declarations to restore.
         internal List<(Element Parent, Element Target)>? ModifierTargets;
         // The .Ref cells the modifiers pointed at this control, whichever layer declared them: a
@@ -379,6 +382,7 @@ public sealed partial class Reconciler
             state.Wrapper = element is null ? null : control;
             if (element is null)
             {
+                state.CommandBarFlyoutCommands = null;
                 if (state.DecoratorElement is not null) V1Protocol.OverlayLifecycle.ForgetFlyoutOwner(control);
                 state.DecoratorElement = null;
                 state.ModifierTargets = null;
@@ -760,6 +764,7 @@ public sealed partial class Reconciler
             if (state.DecoratorElement is not null) V1Protocol.OverlayLifecycle.ForgetFlyoutOwner(fe);
             state.Element = null;
             state.Wrapper = null;
+            state.CommandBarFlyoutCommands = null;
             state.DecoratorElement = null;
             state.ModifierTargets = null;
             state.MemoTransition = null;
@@ -781,7 +786,7 @@ public sealed partial class Reconciler
     }
 
     /// <summary>
-    /// Drops the retained wrapper and non-owning item refresh snapshots
+    /// Drops retained wrappers (including flyout commands) and non-owning item refresh snapshots
     /// when a control leaves the tree.
     /// ItemsHostState also owns child teardown, so ItemsHostReconciliation.Unbind
     /// clears it after reaching those children, not in this pre-unmount helper.
@@ -795,6 +800,7 @@ public sealed partial class Reconciler
     internal static void ClearRefreshSnapshots(ReactorState state)
     {
         state.Wrapper = null;
+        state.CommandBarFlyoutCommands = null;
         state.MountedItemElements = null;
     }
 

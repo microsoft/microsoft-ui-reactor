@@ -1011,8 +1011,10 @@ The extension subscribes to `IVsRunningDocumentTable` events
 
 When the user manually picks an item from the dropdown, we set
 `_manualPin = SelectedComponentName`. Editor-driven auto-selection is
-suppressed until either:
+suppressed until one of these:
 
+- the user starts the preview explicitly (**Preview Active File**, or the command that opens the
+  tool window),
 - the user clicks the dropdown's "Auto-track active file" item (top of the
   list, separator below), or
 - the active document is one that lexically defines `_manualPin` (i.e.,

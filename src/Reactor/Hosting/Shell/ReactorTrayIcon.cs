@@ -24,6 +24,13 @@ namespace Microsoft.UI.Reactor;
 public sealed class ReactorTrayIcon : IDisposable
 {
     private static int s_nextId;
+
+    /// <summary>
+    /// How many times any icon was asked to show something. Closing one surface runs app cleanups, and
+    /// a show they make is newer than the one that is waiting for them.
+    /// </summary>
+    internal static int ShowRequests { get; private set; }
+
     private static int s_nextShellIconId = 1;
 
     private readonly string _id;
@@ -50,6 +57,9 @@ public sealed class ReactorTrayIcon : IDisposable
     /// so this is how a fixture distinguishes "loaded" from "registered with no bitmap".
     /// </summary>
     internal nint CurrentHIcon => _hIcon;
+
+    /// <summary>The id the shell sends back in this icon's callbacks. Test-only accessor.</summary>
+    internal uint ShellIconIdForTests => _shellIconId;
 
     /// <summary>The icon bitmap source. Mutating triggers a shell re-apply.</summary>
     [UIThreadOnly]
@@ -309,13 +319,27 @@ public sealed class ReactorTrayIcon : IDisposable
     }
 
     /// <summary>
-    /// Show a Reactor <see cref="Element"/> as the tray icon's flyout. UI-thread
-    /// only. The flyout reconciles in a context without an owning window
-    /// (<see cref="RenderContext.UseWindow"/> returns null inside).
-    /// Light-dismisses automatically when the user clicks outside it or
-    /// presses Escape.
+    /// Show a menu or a Reactor <see cref="Element"/>. It opens where the icon
+    /// was clicked or tapped when called from a click handler, and at the
+    /// mouse cursor otherwise. UI-thread only. Closes automatically when the user clicks outside it. Showing
+    /// one replaces the menu or flyout that is open.
     /// (spec 036 §7.1, §11.4)
     /// </summary>
+    /// <param name="flyoutContent">
+    /// <c>MenuItems(...)</c> opens a native WinUI <c>MenuFlyout</c>, placed
+    /// relative to that point when it is given a placement. Any other
+    /// element is reconciled into a fixed-size flyout window, in a context
+    /// without an owning window (<see cref="RenderContext.UseWindow"/>
+    /// returns null inside).
+    /// </param>
+    /// <remarks>
+    /// The callback of a menu item runs just after the menu has closed, so it
+    /// can call <see cref="ReactorApp.Exit"/>. Only a menu passed directly
+    /// opens as one: a component that returns <c>MenuItems(...)</c> does not.
+    /// Windows can keep a menu or flyout from taking the focus when the app
+    /// shows it without a click on the icon. A click outside may then not
+    /// close it, so close it with <see cref="HideFlyout"/>.
+    /// </remarks>
     [UIThreadOnly]
     public void ShowFlyout(Element flyoutContent)
     {
@@ -323,15 +347,53 @@ public sealed class ReactorTrayIcon : IDisposable
         ThreadAffinity.ThrowIfNotOnUIThread(nameof(ShowFlyout));
         if (_disposed) return;
 
-        var host = TrayFlyoutHostWindow.GetOrCreate();
-        host.Show(flyoutContent);
+        // ContentFlyout(...) only describes a flyout slot and has no handler of its own.
+        if (flyoutContent is ContentFlyoutElement contentFlyout) flyoutContent = contentFlyout.Content;
+
+        // WinUI rejects it only when the menu opens, which can be after this call has returned.
+        if (flyoutContent is MenuFlyoutContentElement { Placement: var placement } && !Enum.IsDefined(placement))
+            throw new ArgumentOutOfRangeException(nameof(flyoutContent), placement, "Unknown flyout placement.");
+
+        if (flyoutContent is MenuFlyoutContentElement menu)
+        {
+            // The focus was in the notification area only if the shell reported the interaction.
+            TrayMenuHostWindow.GetOrCreate().Show(menu, _callbacks?.Anchor,
+                _callbacks is { IsDispatching: true } ? ReturnFocusToTray : null,
+                replace: () =>
+                {
+                    // Only once the menu is built: one that can't be must not count as a newer request.
+                    int request = ++ShowRequests;
+                    TrayFlyoutHostWindow.HideIfShown();
+                    return request == ShowRequests; // or a cleanup of the flyout showed something else
+                },
+                isTouch: _callbacks is { IsTouch: true });
+            return;
+        }
+
+        ++ShowRequests;
+        TrayMenuHostWindow.HideIfShown();
+        TrayFlyoutHostWindow.GetOrCreate().Show(flyoutContent, _callbacks?.Anchor);
     }
 
-    /// <summary>Dismiss the tray flyout. UI-thread only. Idempotent.</summary>
+    /// <summary>
+    /// Gives the keyboard focus back to the notification area, which the shell asks for when the user
+    /// cancels an icon's menu.
+    /// </summary>
+    private void ReturnFocusToTray()
+    {
+        if (_disposed || !_registered) return;
+        var data = BuildNotifyIconData(_spec, _hIcon, TrayHiddenWindow.GetOrCreate().Hwnd, _shellIconId);
+        _ = TrayIconComInterop.Shell_NotifyIconW(TrayIconComInterop.NIM_SETFOCUS, ref data);
+    }
+
+    /// <summary>Dismiss the tray menu or flyout. UI-thread only. Idempotent.</summary>
     [UIThreadOnly]
     public void HideFlyout()
     {
         ThreadAffinity.ThrowIfNotOnUIThread(nameof(HideFlyout));
+        // From a cleanup of the flyout: it means that flyout, not what is replacing it.
+        if (TrayFlyoutHostWindow.IsTearingDown && !TrayFlyoutHostWindow.TeardownShowedFlyout) return;
+        TrayMenuHostWindow.HideIfShown();
         TrayFlyoutHostWindow.HideIfShown();
     }
 

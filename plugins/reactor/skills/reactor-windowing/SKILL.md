@@ -1,6 +1,6 @@
 ---
 name: reactor-windowing
-description: "Reactor top-level windowing cookbook: WindowSpec, OpenWindow, draggable windows, borderless/tool windows, placement persistence, taskbar visibility, z-order, aspect ratio, SizeToContent, displays, taskbar integration, and owner-window file/folder pickers."
+description: "Reactor top-level windowing cookbook: WindowSpec, OpenWindow, draggable windows, borderless/tool windows, placement persistence, taskbar visibility, z-order, aspect ratio, SizeToContent, displays, taskbar integration, tray icons and menus, and owner-window file/folder pickers."
 when_to_invoke:
   - "open a window"
   - "secondary window"
@@ -13,6 +13,8 @@ when_to_invoke:
   - "borderless window"
   - "always on top"
   - "taskbar progress"
+  - "tray icon"
+  - "tray menu"
   - "file picker"
 ---
 
@@ -191,6 +193,22 @@ binary `icon:` leaves the window no barer than declaring none.
 Reach for the binary factories when the icon is an embedded resource, a
 download, or drawn at runtime: they avoid writing a temporary file. The bytes
 are copied at construction and held for the `WindowIcon`'s lifetime.
+
+### Tray menus
+
+`ReactorTrayIcon.ShowFlyout(MenuItems(...))` opens a native menu at the icon. Any other element opens
+in a fixed-size flyout window instead, so don't build a tray menu from buttons.
+
+```csharp
+// In a component, use UseTrayIcon(spec) and subscribe in UseEffect instead.
+var tray = ReactorApp.OpenTrayIcon(new TrayIconSpec(WindowIcon.FromPath("Assets/Tray.ico"), "My app"));
+tray.RightClick += (_, _) => tray.ShowFlyout(MenuItems(
+    MenuItem("Open", ShowMainWindow),
+    MenuSeparator(),
+    MenuItem("Quit", () => ReactorApp.Exit())));
+```
+
+Item callbacks run after the menu has closed. Pass `MenuItems(...)` directly, not through a component.
 
 ### Tall title bar
 

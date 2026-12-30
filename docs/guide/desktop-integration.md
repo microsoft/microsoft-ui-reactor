@@ -26,7 +26,7 @@ and [`windows`](https://github.com/microsoft/microsoft-ui-reactor/tree/main/docs
 | Surface | Reactor API | Scope |
 | --- | --- | --- |
 | Notification area icon | `UseTrayIcon`, `ReactorApp.OpenTrayIcon`, `ReactorTrayIcon` | The process. `UseTrayIcon` closes the icon when the component unmounts. |
-| Tray menu | `ReactorTrayIcon.ShowFlyout(element)` | One flyout per process |
+| Tray menu or flyout | `ReactorTrayIcon.ShowFlyout(element)` | One open at a time per process |
 | Taskbar button | `ReactorWindow.TaskbarItem` | One per window |
 | Jump list | `JumpList`, `JumpListItem` | One per app identity |
 | Launch activation | `ReactorAppContext.LaunchActivation` | Read once, when the process starts |
@@ -132,8 +132,9 @@ class BinaryTrayHost : Component
 ### Tray menu
 
 A tray icon raises `Click`, `DoubleClick` and `RightClick`. To show a menu,
-call `ShowFlyout` with any Reactor element, usually from `RightClick`. Call
-`HideFlyout` to close it from code.
+call `ShowFlyout` with `MenuItems(...)`, usually from `RightClick`. It opens a
+native WinUI `MenuFlyout` where the icon was clicked, with submenus, keyboard
+navigation and menu roles for assistive technology.
 
 ```csharp
 class TrayMenuHost : Component
@@ -152,17 +153,12 @@ class TrayMenuHost : Component
 
             void onClick(object? s, EventArgs e) => BringBack();
 
-            // The flyout is a Reactor element. It opens at the cursor and
-            // closes when it loses focus, for example on a click outside it.
-            void onRightClick(object? s, EventArgs e) => tray.ShowFlyout(
-                VStack(4,
-                    Button("Open Contoso Sync", () =>
-                    {
-                        tray.HideFlyout();
-                        BringBack();
-                    }),
-                    Button("Quit", () => ReactorApp.Exit())
-                ).Padding(8));
+            // MenuItems opens a native menu at the icon. An item's
+            // callback runs after the menu has closed.
+            void onRightClick(object? s, EventArgs e) => tray.ShowFlyout(MenuItems(
+                MenuItem("Open Contoso Sync", BringBack),
+                MenuSeparator(),
+                MenuItem("Quit", () => ReactorApp.Exit())));
 
             tray.Click += onClick;
             tray.RightClick += onRightClick;
@@ -186,17 +182,31 @@ class TrayMenuHost : Component
 }
 ```
 
-How the flyout behaves:
+How the menu behaves:
 
-- There is one flyout window per process. Showing a flyout from any tray icon
-  replaces the one that is open.
+- The callback of an item runs just after the menu has closed, so it can open a
+  window or call `ReactorApp.Exit()`.
+- It closes on a click outside it, on Esc, and when you call `HideFlyout`. If you
+  show it without a click on the icon, Windows can keep it from taking the focus.
+  A click outside may then not close it, so call `HideFlyout` yourself.
+- Items are compact for the mouse and taller for touch.
+- Pass `MenuItems(...)` to `ShowFlyout` directly. A component that returns it
+  does not open as a menu.
+
+### Tray flyout
+
+Pass `ShowFlyout` any other Reactor element to show custom content, such as a
+status panel, in a small window. How the flyout behaves:
+
+- Showing a menu or a flyout from any tray icon replaces the one that is open.
 - Each show mounts the element in a new host, so hook state inside the flyout
   starts fresh every time.
 - The flyout is not a window component. `UseWindow()` returns `null` inside
   it.
 - It has a fixed size of 280 × 360 DIPs, scaled to the monitor's DPI. It
-  opens at the cursor and stays inside the monitor's work area.
-- It closes when it loses focus, for example when the user clicks outside it.
+  opens where the icon was clicked and stays inside the monitor's work area.
+- It closes when it loses focus, for example when the user clicks outside it,
+  and when you call `HideFlyout`.
 
 Caveats:
 
@@ -642,7 +652,7 @@ class DesktopShell : Component<string>
 `WindowClosingEventArgs.Reason` tells you who closed the window. `UserClosed`
 means the caption button, the system menu or Alt+F4. `AppClosed` means app
 code called `Close()`, so code can still close the window for real. Give the
-user a real way to quit, such as the "Quit" button in the tray menu, which
+user a real way to quit, such as the "Quit" item in the tray menu, which
 calls `ReactorApp.Exit()`.
 
 ### One deep-link format for every entry point
@@ -700,9 +710,9 @@ every example on this page does.
 icon across renders, and lets other code find it with
 `ReactorApp.FindTrayIcon(key)`.
 
-**Keep the flyout small.** The tray flyout has a fixed size and does not grow
-with its content. Put a few actions in it and open a full window for
-anything larger.
+**Use a menu for actions.** `MenuItems(...)` sizes to its items. The tray flyout
+has a fixed size and does not grow with its content, so keep it to a small
+panel and open a full window for anything larger.
 
 **Test without the shell.** `UseTrayIcon` returns `null` in headless tests,
 and the pickers use an internal test seam. Keep the logic that runs on a

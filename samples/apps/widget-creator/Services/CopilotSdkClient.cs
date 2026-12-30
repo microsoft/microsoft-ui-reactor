@@ -27,7 +27,7 @@ public sealed class AuthExpiredException(string message) : Exception(message);
 /// </summary>
 public sealed class CopilotSdkClient : IModelClient, IAsyncDisposable
 {
-    const string DefaultModel = "claude-sonnet-4.6";
+    const string DefaultModel = "claude-sonnet-5.6";
 
     readonly string _model;
     readonly SemaphoreSlim _initLock = new(1, 1);

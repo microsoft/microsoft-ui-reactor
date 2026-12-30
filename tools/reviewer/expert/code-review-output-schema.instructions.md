@@ -14,7 +14,7 @@ Defines the JSON structure produced by the expert C# code review orchestrator. V
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `schema_version` | string | yes | Schema version. Current: `"2.0"` |
-| `model` | string | yes | LLM model identifier (e.g., `"claude-opus-4.6"`) |
+| `model` | string | yes | LLM model identifier (e.g., `"claude-opus-5.6"`) |
 | `pr_id` | string | yes | ADO pull request ID |
 | `pr_url` | string | yes | Full ADO pull request URL |
 | `repository` | string | yes | Repository name |

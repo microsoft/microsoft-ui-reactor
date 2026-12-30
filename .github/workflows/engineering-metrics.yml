@@ -1,0 +1,138 @@
+# Weekly engineering outcome report.
+#
+# Measures how the agent-driven workflow performs (lead time, change failures,
+# escaped defects, time to fix, gate health), not how much it produces. PR count
+# appears only as context. Definitions: tests/engineering_metrics/ci/README.md.
+#
+# The report goes to the job summary plus an artifact. A second job then puts the latest
+# report in one GitHub issue and adds a short comment. Only that job can write issues; the
+# one that computes is read-only.
+name: Engineering metrics
+
+on:
+  schedule:
+    # Mondays 07:23 UTC, after the weekend's nightly CI has run on main.
+    - cron: '23 7 * * 1'
+  workflow_dispatch:
+    inputs:
+      as_of:
+        description: 'End of the current window (ISO 8601, e.g. 2026-11-24T00:00:00Z). Empty = now.'
+        required: false
+        type: string
+      current_days:
+        description: 'Current window length in days'
+        required: false
+        default: '28'
+        type: string
+      baseline_days:
+        description: 'Baseline window length in days (the period right before the current window)'
+        required: false
+        default: '84'
+        type: string
+
+concurrency:
+  group: engineering-metrics
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  actions: read
+
+jobs:
+  report:
+    name: Outcome report
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          # Full history and tags: each release's shipped commits come from
+          # `git rev-list <previous tag>..<tag>`.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # One step each: a script reports failure through its exit code, which the next script
+      # in the same step would overwrite.
+      - name: Test the metric library
+        shell: pwsh
+        run: ./tests/engineering_metrics/ci/EngineeringMetricsLib.Tests.ps1
+
+      - name: Test the fetch script
+        shell: pwsh
+        run: ./tests/engineering_metrics/ci/Measure-EngineeringMetrics.Tests.ps1
+
+      - name: Test the publish script
+        shell: pwsh
+        run: ./tests/engineering_metrics/ci/Publish-EngineeringReport.Tests.ps1
+
+      - name: Measure
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Inputs go through env, never inline, so they cannot inject script.
+          AS_OF: ${{ github.event.inputs.as_of }}
+          CURRENT_DAYS: ${{ github.event.inputs.current_days || '28' }}
+          BASELINE_DAYS: ${{ github.event.inputs.baseline_days || '84' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          foreach ($v in @($env:CURRENT_DAYS, $env:BASELINE_DAYS)) {
+            if ($v -notmatch '^[1-9][0-9]{0,3}$') { throw "Window length '$v' must be a positive whole number of days." }
+          }
+          ./tests/engineering_metrics/ci/Measure-EngineeringMetrics.ps1 `
+            -Repo $env:GITHUB_REPOSITORY `
+            -AsOf $env:AS_OF `
+            -CurrentDays ([int]$env:CURRENT_DAYS) `
+            -BaselineDays ([int]$env:BASELINE_DAYS) `
+            -OutDir eng-metrics-out `
+            -RunUrl $env:RUN_URL
+          Get-Content -Raw eng-metrics-out/report.md | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engineering-metrics
+          # Not raw.json: it says who can push to the repo, which GitHub only shows to
+          # people with push access, and anyone can download this artifact.
+          path: |
+            eng-metrics-out/report.md
+            eng-metrics-out/metrics.json
+            eng-metrics-out/issue.md
+            eng-metrics-out/comment.md
+          if-no-files-found: warn
+          retention-days: 90
+
+  issue:
+    name: Update report issue
+    needs: report
+    # Skipped for runs with custom dates or window lengths, which would replace the latest
+    # report with a different one, and for runs started from another branch.
+    if: >-
+      github.ref_name == github.event.repository.default_branch &&
+      (github.event_name == 'schedule' ||
+       (inputs.as_of == '' && inputs.current_days == '28' && inputs.baseline_days == '84'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engineering-metrics
+          path: eng-metrics-out
+
+      - name: Update issue and comment
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The assignee only applies when the issue is first created.
+        run: ./tests/engineering_metrics/ci/Publish-EngineeringReport.ps1 -Repo $env:GITHUB_REPOSITORY -InputDir eng-metrics-out -Assignee azchohfi

@@ -106,7 +106,8 @@ public sealed class ReleaseWorkflowTests
         var trimmed = CodeLines(text).Select(l => l.Trim()).ToArray();
 
         // Only the Official pipeline's succeeded run for this tag, built from the tag's commit,
-        // and only once its nuget.org publish stage has succeeded. Assert-OfficialBuild and
+        // and only once its nuget.org publish stage has succeeded, or with -ManualNuGetUpload once
+        // nuget.org's packages are shown to be that run's. Assert-OfficialBuild and
         // Assert-PublishStageSucceeded are behaviour-tested in
         // tests/vs_reactor/ci/PublishGitHubRelease.Tests.ps1.
         Assert.Contains("[int] $DefinitionId = 1181,", trimmed);
@@ -121,6 +122,9 @@ public sealed class ReleaseWorkflowTests
         int verify = Array.IndexOf(trimmed, "Assert-ReleaseAssetsSigned $assets $run");
         int create = Array.IndexOf(trimmed, "$url = (Invoke-Native gh $arguments).Trim()");
         Assert.True(verify >= 0 && create > verify, $"'{path}' must verify the assets before creating the release.");
+        int compare = Array.IndexOf(trimmed, "Assert-PackagesOnNuGetOrg $assets $run");
+        Assert.True(compare > verify && create > compare, $"'{path}' must compare hand-uploaded packages with the run's before creating the release.");
+        Assert.Equal("if ($ManualNuGetUpload) {", trimmed[compare - 2]);
         Assert.Contains("$arguments = @('release', 'create', $Tag, '--repo', $Repository, '--verify-tag', '--draft',", trimmed);
         Assert.DoesNotContain(trimmed, l => l.Contains("$Publish", StringComparison.Ordinal));
         Assert.Contains("} elseif ($PSCmdlet.ShouldProcess(\"$Repository $Tag\", 'Create draft GitHub release')) {", trimmed);

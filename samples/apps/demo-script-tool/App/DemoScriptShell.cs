@@ -38,11 +38,8 @@ public sealed class DemoScriptShell : Component
 
     public DemoScriptShell()
     {
-        // Copilot SDK rides the user's logged-in Copilot subscription; the
-        // earlier raw-HTTP GithubModelsClient kept tripping github.com's anti-
-        // scraping 429 when the Authorization header alone wasn't enough to
-        // attribute the traffic. The SDK proxies through the bundled Copilot
-        // CLI which sends the proper UA + session metadata.
+        // Copilot SDK rides the user's logged-in Copilot subscription through
+        // the bundled Copilot CLI.
         _client = new CopilotSdkClient();
         _pipeline = new GenerationPipeline(_client, _runner, _writer, _auth, _status);
     }

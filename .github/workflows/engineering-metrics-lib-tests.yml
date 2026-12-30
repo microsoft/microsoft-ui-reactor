@@ -1,0 +1,48 @@
+# Fast, headless tests for the engineering outcome report scripts
+# (tests/engineering_metrics/ci/**, run weekly by engineering-metrics.yml).
+# Pure PowerShell with no network, so it runs on a cheap Linux runner in seconds.
+# Exits non-zero on any failed assertion.
+name: Engineering metrics script tests
+
+on:
+  push:
+    paths:
+      - 'tests/engineering_metrics/ci/**'
+      - '.github/workflows/engineering-metrics.yml'
+      - '.github/workflows/engineering-metrics-lib-tests.yml'
+      # The tests check that the parser still matches these two.
+      - '.github/ISSUE_TEMPLATE/bug_report.yml'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+  pull_request:
+    paths:
+      - 'tests/engineering_metrics/ci/**'
+      - '.github/workflows/engineering-metrics.yml'
+      - '.github/workflows/engineering-metrics-lib-tests.yml'
+      # The tests check that the parser still matches these two.
+      - '.github/ISSUE_TEMPLATE/bug_report.yml'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Engineering metrics script tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run EngineeringMetricsLib tests
+        shell: pwsh
+        run: ./tests/engineering_metrics/ci/EngineeringMetricsLib.Tests.ps1
+
+      - name: Run Measure-EngineeringMetrics tests
+        shell: pwsh
+        run: ./tests/engineering_metrics/ci/Measure-EngineeringMetrics.Tests.ps1
+
+      - name: Run Publish-EngineeringReport tests
+        shell: pwsh
+        run: ./tests/engineering_metrics/ci/Publish-EngineeringReport.Tests.ps1
