@@ -122,6 +122,32 @@ public class UseMemoCellsTests
     }
 
     [Fact]
+    public void Failed_List_Snapshot_Does_Not_Overwrite_Part_Of_The_Previous_Snapshot()
+    {
+        var ctx = NewCtx();
+        ctx.UseMemoCells(new[] { 1, 2 }, static (item, _) => MakeCell(item));
+        var items = new TrackedItems(3, 4);
+
+        ctx.BeginRender(static () => { });
+        Assert.Throws<InvalidOperationException>(() => ctx.UseMemoCells(items, (item, index) =>
+        {
+            // Fail on the second snapshot read, after both cells have been built.
+            if (index == 1)
+            {
+                items.Reads.Clear();
+                items.ThrowOnIndex = 1;
+            }
+            return MakeCell(item);
+        }));
+        Assert.Equal([0, 1], items.Reads);
+
+        ctx.BeginRender(static () => { });
+        var retry = ctx.UseMemoCells(new[] { 3, 4 }, static (item, _) => MakeCell(item));
+        Assert.Equal("v=3", Assert.IsType<DivElement>(retry[0]).Content);
+        Assert.Equal("v=4", Assert.IsType<DivElement>(retry[1]).Content);
+    }
+
+    [Fact]
     public void Nested_Render_Cannot_Overwrite_Items_Still_Being_Compared()
     {
         var ctx = NewCtx();
@@ -156,11 +182,16 @@ public class UseMemoCellsTests
 
         var original = Render(a);
         Render(b);
+        Render(b);
         const int passes = 32;
         long before = GC.GetAllocatedBytesForCurrentThread();
         Element[] current = original;
         for (int i = 0; i < passes; i++)
-            current = Render(i % 2 == 0 ? a : b);
+        {
+            var item = i % 2 == 0 ? a : b;
+            Render(item);
+            current = Render(item); // A cache hit must release its reader before the next change.
+        }
         long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Same(a, original[0]);
@@ -365,12 +396,14 @@ public class UseMemoCellsTests
     private sealed class TrackedItems(params int[] items) : IReadOnlyList<int>
     {
         public List<int> Reads { get; } = [];
+        public int? ThrowOnIndex { get; set; }
         public int Count => items.Length;
         public int this[int index]
         {
             get
             {
                 Reads.Add(index);
+                if (index == ThrowOnIndex) throw new InvalidOperationException();
                 return items[index];
             }
         }
