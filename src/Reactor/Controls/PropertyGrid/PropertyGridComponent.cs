@@ -65,10 +65,11 @@ public class PropertyGridComponent : Component<PropertyGridElement>
             : allDescriptors.ToList();
 
         var observationTargets = BuildCollectionObservationTargets(descriptors, target);
-        Context.UseRenderEffect(() =>
+        Context.UseRenderEffectWithDeps((observationTargets, forceRender), static state =>
         {
+            var (observationTargets, forceRender) = state;
             if (observationTargets.Collections.Count == 0 && observationTargets.Items.Count == 0)
-                return () => { };
+                return static () => { };
 
             NotifyCollectionChangedEventHandler collectionHandler = (_, _) => forceRender(v => !v);
             PropertyChangedEventHandler itemHandler = (_, _) => forceRender(v => !v);

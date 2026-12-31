@@ -259,7 +259,8 @@ internal static class GestureDispatch
 
     // The Attach* helpers are out of line because the trampolines capture `fe` and `state`: inline,
     // their closure would be allocated on every update of an element that carries a gesture. Each caller
-    // gates on the last trampoline of the set, so an attach that threw part-way is completed next time.
+    // gates on the last trampoline of the set, so events an attach that threw had not reached yet are
+    // still attached next time.
     private static void AttachManipulationTrampolines(FrameworkElement fe, GestureState state)
     {
         if (state.StartedTrampoline is null)

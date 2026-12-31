@@ -524,8 +524,8 @@ internal sealed class ModifierEventHandlerState
     public Action<object, RoutedEventArgs>? CurrentLostFocus;
     public Action<UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? CurrentAccessKeyDisplayRequested;
 
-    // Stable trampoline delegates — captured for reference-equality detach (never used)
-    // and to prevent GC collection of the compiler-generated closure.
+    // Trampoline delegates, each bound to the matching Dispatch* method below. Non-null means the
+    // event is already subscribed on this control.
     public SizeChangedEventHandler? SizeChangedTrampoline;
     public Microsoft.UI.Xaml.Input.PointerEventHandler? PointerPressedTrampoline;
     public Microsoft.UI.Xaml.Input.PointerEventHandler? PointerMovedTrampoline;

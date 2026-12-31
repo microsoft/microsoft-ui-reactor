@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using Microsoft.UI.Reactor.Controls;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 using Microsoft.UI.Reactor.Core.V1Protocol.Handlers;
 using Microsoft.UI.Reactor.Hooks;
@@ -34,6 +35,8 @@ public class HotPathClosureTests
     [
         (typeof(HandCodedControlledPropEntry<,,,,>), ["Update"]),
         (typeof(CoercingOneWayPropEntry<,,>), ["Update"]),
+        (typeof(CheckBoxElement), ["GetCheckedCallback"]),
+        (typeof(NavigationHostLifecycle), ["Update"]),
         (typeof(ExpanderHandler), ["Update"]),
         (typeof(ListViewHandler), ["Update"]),
         (typeof(GridViewHandler), ["Update"]),
@@ -60,9 +63,10 @@ public class HotPathClosureTests
         (typeof(ReferenceEdgeWiring), ["WireReferenceEdge", "WireReferenceListEdge"]),
         (typeof(RenderContext),
         [
-            "UseEffectWith", "UseRenderEffectWith", "UseMemoWith", "UseMemoWithDeps",
+            "UseEffectWith", "UseRenderEffectWith", "UseRenderEffectWithDeps", "UseMemoWith", "UseMemoWithDeps",
             "UseObservable", "UseObservableTree", "UseObservableProperty", "UseCollection", "UseExternalStore",
             "UseHighContrastState", "UseReducedMotionState", "UseWindowSize", "UseWindowState", "UseDpi", "UseIsActive",
+            "UseWindowPosition", "UseIsCovered", "UseDisplays",
         ]),
         (typeof(PendingComponent), ["Render"]),
         (typeof(DataGridState), ["GetRowPointerHandler", "GetExpandHandler", "GetCellEditHandler"]),
@@ -103,11 +107,17 @@ public class HotPathClosureTests
     private static List<MethodInfo> Named(Type type, string name) =>
         type.GetMethods(AllMembers).Where(method => method.Name == name).ToList();
 
+    private static bool CreatesClosure(MethodInfo method) => MethodReferences(method).Any(reference =>
+        reference.OpCode == OpCodes.Newobj
+        && reference.Target.DeclaringType!.Name.Contains("DisplayClass", StringComparison.Ordinal));
+
+    /// <summary>Every method or constructor that <paramref name="method"/>'s IL names, with the
+    /// instruction that names it: a call, a <c>newobj</c>, or an <c>ldftn</c> that binds a delegate.</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Test-only: reads the IL of untrimmed assemblies on disk.")]
-    private static bool CreatesClosure(MethodInfo method)
+    internal static IEnumerable<(OpCode OpCode, MethodBase Target)> MethodReferences(MethodInfo method)
     {
         var il = method.GetMethodBody()?.GetILAsByteArray();
-        if (il is null) return false;
+        if (il is null) yield break;
 
         var typeArguments = method.DeclaringType!.GetGenericArguments();
         var methodArguments = method.GetGenericArguments();
@@ -115,14 +125,10 @@ public class HotPathClosureTests
         {
             var opCode = OpCodesByValue[il[offset] == 0xFE ? (short)(0xFE00 | il[offset + 1]) : il[offset]];
             offset += opCode.Size;
-            if (opCode == OpCodes.Newobj)
-            {
-                var constructor = method.Module.ResolveMethod(BitConverter.ToInt32(il, offset), typeArguments, methodArguments);
-                if (constructor!.DeclaringType!.Name.Contains("DisplayClass", StringComparison.Ordinal)) return true;
-            }
+            if (opCode.OperandType == OperandType.InlineMethod)
+                yield return (opCode, method.Module.ResolveMethod(BitConverter.ToInt32(il, offset), typeArguments, methodArguments)!);
             offset += OperandSize(opCode, il, offset);
         }
-        return false;
     }
 
     private static readonly Dictionary<short, OpCode> OpCodesByValue = typeof(OpCodes)

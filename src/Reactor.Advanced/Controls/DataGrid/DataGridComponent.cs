@@ -122,7 +122,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         // affecting CellRenderers). Auto-columns are cached by UseMemo.
         var columns = el.Columns is not null
             ? el.Columns
-            : UseMemo(() => Advanced.Factories.AutoColumns<T>(registry, el.ColumnOverrides));
+            : Context.UseMemoWithDeps((registry, el), static s => Advanced.Factories.AutoColumns<T>(s.registry, s.el.ColumnOverrides), []);
 
         // Create the headless state machine once and hold it in a ref.
         var stateRef = UseRef<DataGridState<T>>(null!);
@@ -314,17 +314,17 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         // changed UseDataSource's deps every render, restarting pagination. Keyed on the
         // version counters, the request and its list references stay stable until the
         // sort/filter/search changes or an active field's column is removed or re-added.
-        var request = UseMemo(() => new DataRequest
+        var request = Context.UseMemoWithDeps((state, pageSize), static s => new DataRequest
         {
-            PageSize = pageSize,
-            Sort = state.Sorts.Count > 0 ? state.Sorts.ToList() : null,
-            Filters = state.Filters.Count > 0 ? state.Filters.ToList() : null,
-            SearchQuery = state.SearchQuery,
+            PageSize = s.pageSize,
+            Sort = s.state.Sorts.Count > 0 ? s.state.Sorts.ToList() : null,
+            Filters = s.state.Filters.Count > 0 ? s.state.Filters.ToList() : null,
+            SearchQuery = s.state.SearchQuery,
             // One culture for the whole query, so every page shares one order. Keyed on the
             // source and the culture too, so swapping either re-captures it.
             Culture = global::System.Globalization.CultureInfo.CurrentCulture,
-        }, state.SortVersion, state.FilterVersion, state.SearchQuery ?? string.Empty, source,
-           global::System.Globalization.CultureInfo.CurrentCulture, state.PagingSource.QueryVersion);
+        }, [state.SortVersion, state.FilterVersion, state.SearchQuery ?? string.Empty, source,
+            global::System.Globalization.CultureInfo.CurrentCulture, state.PagingSource.QueryVersion]);
 
         // Every sort, filter or search change fetches its rows again, so returning to an earlier
         // query never shows that query's pages from before a data change. The grid's pages share

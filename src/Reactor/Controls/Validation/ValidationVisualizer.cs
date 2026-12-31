@@ -164,15 +164,15 @@ public static class ErrorBubbling
 
     private static bool AnyTouched(IReadOnlyList<ValidationMessage> messages, ValidationContext ctx)
     {
-        foreach (var message in messages)
-            if (ctx.IsTouched(message.Field)) return true;
+        for (int i = 0; i < messages.Count; i++)
+            if (ctx.IsTouched(messages[i].Field)) return true;
         return false;
     }
 
     private static bool AnyDirty(IReadOnlyList<ValidationMessage> messages, ValidationContext ctx)
     {
-        foreach (var message in messages)
-            if (ctx.IsDirty(message.Field)) return true;
+        for (int i = 0; i < messages.Count; i++)
+            if (ctx.IsDirty(messages[i].Field)) return true;
         return false;
     }
 

@@ -134,7 +134,8 @@ internal static class DragDropDispatch
 
     // Out of line because the trampolines capture `fe` and `state`: inline, their closure would be
     // allocated on every update of a drag source or drop target. Each caller gates on the last
-    // trampoline of the set, so an attach that threw part-way is completed next time.
+    // trampoline of the set, so events an attach that threw had not reached yet are still attached
+    // next time.
     private static void AttachDragSourceTrampolines(FrameworkElement fe, DragDropState state)
     {
         if (state.DragStartingTrampoline is null)

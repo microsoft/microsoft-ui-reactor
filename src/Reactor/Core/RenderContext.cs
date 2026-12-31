@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core.Diagnostics;
 using Microsoft.UI.Reactor.Hooks;
@@ -664,6 +665,7 @@ public sealed partial class RenderContext
     /// <summary>One-dependency <c>UseMemo</c> whose factory gets <paramref name="state"/> instead of capturing it.</summary>
     internal T UseMemoWith<T, TState, T1>(TState state, Func<TState, T> factory, T1 d1)
     {
+        AssertSingleDep(d1);
         var hook = AcquireMemoSlot<T>();
         if (!DepsEqual1(hook.Dependencies, d1))
         {
@@ -882,15 +884,18 @@ public sealed partial class RenderContext
             ScheduleEffect(hook, null, BindEffect(state, effectWithCleanup), Array.Empty<object>());
     }
 
-    /// <inheritdoc cref="UseEffectWith{TState}(TState, Func{TState, Action})"/>
+    /// <summary><c>UseEffect</c> whose body gets <paramref name="state"/> instead of capturing it.
+    /// Re-runs when a dependency changes. <paramref name="state"/> is not a dependency.</summary>
     internal void UseEffectWith<TState, T1>(TState state, Func<TState, Action> effectWithCleanup, T1 d1)
     {
+        AssertSingleDep(d1);
         var hook = AcquireEffectSlot();
         if (!DepsEqual1(hook.Dependencies, d1))
             ScheduleEffect(hook, null, BindEffect(state, effectWithCleanup), PackDeps(d1));
     }
 
-    /// <inheritdoc cref="UseEffectWith{TState}(TState, Func{TState, Action})"/>
+    /// <summary><c>UseEffect</c> whose body gets <paramref name="state"/> instead of capturing it.
+    /// Re-runs when a dependency changes. <paramref name="state"/> is not a dependency.</summary>
     internal void UseEffectWith<TState, T1, T2>(TState state, Func<TState, Action> effectWithCleanup, T1 d1, T2 d2)
     {
         var hook = AcquireEffectSlot();
@@ -898,15 +903,18 @@ public sealed partial class RenderContext
             ScheduleEffect(hook, null, BindEffect(state, effectWithCleanup), PackDeps(d1, d2));
     }
 
-    /// <inheritdoc cref="UseEffectWith{TState}(TState, Func{TState, Action})"/>
+    /// <summary><c>UseEffect</c> whose body gets <paramref name="state"/> instead of capturing it.
+    /// Re-runs when a dependency changes. <paramref name="state"/> is not a dependency.</summary>
     internal void UseEffectWith<TState, T1>(TState state, Action<TState> effect, T1 d1)
     {
+        AssertSingleDep(d1);
         var hook = AcquireEffectSlot();
         if (!DepsEqual1(hook.Dependencies, d1))
             ScheduleEffect(hook, BindEffect(state, effect), null, PackDeps(d1));
     }
 
-    /// <inheritdoc cref="UseEffectWith{TState}(TState, Func{TState, Action})"/>
+    /// <summary><c>UseEffect</c> whose body gets <paramref name="state"/> instead of capturing it.
+    /// Re-runs when a dependency changes. <paramref name="state"/> is not a dependency.</summary>
     internal void UseEffectWith<TState, T1, T2>(TState state, Action<TState> effect, T1 d1, T2 d2)
     {
         var hook = AcquireEffectSlot();
@@ -914,7 +922,7 @@ public sealed partial class RenderContext
             ScheduleEffect(hook, BindEffect(state, effect), null, PackDeps(d1, d2));
     }
 
-    /// <summary><see cref="UseRenderEffect(Func{Action}, object[])"/> whose body gets
+    /// <summary>Mount-once <see cref="UseRenderEffect(Func{Action}, object[])"/> whose body gets
     /// <paramref name="state"/> instead of capturing it.</summary>
     internal void UseRenderEffectWith<TState>(TState state, Func<TState, Action> effectWithCleanup)
     {
@@ -922,19 +930,41 @@ public sealed partial class RenderContext
         MarkRenderEffect();
     }
 
-    /// <inheritdoc cref="UseRenderEffectWith{TState}(TState, Func{TState, Action})"/>
+    /// <summary><see cref="UseRenderEffect(Func{Action}, object[])"/> whose body gets
+    /// <paramref name="state"/> instead of capturing it. Re-runs when a dependency changes.
+    /// <paramref name="state"/> is not a dependency.</summary>
     internal void UseRenderEffectWith<TState, T1>(TState state, Func<TState, Action> effectWithCleanup, T1 d1)
     {
         UseEffectWith(state, effectWithCleanup, d1);
         MarkRenderEffect();
     }
 
-    /// <inheritdoc cref="UseRenderEffectWith{TState}(TState, Func{TState, Action})"/>
+    /// <summary><see cref="UseRenderEffect(Func{Action}, object[])"/> whose body gets
+    /// <paramref name="state"/> instead of capturing it. Re-runs when a dependency changes.
+    /// <paramref name="state"/> is not a dependency.</summary>
     internal void UseRenderEffectWith<TState, T1, T2>(TState state, Func<TState, Action> effectWithCleanup, T1 d1, T2 d2)
     {
         UseEffectWith(state, effectWithCleanup, d1, d2);
         MarkRenderEffect();
     }
+
+    /// <summary>
+    /// Dependency-array <c>UseRenderEffectWith</c>. Named apart so an array is never mistaken for a
+    /// single dependency.
+    /// </summary>
+    internal void UseRenderEffectWithDeps<TState>(TState state, Func<TState, Action> effectWithCleanup, object[] dependencies)
+    {
+        var hook = AcquireEffectSlot();
+        if (hook.Dependencies is null || !DepsEqual(hook.Dependencies, dependencies))
+            ScheduleEffect(hook, null, BindEffect(state, effectWithCleanup), SnapshotDeps(dependencies));
+        MarkRenderEffect();
+    }
+
+    // The public one-dependency overloads unpack a params array that landed on T1. These compare it
+    // as one value, so a caller with an array has to use the ...WithDeps form.
+    [Conditional("DEBUG")]
+    private static void AssertSingleDep<T1>(T1 d1) =>
+        Debug.Assert(AsParamsArrayDep(d1) is null, "Pass a dependency array to the ...WithDeps overload.");
 
     private static Func<Action> BindEffect<TState>(TState state, Func<TState, Action> effect) => () => effect(state);
 

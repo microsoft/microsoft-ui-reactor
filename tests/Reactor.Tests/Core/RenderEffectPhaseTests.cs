@@ -49,6 +49,38 @@ public class RenderEffectPhaseTests
         Assert.Equal("", Take());
     }
 
+    // The forms that take their state as an argument have to stay in the early phase too.
+    [Theory]
+    [InlineData("mount-once")]
+    [InlineData("one dep")]
+    [InlineData("two deps")]
+    [InlineData("dep array")]
+    public void Stateful_Render_Effect_Runs_In_The_Render_Phase(string form)
+    {
+        for (int dep = 1; dep <= 2; dep++)
+        {
+            _ctx.BeginRender(static () => { });
+            _ctx.UseEffect(() => _log.Add("effect"), dep);
+            Func<(List<string> Log, int Dep), Action> body = static s =>
+            {
+                s.Log.Add($"early {s.Dep}");
+                return () => s.Log.Add($"early cleanup {s.Dep}");
+            };
+            switch (form)
+            {
+                case "mount-once": _ctx.UseRenderEffectWith((_log, dep), body); break;
+                case "one dep": _ctx.UseRenderEffectWith((_log, dep), body, dep); break;
+                case "two deps": _ctx.UseRenderEffectWith((_log, dep), body, "same", dep); break;
+                case "dep array": _ctx.UseRenderEffectWithDeps((_log, dep), body, ["same", dep]); break;
+            }
+
+            _ctx.FlushRenderEffects();
+            Assert.Equal(dep == 1 ? "early 1" : form == "mount-once" ? "" : "early cleanup 1 | early 2", Take());
+            _ctx.FlushEffects();
+            Assert.Equal("effect", Take());
+        }
+    }
+
     [Fact]
     public void Unmount_Before_The_Commit_Drops_The_Effect_And_Releases_What_The_Render_Acquired()
     {

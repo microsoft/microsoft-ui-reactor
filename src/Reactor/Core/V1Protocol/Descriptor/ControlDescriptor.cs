@@ -312,6 +312,24 @@ public sealed class ControlDescriptor<TElement, TControl>
         return this;
     }
 
+    /// <summary><c>Controlled</c> for an element whose <paramref name="callback"/> selector builds a
+    /// delegate. Mount and Update ask <paramref name="hasCallback"/> instead, so the delegate is
+    /// created only when the control raises its event. The two must agree on whether there is a
+    /// callback.</summary>
+    internal ControlDescriptor<TElement, TControl> Controlled<TValue, TArgs>(
+        Func<TElement, Optional<TValue>> get,
+        Action<TControl, TValue> set,
+        Action<FrameworkElement, EventHandler<TArgs>> subscribe,
+        Action<FrameworkElement, EventHandler<TArgs>> unsubscribe,
+        Func<TElement, Action<TValue>?> callback,
+        Func<TElement, bool> hasCallback,
+        Func<TControl, TValue> readBack)
+    {
+        _properties.Add(new ControlledPropEntry<TElement, TControl, TValue, TArgs>(
+            get, set, subscribe, unsubscribe, callback, readBack, comparer: null, hasCallback));
+        return this;
+    }
+
     /// <summary>§14 Phase 3 (3.0.1) — escape-hatch builder for controlled
     /// (two-way) props on a control that needs a hand-authored trampoline
     /// against a user-supplied per-control event payload

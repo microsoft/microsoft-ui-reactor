@@ -288,6 +288,7 @@ internal sealed class ControlledPropEntry<TElement, TControl, TValue, TArgs> : P
     private readonly Action<FrameworkElement, EventHandler<TArgs>> _subscribe;
     private readonly Action<FrameworkElement, EventHandler<TArgs>> _unsubscribe;
     private readonly Func<TElement, Action<TValue>?> _getCallback;
+    private readonly Func<TElement, bool>? _hasCallback;
     private readonly Func<TControl, TValue> _readBack;
     private readonly IEqualityComparer<TValue> _comparer;
 
@@ -355,16 +356,26 @@ internal sealed class ControlledPropEntry<TElement, TControl, TValue, TArgs> : P
         Action<FrameworkElement, EventHandler<TArgs>> unsubscribe,
         Func<TElement, Action<TValue>?> getCallback,
         Func<TControl, TValue> readBack,
-        IEqualityComparer<TValue>? comparer = null)
+        IEqualityComparer<TValue>? comparer = null,
+        Func<TElement, bool>? hasCallback = null)
     {
         _get = get;
         _set = set;
         _subscribe = subscribe;
         _unsubscribe = unsubscribe;
         _getCallback = getCallback;
+        _hasCallback = hasCallback;
         _readBack = readBack;
         _comparer = comparer ?? EqualityComparer<TValue>.Default;
     }
+
+    // Mount and Update only need to know whether there is a callback. A selector that builds a
+    // delegate supplies hasCallback, so that question doesn't allocate one on every render.
+    private bool HasCallback(TElement el) =>
+        _hasCallback is not null ? _hasCallback(el) : _getCallback(el) is not null;
+
+    internal Func<TElement, Action<TValue>?> GetCallback => _getCallback;
+    internal Func<TElement, bool>? HasCallbackSelector => _hasCallback;
 
     public override void Mount(TControl ctrl, TElement el)
     {
@@ -411,7 +422,7 @@ internal sealed class ControlledPropEntry<TElement, TControl, TValue, TArgs> : P
         // present (otherwise no echo can fire) and a payload exists (it does iff
         // EnsureSubscribed wired the trampoline for this control's lifetime); if
         // it does not, there is no subscription, hence no echo to suppress.
-        if (_getCallback(newEl) is not null)
+        if (HasCallback(newEl))
         {
             var payload = ModifierEvents.TryGetControlEventPayload<
                 DescriptorControlledPayload<TElement, TControl, TValue, TArgs>>(ctrl);
@@ -434,7 +445,7 @@ internal sealed class ControlledPropEntry<TElement, TControl, TValue, TArgs> : P
         // Lazy-wire on callback presence — mirrors the hand-coded handlers'
         // `el.OnXxx is null` early exit so callback-less controls pay zero
         // subscription cost (M4/M5 dispatch suites).
-        if (_getCallback(el) is null) return;
+        if (!HasCallback(el)) return;
 
         var payload = ModifierEvents.GetOrCreateControlEventPayload<
             DescriptorControlledPayload<TElement, TControl, TValue, TArgs>>(ctrl);
