@@ -307,6 +307,8 @@ The reconciler would store the `StrongBox` alongside the control in its tracking
 
 ## 10. Children.Move() Instead of Remove+Insert (Tactical)
 
+> **Status:** Implemented. `PanelChildCollection.Move` calls the public `UIElementCollection.Move`. The text below is the original proposal.
+
 **Problem:** `ChildReconciler.cs` reorders children by removing and re-inserting them. Each `Panel.Children.Remove()` and `Panel.Children.Insert()` triggers visual tree updates, DComp visual reparenting, and layout invalidation independently.
 
 **Proposal:** Use `UIElementCollection.Move()` (or the equivalent native `MoveInternal()`) which reorders the child in-place without remove+insert overhead. This preserves the visual's composition state and avoids the double layout invalidation. If the public API doesn't expose Move, add it to WinUI.
@@ -809,7 +811,7 @@ Option A (extending Proposal #22) is the most complete solution — it eliminate
 | 7 | Replace remount-on-update controls | Tactical | M | Medium |
 | 8 | Frame-budget-aware reconciliation | Tactical | M | High |
 | 9 | Implicit style participation | Tactical | S | Medium |
-| 10 | Children.Move() for reorders | Tactical | S | Medium |
+| 10 | Children.Move() for reorders (implemented) | Tactical | S | Medium |
 | 11 | Pre-warm element pools on idle | Tactical | S | Low-Medium |
 | 12 | Incremental tree serialization | Medium | L | High |
 | 13 | Unified recycling with ViewManager | Medium | L | Medium |

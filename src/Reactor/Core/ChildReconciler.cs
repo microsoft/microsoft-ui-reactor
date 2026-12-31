@@ -138,7 +138,7 @@ internal static class ChildReconciler
         foreach (var index in indices)
         {
             // Old and new are the same element, so this can only update in place; it never
-            // replaces the control or re-inserts one for an exit transition.
+            // replaces the control or keeps an old one for an exit transition.
             UpdateChildAt(children[index], children[index], index, index, collection, reconciler, requestRerender, dirty);
         }
         reconciler.DebugElementsSkipped += children.Length - indices.Length;
@@ -169,11 +169,11 @@ internal static class ChildReconciler
         int startLive = 0)
     {
         // `start`/`startLive`: where the positional walk hands over after an exit transition
-        // re-inserted a replaced control (the children before it are already reconciled).
+        // kept a replaced control (the children before it are already reconciled).
         int oi = start, ni = start;
         // The live index the next old child sits at. It advances past every control the
         // collection holds for a child just handled — including an old control an exit
-        // transition left in place (removal) or re-inserted after its replacement.
+        // transition left in place, whether it was removed or replaced.
         int live = startLive;
         // The old child's index in the collection as it was when `dirty` was resolved: the
         // old children plus any control an earlier pass left exiting.
@@ -330,7 +330,7 @@ internal static class ChildReconciler
             if (i >= childCount) break;
             if (UpdateCommonChild(i, oldChildren, newChildren, children, reconciler, requestRerender, dirty))
             {
-                // An exit transition re-inserted the replaced control right after its
+                // An exit transition kept the replaced control right after its
                 // replacement, so every later child's control moved one index: finish with the
                 // slot walk, which steps past it.
                 ReconcileSlotted(oldChildren, null, newChildren, null, children, reconciler, requestRerender,
@@ -341,7 +341,7 @@ internal static class ChildReconciler
 
         // Remove excess old children (from end to start to keep indices stable).
         // Use live children.Count — NOT the cached childCount — because
-        // ReplaceChildWithExitTransition in the common loop may have re-inserted
+        // ReplaceChildWithExitTransition in the common loop may have kept
         // elements for exit animation, increasing the actual count.
         for (int i = children.Count - 1; i >= common; i--)
         {
@@ -380,7 +380,7 @@ internal static class ChildReconciler
     /// <paramref name="i"/> in <paramref name="children"/>. <paramref name="dirtyIndex"/>
     /// is the old child's index when <paramref name="dirty"/> was resolved — the same as
     /// <paramref name="i"/> except in the slot-matched walk, which inserts and removes
-    /// around it. Returns true when an exit transition re-inserted the replaced control right
+    /// around it. Returns true when an exit transition kept the replaced control right
     /// after its replacement, so the collection grew by one.
     /// </summary>
     private static bool UpdateChildAt(

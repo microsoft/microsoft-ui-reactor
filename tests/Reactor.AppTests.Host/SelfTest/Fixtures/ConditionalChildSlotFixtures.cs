@@ -412,7 +412,7 @@ internal static class ConditionalChildSlotFixtures
             {
                 var (swapped, setSwapped) = ctx.UseState(false);
                 // No conditional and no shift: the index walk replaces the first child, whose
-                // exit transition re-inserts its old control right after the new one.
+                // exit transition keeps its old control right after the new one.
                 return VStack(
                     swapped
                         ? Border(TextBlock("y:fade")).Transition(Animation.Transition.Fade)
