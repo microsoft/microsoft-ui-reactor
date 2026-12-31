@@ -61,9 +61,9 @@ public class InputFormatterTests
         var input = new string('x', 100_000) + "12";
         var phone = InputFormatter.PhoneIntl("+44");
         var currency = InputFormatter.Currency();
-        // The per-thread counter can read up to about 8 KB high while other tests allocate in
-        // parallel, but never low (issues #1704 and #2000). An input-sized buffer (at least
-        // 200 KB) shows in every pass, so the minimum still catches it.
+        // While other tests allocate in parallel, a single pass has read up to about 8 KB high
+        // (issue #2000). No pass has been seen to read low (see LayoutModifiersTests.Measure), so
+        // take the minimum. An input-sized buffer (at least 200 KB) shows in every pass.
         long minimum = long.MaxValue;
         for (int pass = 0; pass < 5; pass++)
         {
