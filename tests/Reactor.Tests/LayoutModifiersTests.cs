@@ -211,7 +211,7 @@ public class LayoutModifiersTests
     public void Empty_Modifier_Records_Stay_At_Their_Measured_Sizes()
     {
         Check(static () => new ElementModifiers(), 168);
-        Check(static () => new LayoutModifiers(), 176);
+        Check(static () => new LayoutModifiers(), 160);
         Check(static () => new VisualModifiers(), 72);
 
         static void Check<T>(Func<T> build, int expected) where T : class
@@ -238,6 +238,12 @@ public class LayoutModifiersTests
         Assert.NotEqual(empty, empty with { RequestedTheme = ElementTheme.Default });
         Assert.Equal(sized, sized.Merge(empty));
         Assert.True(double.IsNaN(sized.Width!.Value));
+        var partial = sized with { Width = null, Padding = null };
+        Assert.Null(partial.Width);
+        Assert.Null(partial.Padding);
+        Assert.Equal(0, partial.Height);
+        Assert.Equal(ElementTheme.Default, partial.RequestedTheme);
+        Assert.Equal(sized, partial with { Width = double.NaN, Padding = default(Thickness) });
         var cleared = sized with
         {
             Width = null, Height = null, MinWidth = null, MaxWidth = null, Padding = null, RequestedTheme = null,
@@ -341,6 +347,72 @@ public class LayoutModifiersTests
         Assert.Equal(empty, cleared);
         Assert.Equal(empty.GetHashCode(), cleared.GetHashCode());
         Assert.Same(first.OnTapped, merged.OnTapped);
+    }
+
+    [Fact]
+    public void Repeated_Spacing_Reuses_Only_The_Layout_And_Preserves_Other_Modifiers()
+    {
+        var source = new TestElement("cell") { Modifiers = new TaggedModifiers("custom") { FontSize = 13 } };
+        var first = source.Padding(2, 1);
+        var margin = source.Margin(2, 1);
+        var bare = new TestElement("second");
+        var next = bare.Padding(2, 1, 2, 1);
+        Assert.Same(first.Modifiers!.Layout, next.Modifiers!.Layout);
+        Assert.Same(margin.Modifiers!.Layout, bare.Margin(new Thickness(2, 1, 2, 1)).Modifiers!.Layout);
+        Assert.Null(margin.Modifiers.Padding);
+        Assert.Null(next.Modifiers.Margin);
+        Assert.Null(next.Modifiers.FontSize);
+        Assert.Equal(13, Assert.IsType<TaggedModifiers>(first.Modifiers).FontSize);
+        Assert.Equal(new Thickness(2, 1, 2, 1), first.Margin(9).Modifiers!.Padding);
+        Assert.Null(first.Modifiers.Margin);
+        Assert.True(Measure(() => source.Padding(2, 1)) < Measure(() => source with
+        {
+            Modifiers = source.Modifiers with { Layout = new LayoutModifiers { Padding = new Thickness(2, 1, 2, 1) } },
+        }));
+    }
+
+    [Fact]
+    public void Spacing_Caches_Are_Isolated_Per_Thread()
+    {
+        var source = new TestElement("cell");
+        var margin = source.Margin(3).Modifiers!.Layout;
+        var padding = source.Padding(4).Modifiers!.Layout;
+        LayoutModifiers? workerMargin = null, workerPadding = null;
+        Exception? error = null;
+        var worker = new Thread(() => error = Record.Exception(() =>
+        {
+            workerMargin = source.Margin(3).Modifiers!.Layout;
+            workerPadding = source.Padding(4).Modifiers!.Layout;
+            _ = source.Margin(5);
+            _ = source.Padding(6);
+        }));
+        worker.Start();
+        Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+        Assert.Null(error);
+        Assert.NotSame(margin, workerMargin);
+        Assert.NotSame(padding, workerPadding);
+        Assert.Same(margin, source.Margin(3).Modifiers!.Layout);
+        Assert.Same(padding, source.Padding(4).Modifiers!.Layout);
+    }
+
+    [Fact]
+    public void Spacing_Cache_Preserves_The_Exact_Requested_Values()
+    {
+        var source = new TestElement("cell");
+        var prior = source.Margin(0);
+        var negative = source.Margin(bottom: -0.0);
+        Assert.True(double.IsNegative(negative.Modifiers!.Margin!.Value.Bottom));
+        Assert.False(double.IsNegative(prior.Modifiers!.Margin!.Value.Bottom));
+        Assert.Equal(new Thickness(1, 2, 3, 4), source.Padding(1, 2, 3, 4).Modifiers!.Padding);
+        Assert.Equal(new Thickness(1, 2, 5, 4), source.Padding(1, 2, 5, 4).Modifiers!.Padding);
+        Assert.Equal(new Thickness(6, 2, 5, 4), source.Padding(6, 2, 5, 4).Modifiers!.Padding);
+
+        const long firstNaN = 0x7ff8_0000_0000_0001;
+        const long secondNaN = 0x7ff8_0000_0000_0002;
+        var first = source.Padding(6, BitConverter.Int64BitsToDouble(firstNaN), 5, 4);
+        var second = source.Padding(6, BitConverter.Int64BitsToDouble(secondNaN), 5, 4);
+        Assert.Equal(firstNaN, BitConverter.DoubleToInt64Bits(first.Modifiers!.Padding!.Value.Top));
+        Assert.Equal(secondNaN, BitConverter.DoubleToInt64Bits(second.Modifiers!.Padding!.Value.Top));
     }
 
     [Fact]

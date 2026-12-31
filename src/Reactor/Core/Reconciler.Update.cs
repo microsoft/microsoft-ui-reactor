@@ -92,6 +92,8 @@ public sealed partial class Reconciler
     internal UIElement? Update(Element oldEl, Element newEl, UIElement control, Action requestRerender)
     {
         DebugElementsDiffed++;
+        bool motionWaits = _motionWaits;
+        _motionWaits = false;
         int mountMark = _mountFrames;
         var modifierParent = ReferenceEquals(ModifierUpdate.Control, control) ? _reconcilingElement : null;
         int implicitSlot = modifierParent is null ? 0 : _implicitSlot + 1;
@@ -195,7 +197,7 @@ public sealed partial class Reconciler
 
         return UpdateChanged(oldEl, newEl, control, requestRerender, mountMark, modifierParent, implicitSlot,
             mountedModifierTarget, oldModifiers, modifiers, sharesModifierTarget, prevAmbientTheme, effectiveTheme,
-            sharedLayer, shallowEqual);
+            sharedLayer, shallowEqual, motionWaits);
     }
 
     // The rest of Update, for an element the shallow skip declined. Out of line so the skip path, the reconciler's
@@ -204,7 +206,7 @@ public sealed partial class Reconciler
     private UIElement? UpdateChanged(Element oldEl, Element newEl, UIElement control, Action requestRerender, int mountMark,
         Element? modifierParent, int implicitSlot, Element? mountedModifierTarget, ElementModifiers? oldModifiers,
         ElementModifiers? modifiers, bool sharesModifierTarget, ElementTheme prevAmbientTheme, ElementTheme effectiveTheme,
-        bool sharedLayer, bool shallowEqual)
+        bool sharedLayer, bool shallowEqual, bool motionWaits)
     {
         // An element reconciled against itself (a component that skipped its render descending
         // into its existing output toward a self-triggered descendant) was not built again.
@@ -290,6 +292,9 @@ public sealed partial class Reconciler
         // control; anything else starts the elements it updates at depth 0 (see FlyoutLayer).
         int sharedLayerDepth = _sharedLayerDepth;
         _sharedLayerDepth = WrapsSharedLayer(newEl) ? sharedLayerDepth + 1 : 0;
+        // The outermost layer on a control collects the motion of a target remounted under it.
+        var outerPendingMotion = _pendingMotion;
+        if (!motionWaits) _pendingMotion = null;
 
         UIElement? result;
         bool registeredType = false;
@@ -798,6 +803,13 @@ public sealed partial class Reconciler
         // setters (spec 066 §6.3). A replaced control is new to this layer: its inner layers just
         // mounted it, so this layer claims as Mount does, at slot 0 above their claims (§6.1).
         bool replacedControl = result is not null && !ReferenceEquals(result, control);
+        if (!motionWaits) StartPendingMotion();
+        else if (replacedControl)
+        {
+            // The layers above write their modifiers on the new control first, as on mount.
+            (_pendingMotion ??= []).Add(new(target, newEl, mountMark, 0, default, Replaced: true));
+            return result;
+        }
         // A layer on a replaced control numbers its claims as a Mount layer does, under a frame
         // newer than every outer layer's mark, so the layers above shift them in turn.
         int replacedFrame = 0;
@@ -895,6 +907,7 @@ public sealed partial class Reconciler
             }
             _reconcilingElement = prevReconcilingElement;
             _sharedLayerDepth = sharedLayerDepth;
+            if (!motionWaits) _pendingMotion = outerPendingMotion;
             if (themeChanged)
                 ExitThemeChange();
             if (providerChanged)
@@ -2216,7 +2229,7 @@ public sealed partial class Reconciler
     private UIElement? UpdateKeyedMemoTowardDirtyDescendant(KeyedMemoElement memo, UIElement control, Action requestRerender)
     {
         var inner = WithWrapperKey(memo.Factory() ?? EmptyElement.Instance, memo.Key);
-        return inner is EmptyElement ? null : Update(inner, inner, control, requestRerender);
+        return inner is EmptyElement ? null : UpdateSharedTarget(inner, inner, control, requestRerender);
     }
 
     /// <summary>
@@ -2230,7 +2243,7 @@ public sealed partial class Reconciler
         if (_hasModifierTargets && control.GetValue(ReactorAttached.StateProperty) is ReactorState { ModifierTargets: { } targets })
             foreach (var (parent, target) in targets)
                 if (ReferenceEquals(parent, oldMemo) || ReferenceEquals(parent, memo))
-                    return Update(target, target, control, requestRerender);
+                    return UpdateSharedTarget(target, target, control, requestRerender);
         return UpdateKeyedMemoTowardDirtyDescendant(memo, control, requestRerender);
     }
 

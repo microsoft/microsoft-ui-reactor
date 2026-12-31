@@ -91,6 +91,11 @@ public sealed partial class Reconciler
         // control; anything else starts the elements it mounts at depth 0 (see FlyoutLayer).
         int sharedLayerDepth = _sharedLayerDepth;
         _sharedLayerDepth = WrapsSharedLayer(element) ? sharedLayerDepth + 1 : 0;
+        // The outermost layer on a control collects the motion of the layers it wraps.
+        bool motionWaits = _motionWaits;
+        _motionWaits = false;
+        var outerPendingMotion = _pendingMotion;
+        if (!motionWaits) _pendingMotion = null;
         try
         {
         // The innermost element being mounted owns any virtualized-host context capture
@@ -249,42 +254,17 @@ public sealed partial class Reconciler
         if (element.ResourceOverrides is not null && control is FrameworkElement resFe)
             ApplyResourceOverrides(resFe, null, element.ResourceOverrides, _ambientRequestedTheme);
 
-        // A transparent layer (a keyed Memo, a flyout over its target) mounts over the control its
-        // inner element just claimed implicit keys on. Those claims move one slot inward, so the
-        // outermost layer is slot 0, as Update counts it (spec 066 §6.1).
-        if (control is not null)
-            ShiftForwardedClaims(control, mountFrame, layer: element);
-
-        // Apply transitions after mounting (runs after .Set() callbacks)
-        if (control is not null && (element.ImplicitTransitions is not null || element.ThemeTransitions is not null))
-            ApplyTransitions(control, null, element.ImplicitTransitions, element.ThemeTransitions);
-
-        // Apply Composition-layer layout animation (implicit Offset/Size animation on Visual)
-        if (control is not null && element.LayoutAnimation is not null)
-            ApplyLayoutAnimation(control, element.LayoutAnimation);
-
-        // Apply compositor property animation (.Animate() modifier)
-        if (control is not null && element.AnimationConfig is not null)
-            ApplyPropertyAnimation(control, element.AnimationConfig);
-
-        if (control is not null && (element.ImplicitTransitions is not null || element.LayoutAnimation is not null
-            || element.AnimationConfig is not null))
-            StampImplicitClaims(control, mountFrame, element);
-
-        // Apply enter transition (.Transition() modifier)
-        if (control is not null && element.ElementTransition is not null)
+        // The stagger scope belongs to this mount, so its index is taken here even when the enter waits.
+        var (staggerIdx, staggerDly) = control is not null && element.ElementTransition is not null
+            ? ConsumeStaggerIndex() : default;
+        // A keyed Memo shares its factory output's control and tag, so the exit paths read its
+        // declaration from the control's state (#1663).
+        if (control is not null && element is KeyedMemoElement && element.ElementTransition?.GetExitTransition() is not null)
         {
-            var (staggerIdx, staggerDly) = ConsumeStaggerIndex();
-            ApplyEnterTransition(control, element.ElementTransition, staggerIdx, staggerDly, this);
-            // A keyed Memo shares its factory output's control and tag, so the exit paths read its
-            // declaration from the control's state (#1663).
-            if (element is KeyedMemoElement && element.ElementTransition.GetExitTransition() is not null)
-            {
-                var memoState = GetOrCreateReactorState(control);
-                memoState.MemoTransition = element.ElementTransition;
-                // Layers mount inside out, so a flyout already recorded on the shared control is inside the Memo.
-                memoState.MemoWrapsDecorator = memoState.DecoratorElement is not null;
-            }
+            var memoState = GetOrCreateReactorState(control);
+            memoState.MemoTransition = element.ElementTransition;
+            // Layers mount inside out, so a flyout already recorded on the shared control is inside the Memo.
+            memoState.MemoWrapsDecorator = memoState.DecoratorElement is not null;
         }
 
         // A flyout that records itself after a keyed Memo's exit wraps that Memo.
@@ -293,21 +273,21 @@ public sealed partial class Reconciler
             && ReferenceEquals(wrappedMemo.DecoratorElement, element))
             wrappedMemo.MemoWrapsDecorator = false;
 
-        // Apply interaction states (.InteractionStates() modifier)
-        if (control is not null && element.InteractionStates is not null)
-            InteractionStateApplier.ApplyInteractionStates(control, element.InteractionStates);
-
-        // Apply keyframe animations (.Keyframes() modifier)
-        if (control is not null && element.KeyframeAnimations is not null)
-            ApplyKeyframeAnimations(control, element.KeyframeAnimations, this);
-
-        // Apply scroll-linked expression animations (.ScrollLinked() modifier)
-        if (control is not null && element.ScrollAnimation is not null)
-            ApplyScrollAnimation(control, element.ScrollAnimation);
-
-        // Apply stagger delays to children (.Stagger() modifier)
-        if (control is not null && element.StaggerConfig is not null)
-            ApplyStaggerDelays(control, element.StaggerConfig);
+        // The layers above a shared target still have modifiers to write on this control, so motion waits
+        // for them. A layer without motion joins a waiting chain too, and so does one whose .OnMount
+        // already started the chain, because it has to shift the claims made under it.
+        if (motionWaits)
+        {
+            if (control is not null && (DeclaresMotion(element) || _pendingMotion is { Count: > 0 }
+                || _lastClaimFrame > mountFrame))
+                (_pendingMotion ??= []).Add(new(control, element, mountFrame, staggerIdx, staggerDly));
+        }
+        else
+        {
+            StartPendingMotion();
+            if (control is not null)
+                StartMountMotion(new(control, element, mountFrame, staggerIdx, staggerDly));
+        }
 
         // Queue connected animation start if a prepared animation exists with this key
         if (control is not null && element.ConnectedAnimationKey is not null)
@@ -318,6 +298,7 @@ public sealed partial class Reconciler
         {
             _reconcilingElement = prevReconcilingElement;
             _sharedLayerDepth = sharedLayerDepth;
+            if (!motionWaits) _pendingMotion = outerPendingMotion;
             _rentContext = outerRent;
             visualLaneRental = _visualLaneRental;
             _visualLaneRental = outerVisualLaneRental;
@@ -345,10 +326,109 @@ public sealed partial class Reconciler
         finally { EndHandlerDispatch(dispatch, control); }
     }
 
+    /// <summary>A mounted layer whose animations wait for the layers sharing its control.</summary>
+    /// <remarks>
+    /// <c>Replaced</c> marks a layer whose update got a new control from the layers it wraps.
+    /// <c>Frame</c> is then the last mount frame before that update.
+    /// </remarks>
+    private readonly record struct MountMotion(UIElement Control, Element Element, int Frame, int StaggerIndex,
+        TimeSpan StaggerDelay, bool Replaced = false);
+
+    // The motion of the layers under the outermost layer of the control being mounted or updated,
+    // innermost first. Null when none declared any.
+    private List<MountMotion>? _pendingMotion;
+
+    // Set for the next Mount or Update, which consumes it: a layer above shares its control. Flyout
+    // content never sets it, so its motion starts with its own mount.
+    private bool _motionWaits;
+
+    /// <summary>
+    /// Mounts the element a keyed <c>Memo</c> or flyout decorator wraps. Its motion starts once the
+    /// outermost layer on the control has written its modifiers.
+    /// </summary>
+    internal UIElement? MountSharedTarget(Element target, Action requestRerender)
+    {
+        _motionWaits = true;
+        return Mount(target, requestRerender);
+    }
+
+    /// <summary>Updates the element a keyed <c>Memo</c> or flyout decorator wraps, see <see cref="MountSharedTarget"/>.</summary>
+    internal UIElement? UpdateSharedTarget(Element oldTarget, Element newTarget, UIElement control, Action requestRerender)
+    {
+        _motionWaits = true;
+        return Update(oldTarget, newTarget, control, requestRerender);
+    }
+
+    private static bool DeclaresMotion(Element element) =>
+        element.ImplicitTransitions is not null || element.ThemeTransitions is not null
+        || element.LayoutAnimation is not null || element.AnimationConfig is not null
+        || element.ElementTransition is not null || element.InteractionStates is not null
+        || element.KeyframeAnimations is not null || element.ScrollAnimation is not null
+        || element.StaggerConfig is not null;
+
+    private void StartPendingMotion()
+    {
+        if (_pendingMotion is not { } pending) return;
+        _pendingMotion = null;
+        foreach (var motion in pending) StartMountMotion(motion);
+    }
+
+    /// <summary>
+    /// Starts what a mounted element declares about motion. Runs once every layer sharing the control
+    /// has written its modifiers. An implicit key published earlier would animate those writes, and a
+    /// running enter transition would be stopped by them.
+    /// </summary>
+    private void StartMountMotion(in MountMotion motion)
+    {
+        var (control, element, mountFrame, staggerIndex, staggerDelay, replaced) = motion;
+
+        // A transparent layer (a keyed Memo, a flyout over its target) mounts over the control its
+        // inner element just claimed implicit keys on. Those claims move one slot inward, so the
+        // outermost layer is slot 0, as Update counts it (spec 066 §6.1).
+        if (replaced)
+        {
+            int frame = ++_mountFrames;
+            ShiftForwardedClaims(control, mountFrame, layer: element, self: element, stampFrame: frame);
+            mountFrame = frame;
+        }
+        else ShiftForwardedClaims(control, mountFrame, layer: element);
+
+        if (element.ImplicitTransitions is not null || element.ThemeTransitions is not null)
+            ApplyTransitions(control, null, element.ImplicitTransitions, element.ThemeTransitions);
+
+        // Composition-layer layout animation (implicit Offset/Size animation on Visual)
+        if (element.LayoutAnimation is not null)
+            ApplyLayoutAnimation(control, element.LayoutAnimation);
+
+        if (element.AnimationConfig is not null)
+            ApplyPropertyAnimation(control, element.AnimationConfig);
+
+        if (element.ImplicitTransitions is not null || element.LayoutAnimation is not null
+            || element.AnimationConfig is not null)
+            StampImplicitClaims(control, mountFrame, element);
+
+        // An update never plays a layer's own enter.
+        if (element.ElementTransition is not null && !replaced)
+            ApplyEnterTransition(control, element.ElementTransition, staggerIndex, staggerDelay, this);
+
+        if (element.InteractionStates is not null)
+            InteractionStateApplier.ApplyInteractionStates(control, element.InteractionStates);
+
+        if (element.KeyframeAnimations is not null)
+            ApplyKeyframeAnimations(control, element.KeyframeAnimations, this);
+
+        if (element.ScrollAnimation is not null)
+            ApplyScrollAnimation(control, element.ScrollAnimation);
+
+        // Stagger delays go to the children, whose own motion has started by now.
+        if (element.StaggerConfig is not null)
+            ApplyStaggerDelays(control, element.StaggerConfig);
+    }
+
     private UIElement? MountKeyedMemo(KeyedMemoElement memo, Action requestRerender)
     {
         var inner = WithWrapperKey(memo.Factory() ?? EmptyElement.Instance, memo.Key);
-        var control = Mount(inner, requestRerender);
+        var control = MountSharedTarget(inner, requestRerender);
         if (control is not null) RecordModifierTarget(control, memo, inner);
         return control;
     }

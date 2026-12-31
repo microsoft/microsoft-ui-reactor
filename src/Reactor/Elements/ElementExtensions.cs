@@ -64,10 +64,14 @@ public static partial class ElementExtensions
     // moves across untouched, with no need to decompose it into four doubles or re-type
     // the local holding it. Mirrors the BorderThickness(Thickness) overload below. The
     // double overloads stay the ergonomic default.
-    public static T Margin<T>(this T el, Thickness thickness) where T : Element =>
-        WithLayout(el, el.Modifiers?.Layout is { } layout
-            ? layout with { Margin = thickness }
-            : new LayoutModifiers { Margin = thickness });
+    public static T Margin<T>(this T el, Thickness thickness) where T : Element
+    {
+        if (el.Modifiers?.Layout is { } layout)
+            return WithLayout(el, layout with { Margin = thickness });
+        if (t_marginOnly?.Margin is not { } last || !SameInsets(last, thickness))
+            t_marginOnly = new LayoutModifiers { Margin = thickness };
+        return WithLayout(el, t_marginOnly);
+    }
 
     public static T Padding<T>(this T el, double uniform) where T : Element =>
         el.Padding(new Thickness(uniform));
@@ -83,10 +87,25 @@ public static partial class ElementExtensions
         el.Padding(new Thickness(left, top, right, bottom));
 
     // Same lift-and-shift story as Margin(Thickness) above.
-    public static T Padding<T>(this T el, Thickness thickness) where T : Element =>
-        WithLayout(el, el.Modifiers?.Layout is { } layout
-            ? layout with { Padding = thickness }
-            : new LayoutModifiers { Padding = thickness });
+    public static T Padding<T>(this T el, Thickness thickness) where T : Element
+    {
+        if (el.Modifiers?.Layout is { } layout)
+            return WithLayout(el, layout with { Padding = thickness });
+        if (t_paddingOnly?.Padding is not { } last || !SameInsets(last, thickness))
+            t_paddingOnly = new LayoutModifiers { Padding = thickness };
+        return WithLayout(el, t_paddingOnly);
+    }
+
+    // Keep one immutable bucket per spacing kind, never an app's layout or parent modifiers.
+    [ThreadStatic] private static LayoutModifiers? t_marginOnly;
+    [ThreadStatic] private static LayoutModifiers? t_paddingOnly;
+
+    // Numeric equality loses the sign of zero and can conflate distinct NaN payloads.
+    private static bool SameInsets(Thickness a, Thickness b) =>
+        BitConverter.DoubleToInt64Bits(a.Left) == BitConverter.DoubleToInt64Bits(b.Left)
+        && BitConverter.DoubleToInt64Bits(a.Top) == BitConverter.DoubleToInt64Bits(b.Top)
+        && BitConverter.DoubleToInt64Bits(a.Right) == BitConverter.DoubleToInt64Bits(b.Right)
+        && BitConverter.DoubleToInt64Bits(a.Bottom) == BitConverter.DoubleToInt64Bits(b.Bottom);
 
     // ── Logical (BiDi-aware) layout modifiers ───────────────────────
     // InlineStart = left in LTR, right in RTL. InlineEnd = right in LTR, left in RTL.

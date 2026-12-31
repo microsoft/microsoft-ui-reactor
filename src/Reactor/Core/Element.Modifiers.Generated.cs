@@ -604,96 +604,153 @@ public partial record LayoutModifiers
         init { if (value is not null || _insets.BorderInlineStart is not null) _insets = _insets with { BorderInlineStart = value }; }
     }
 
+    [global::System.Flags]
+    private enum Present : ushort
+    {
+        RequestedTheme = 1 << 0,
+        Margin = 1 << 1,
+        Padding = 1 << 2,
+        Width = 1 << 3,
+        Height = 1 << 4,
+        MinWidth = 1 << 5,
+        MinHeight = 1 << 6,
+        MaxWidth = 1 << 7,
+        MaxHeight = 1 << 8,
+        HorizontalAlignment = 1 << 9,
+        VerticalAlignment = 1 << 10,
+        HorizontalContentAlignment = 1 << 11,
+        VerticalContentAlignment = 1 << 12,
+    }
+    private readonly Present _present;
     private readonly global::Microsoft.UI.Xaml.ElementTheme _requestedTheme;
-    private readonly bool _hasRequestedTheme;
     public partial global::Microsoft.UI.Xaml.ElementTheme? RequestedTheme
     {
-        get => _hasRequestedTheme ? _requestedTheme : null;
-        init { _requestedTheme = value.GetValueOrDefault(); _hasRequestedTheme = value.HasValue; }
+        get => (_present & Present.RequestedTheme) != 0 ? _requestedTheme : null;
+        init
+        {
+            _requestedTheme = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.RequestedTheme : _present & ~Present.RequestedTheme;
+        }
     }
     private readonly global::Microsoft.UI.Xaml.Thickness _margin;
-    private readonly bool _hasMargin;
     public partial global::Microsoft.UI.Xaml.Thickness? Margin
     {
-        get => _hasMargin ? _margin : null;
-        init { _margin = value.GetValueOrDefault(); _hasMargin = value.HasValue; }
+        get => (_present & Present.Margin) != 0 ? _margin : null;
+        init
+        {
+            _margin = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.Margin : _present & ~Present.Margin;
+        }
     }
     private readonly global::Microsoft.UI.Xaml.Thickness _padding;
-    private readonly bool _hasPadding;
     public partial global::Microsoft.UI.Xaml.Thickness? Padding
     {
-        get => _hasPadding ? _padding : null;
-        init { _padding = value.GetValueOrDefault(); _hasPadding = value.HasValue; }
+        get => (_present & Present.Padding) != 0 ? _padding : null;
+        init
+        {
+            _padding = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.Padding : _present & ~Present.Padding;
+        }
     }
     private readonly double _width;
-    private readonly bool _hasWidth;
     public partial double? Width
     {
-        get => _hasWidth ? _width : null;
-        init { _width = value.GetValueOrDefault(); _hasWidth = value.HasValue; }
+        get => (_present & Present.Width) != 0 ? _width : null;
+        init
+        {
+            _width = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.Width : _present & ~Present.Width;
+        }
     }
     private readonly double _height;
-    private readonly bool _hasHeight;
     public partial double? Height
     {
-        get => _hasHeight ? _height : null;
-        init { _height = value.GetValueOrDefault(); _hasHeight = value.HasValue; }
+        get => (_present & Present.Height) != 0 ? _height : null;
+        init
+        {
+            _height = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.Height : _present & ~Present.Height;
+        }
     }
     private readonly double _minWidth;
-    private readonly bool _hasMinWidth;
     public partial double? MinWidth
     {
-        get => _hasMinWidth ? _minWidth : null;
-        init { _minWidth = value.GetValueOrDefault(); _hasMinWidth = value.HasValue; }
+        get => (_present & Present.MinWidth) != 0 ? _minWidth : null;
+        init
+        {
+            _minWidth = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.MinWidth : _present & ~Present.MinWidth;
+        }
     }
     private readonly double _minHeight;
-    private readonly bool _hasMinHeight;
     public partial double? MinHeight
     {
-        get => _hasMinHeight ? _minHeight : null;
-        init { _minHeight = value.GetValueOrDefault(); _hasMinHeight = value.HasValue; }
+        get => (_present & Present.MinHeight) != 0 ? _minHeight : null;
+        init
+        {
+            _minHeight = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.MinHeight : _present & ~Present.MinHeight;
+        }
     }
     private readonly double _maxWidth;
-    private readonly bool _hasMaxWidth;
     public partial double? MaxWidth
     {
-        get => _hasMaxWidth ? _maxWidth : null;
-        init { _maxWidth = value.GetValueOrDefault(); _hasMaxWidth = value.HasValue; }
+        get => (_present & Present.MaxWidth) != 0 ? _maxWidth : null;
+        init
+        {
+            _maxWidth = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.MaxWidth : _present & ~Present.MaxWidth;
+        }
     }
     private readonly double _maxHeight;
-    private readonly bool _hasMaxHeight;
     public partial double? MaxHeight
     {
-        get => _hasMaxHeight ? _maxHeight : null;
-        init { _maxHeight = value.GetValueOrDefault(); _hasMaxHeight = value.HasValue; }
+        get => (_present & Present.MaxHeight) != 0 ? _maxHeight : null;
+        init
+        {
+            _maxHeight = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.MaxHeight : _present & ~Present.MaxHeight;
+        }
     }
     private readonly global::Microsoft.UI.Xaml.HorizontalAlignment _horizontalAlignment;
-    private readonly bool _hasHorizontalAlignment;
     public partial global::Microsoft.UI.Xaml.HorizontalAlignment? HorizontalAlignment
     {
-        get => _hasHorizontalAlignment ? _horizontalAlignment : null;
-        init { _horizontalAlignment = value.GetValueOrDefault(); _hasHorizontalAlignment = value.HasValue; }
+        get => (_present & Present.HorizontalAlignment) != 0 ? _horizontalAlignment : null;
+        init
+        {
+            _horizontalAlignment = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.HorizontalAlignment : _present & ~Present.HorizontalAlignment;
+        }
     }
     private readonly global::Microsoft.UI.Xaml.VerticalAlignment _verticalAlignment;
-    private readonly bool _hasVerticalAlignment;
     public partial global::Microsoft.UI.Xaml.VerticalAlignment? VerticalAlignment
     {
-        get => _hasVerticalAlignment ? _verticalAlignment : null;
-        init { _verticalAlignment = value.GetValueOrDefault(); _hasVerticalAlignment = value.HasValue; }
+        get => (_present & Present.VerticalAlignment) != 0 ? _verticalAlignment : null;
+        init
+        {
+            _verticalAlignment = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.VerticalAlignment : _present & ~Present.VerticalAlignment;
+        }
     }
     private readonly global::Microsoft.UI.Xaml.HorizontalAlignment _horizontalContentAlignment;
-    private readonly bool _hasHorizontalContentAlignment;
     public partial global::Microsoft.UI.Xaml.HorizontalAlignment? HorizontalContentAlignment
     {
-        get => _hasHorizontalContentAlignment ? _horizontalContentAlignment : null;
-        init { _horizontalContentAlignment = value.GetValueOrDefault(); _hasHorizontalContentAlignment = value.HasValue; }
+        get => (_present & Present.HorizontalContentAlignment) != 0 ? _horizontalContentAlignment : null;
+        init
+        {
+            _horizontalContentAlignment = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.HorizontalContentAlignment : _present & ~Present.HorizontalContentAlignment;
+        }
     }
     private readonly global::Microsoft.UI.Xaml.VerticalAlignment _verticalContentAlignment;
-    private readonly bool _hasVerticalContentAlignment;
     public partial global::Microsoft.UI.Xaml.VerticalAlignment? VerticalContentAlignment
     {
-        get => _hasVerticalContentAlignment ? _verticalContentAlignment : null;
-        init { _verticalContentAlignment = value.GetValueOrDefault(); _hasVerticalContentAlignment = value.HasValue; }
+        get => (_present & Present.VerticalContentAlignment) != 0 ? _verticalContentAlignment : null;
+        init
+        {
+            _verticalContentAlignment = value.GetValueOrDefault();
+            _present = value.HasValue ? _present | Present.VerticalContentAlignment : _present & ~Present.VerticalContentAlignment;
+        }
     }
     public partial LayoutModifiers Merge(LayoutModifiers other) => this with
     {
