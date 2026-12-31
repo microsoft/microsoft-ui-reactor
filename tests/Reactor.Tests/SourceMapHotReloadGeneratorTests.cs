@@ -191,9 +191,8 @@ public sealed class SourceMapHotReloadGeneratorTests
             "Factories.TextBlock(\"c\");",
             "Factories.TextBlock(\"new\"); Helpers.Show(new Hidden()); Helpers.Show(new Row()); " + Before,
         ];
-        foreach (var edit in edits)
+        foreach (var after in edits.Select(edit => Interceptors(edit, unedited)))
         {
-            var after = Interceptors(edit, unedited);
             Assert.All(alone, i =>
             {
                 Assert.Equal(Text(i.Value), Text(before[i.Key]));
@@ -204,6 +203,28 @@ public sealed class SourceMapHotReloadGeneratorTests
         // Everything but [InterceptsLocation], whose data holds a checksum of the whole file.
         static string Text(MethodDeclarationSyntax m)
             => m.WithAttributeLists(default).NormalizeWhitespace().ToFullString();
+    }
+
+    [Fact]
+    public void AnEditInOneFile_LeavesAFileLocalTypeOfTheSameNameElsewhereAlone()
+    {
+        var before = InSecondFile("");
+        var after = InSecondFile("Microsoft.UI.Reactor.Factories.TextBlock(\"new\");");
+
+        Assert.Equal(before, after);
+
+        // The one interceptor called from B.cs, after editing the type A.cs declares.
+        static (string Name, string Body) InSecondFile(string edit)
+        {
+            var interceptor = Assert.Single(
+                Interceptors("", files: [("A.cs", Same("A", edit)), ("B.cs", Same("B", ""))]).Values,
+                static m => m.Body!.ToString().Contains("@\"B.cs\"", global::System.StringComparison.Ordinal));
+            return (interceptor.Identifier.ValueText, interceptor.Body!.ToString());
+        }
+
+        // The compiler rejects interceptors for files with identical text, hence the comment.
+        static string Same(string file, string edit)
+            => $"file static class Same {{ static void M() {{ {edit} Microsoft.UI.Reactor.Factories.TextBlock(\"x\"); }} }} // {file}";
     }
 
     [Fact]

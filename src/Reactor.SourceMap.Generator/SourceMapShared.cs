@@ -158,7 +158,19 @@ internal static class SourceMapPositions
     {
         var symbol = model.GetEnclosingSymbol(node.SpanStart, ct);
         while (symbol is { ContainingSymbol: not (null or ITypeSymbol or INamespaceSymbol) }) symbol = symbol.ContainingSymbol;
-        return symbol is null ? string.Empty : symbol.GetDocumentationCommentId() ?? symbol.ToDisplayString();
+        if (symbol is null) return string.Empty;
+
+        var member = symbol.GetDocumentationCommentId() ?? symbol.ToDisplayString();
+        // Two files can each declare a file-local type of the same name, and their members have
+        // the same ID. Mapped, so a deterministic build doesn't depend on where it ran.
+        for (var type = symbol.ContainingType; type is not null; type = type.ContainingType)
+        {
+            if (!type.IsFileLocal) continue;
+            var pathMap = (model.Compilation.Options.SourceReferenceResolver as SourceFileResolver)?.PathMap
+                ?? ImmutableArray<KeyValuePair<string, string>>.Empty;
+            return $"{member}@{ApplyPathMap(node.SyntaxTree.FilePath, pathMap)}";
+        }
+        return member;
     }
 }
 
