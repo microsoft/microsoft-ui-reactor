@@ -1,4 +1,5 @@
 using System.Diagnostics.Tracing;
+using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.Diagnostics;
 using Xunit;
 
@@ -88,24 +89,35 @@ public sealed class ComponentRenderedEventTests
             e => (e.Payload[0] as string) == name);
     }
 
+    private sealed class LifecycleRoot : Component
+    {
+        public override Element Render() => new EmptyElement();
+    }
+
+    private sealed class RetryRoot : Component
+    {
+        public override Element Render() => new EmptyElement();
+    }
+
     [Fact]
     public void RootRenderDiagnostics_FirstIsMount_ThenByForce_SameId_ResetStartsOver()
     {
         // The host-root path (ReactorHost / ReactorHostControl, including their
         // render-threw branches) goes through this one helper.
-        const string name = "ComponentRenderedEventTests.Root";
+        const string name = nameof(LifecycleRoot);
+        var component = new LifecycleRoot();
         using var collector = ReactorTraceCollector.Capture(
             EventLevel.Verbose, ReactorEventSource.Keywords.RenderDetail);
 
         var root = new RootRenderDiagnostics();
-        Assert.True(root.TraceRendered(name, hotReloadRender: false, forcePending: false, elapsedMilliseconds: 1.5));
+        Assert.True(root.TraceRendered(component, hotReloadRender: false, forcePending: false, elapsedMilliseconds: 1.5));
         long firstId = root.IdForTests;
         Assert.NotEqual(0, firstId);
-        root.TraceRendered(name, hotReloadRender: false, forcePending: true, elapsedMilliseconds: 0);
+        root.TraceRendered(component, hotReloadRender: false, forcePending: true, elapsedMilliseconds: 0);
 
         root.Reset();   // a new root component was mounted
         Assert.Equal(0, root.IdForTests);
-        root.TraceRendered(name, hotReloadRender: false, forcePending: false, elapsedMilliseconds: 0);
+        root.TraceRendered(component, hotReloadRender: false, forcePending: false, elapsedMilliseconds: 0);
 
         var events = collector.ByName(nameof(ReactorEventSource.ComponentRendered))
             .Where(e => (e.Payload[0] as string) == name)
@@ -122,15 +134,16 @@ public sealed class ComponentRenderedEventTests
     {
         // ReactorHostControl's hook-order retry is not a forced pass, so its root relies
         // solely on this marker to report the retry as hotReload rather than state.
-        const string name = "ComponentRenderedEventTests.RootRetry";
+        const string name = nameof(RetryRoot);
+        var component = new RetryRoot();
         using var collector = ReactorTraceCollector.Capture(
             EventLevel.Verbose, ReactorEventSource.Keywords.RenderDetail);
 
         var root = new RootRenderDiagnostics();
-        root.TraceRendered(name, hotReloadRender: false, forcePending: false, elapsedMilliseconds: 0);
+        root.TraceRendered(component, hotReloadRender: false, forcePending: false, elapsedMilliseconds: 0);
         root.MarkHotReloadRetry();
-        root.TraceRendered(name, hotReloadRender: false, forcePending: false, elapsedMilliseconds: 0);
-        root.TraceRendered(name, hotReloadRender: false, forcePending: false, elapsedMilliseconds: 0);
+        root.TraceRendered(component, hotReloadRender: false, forcePending: false, elapsedMilliseconds: 0);
+        root.TraceRendered(component, hotReloadRender: false, forcePending: false, elapsedMilliseconds: 0);
 
         var reasons = collector.ByName(nameof(ReactorEventSource.ComponentRendered))
             .Where(e => (e.Payload[0] as string) == name)

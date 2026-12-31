@@ -598,6 +598,8 @@ internal static class SelfTestFixtureRegistry
         // ReactorEventSource.ComponentRendered reasons + componentId resolution
         ("ComponentRendered_ReasonsAndIdsFollowTheReconciler", static harness => new ComponentRendered_ReasonsAndIdsFollowTheReconciler(harness)),
         ("ComponentRendered_HostControlRootAndThrowingRoot", static harness => new ComponentRendered_HostControlRootAndThrowingRoot(harness)),
+        ("ComponentRendered_RootNameIsBuiltOnlyWhenTraced", static harness => new ComponentRendered_RootNameIsBuiltOnlyWhenTraced(harness)),
+        ("EventTrampoline_AttachedReportsEventAndControl", static harness => new EventTrampoline_AttachedReportsEventAndControl(harness)),
         ("ComponentRendered_ErrorBoundaryCaughtRendersAreReported", static harness => new ComponentRendered_ErrorBoundaryCaughtRendersAreReported(harness)),
         ("ComponentRendered_RootHookOrderRetryIsHotReload", static harness => new ComponentRendered_RootHookOrderRetryIsHotReload(harness)),
         ("ComponentRendered_RootMappingFollowsHostChanges", static harness => new ComponentRendered_RootMappingFollowsHostChanges(harness)),

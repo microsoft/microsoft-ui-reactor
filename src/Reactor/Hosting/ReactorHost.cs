@@ -638,8 +638,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
     /// <summary>ComponentRendered for the root; must run before Reconcile consumes ForceFullRenderPending.</summary>
     private void TraceRootRendered(bool hotReloadRender, double elapsedMilliseconds)
         => (_renderingRootDiagnostics ?? _rootDiagnostics).TraceRendered(
-            _renderingRoot is null ? nameof(FuncElement) : Microsoft.UI.Reactor.Core.Diagnostics.ComponentNames.For(_renderingRoot, element: null),
-            hotReloadRender, _reconciler.ForceFullRenderPending, Math.Max(0, elapsedMilliseconds - _rootRenderOffsetMs),
+            _renderingRoot, hotReloadRender, _reconciler.ForceFullRenderPending, Math.Max(0, elapsedMilliseconds - _rootRenderOffsetMs),
             RootDiagnosticContext, _reconciler.RootEscalated);
 
     // True when a re-entrant Mount replaced the root this pass is rendering (RetireRoot
@@ -1202,8 +1201,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
                     Debugger.BreakForUserUnhandledException(ex);
                     _logger?.LogError(ex, "Component Render() threw");
                     // Before the fallback: the app's handler may call Propagate(), which throws.
-                    Reconciler.EmitRenderError(
-                        Microsoft.UI.Reactor.Core.Diagnostics.ComponentNames.For(renderingRoot, element: null), ex);
+                    Reconciler.EmitRootRenderError(renderingRoot, ex);
                     ShowRootRenderError(ex, hotReloadRender, renderingRoot.GetType().Name, renderMs);
                     return;
                 }
@@ -1237,7 +1235,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
                     double renderMs = _phaseSw.Elapsed.TotalMilliseconds;
                     _logger?.LogError(ex, "Function component threw");
                     // Before the fallback: the app's handler may call Propagate(), which throws.
-                    Reconciler.EmitRenderError(nameof(FuncElement), ex);
+                    Reconciler.EmitRootRenderError(root: null, ex);
                     ShowRootRenderError(ex, hotReloadRender, componentName: null, renderMs);
                     return;
                 }
@@ -1525,9 +1523,12 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
                     LastModified = _reconciler.DebugUIElementsModified,
                 };
 
-                _logger?.LogDebug(
-                    "PERF [{RenderCount} renders]: tree={TreeMs:F2}ms  reconcile={ReconcileMs:F2}ms  effects={EffectsMs:F2}ms  total={TotalMs:F2}ms",
-                    _renderCount, avgTree, avgReconcile, avgEffects, avgTotal);
+                if (_logger is { } logger && logger.IsEnabled(LogLevel.Debug))
+                {
+                    logger.LogDebug(
+                        "PERF [{RenderCount} renders]: tree={TreeMs:F2}ms  reconcile={ReconcileMs:F2}ms  effects={EffectsMs:F2}ms  total={TotalMs:F2}ms",
+                        _renderCount, avgTree, avgReconcile, avgEffects, avgTotal);
+                }
                 _treeBuildSum = 0;
                 _reconcileSum = 0;
                 _effectsSum = 0;
@@ -1546,11 +1547,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
             // CommitError naming the phase and the host's root instead.
             if (failurePhase == RenderErrorSource.Effects)
             {
-                Reconciler.EmitRenderError(
-                    effectsRoot is not null
-                        ? Microsoft.UI.Reactor.Core.Diagnostics.ComponentNames.For(effectsRoot, element: null)
-                        : nameof(FuncElement),
-                    ex);
+                Reconciler.EmitRootRenderError(effectsRoot, ex);
             }
             else
             {

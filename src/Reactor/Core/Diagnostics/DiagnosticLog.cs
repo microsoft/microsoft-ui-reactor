@@ -128,9 +128,9 @@ internal static class DiagnosticLog
     }
 
     /// <summary>
-    /// Whether a <see cref="Warning"/> emitted now would reach any consumer —
+    /// Whether a <see cref="Warning"/> or <see cref="SwallowedError"/> emitted now would reach any consumer —
     /// an enabled ETW listener, or the DEBUG <c>Debug.WriteLine</c> mirror.
-    /// Call sites that must interpolate a message should gate on this so the
+    /// Call sites that must interpolate a message or operation name should gate on this so the
     /// string is not built and immediately discarded.
     /// </summary>
     public static bool IsWarningEnabled

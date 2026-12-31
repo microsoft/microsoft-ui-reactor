@@ -272,12 +272,13 @@ internal static class ComponentRenderControls
     /// component (which the host renders itself, outside the reconciler) — including a
     /// render that threw, as a child component's does. Assigns the root's id on first
     /// use and marks the root rendered. Must run before Reconcile consumes the host's
-    /// pending force flag. The id → control mapping is recorded by the host after
+    /// pending force flag. <paramref name="root"/> (null for a render-function root) is
+    /// named only when the event is enabled. The id → control mapping is recorded by the host after
     /// reconcile, once the root content control exists.
     /// </summary>
     /// <returns>Whether the event is enabled.</returns>
     internal static bool TraceRootRendered(
-        ref long rootId, ref bool rootRendered, string componentName,
+        ref long rootId, ref bool rootRendered, Component? root,
         bool hotReloadRender, bool forcePending, double elapsedMilliseconds, RenderContext? context = null,
         bool escalated = false)
     {
@@ -286,7 +287,7 @@ internal static class ComponentRenderControls
         if (!ComponentRenderTrace.IsEnabled) return false;
         if (rootId == 0) rootId = context?.EnsureDiagnosticId() ?? ComponentRenderTrace.NextId();
         ReactorEventSource.Log.ComponentRendered(
-            componentName,
+            ComponentNames.ForRoot(root),
             rootId,
             ComponentRenderTrace.ClassifyRoot(firstRender, hotReloadRender, forcePending, escalated),
             (long)(elapsedMilliseconds * 1000.0));
@@ -337,13 +338,13 @@ internal sealed class RootRenderDiagnostics
     public void MarkHotReloadRetry() => _hotReloadRetry = true;
 
     /// <summary>See <see cref="ComponentRenderControls.TraceRootRendered"/>. Returns whether the event is enabled.</summary>
-    public bool TraceRendered(string componentName, bool hotReloadRender, bool forcePending, double elapsedMilliseconds,
+    public bool TraceRendered(Component? root, bool hotReloadRender, bool forcePending, double elapsedMilliseconds,
         RenderContext? context = null, bool escalated = false)
     {
         bool hotReload = hotReloadRender || _hotReloadRetry;
         _hotReloadRetry = false;
         return ComponentRenderControls.TraceRootRendered(
-            ref _id, ref _rendered, componentName, hotReload, forcePending, elapsedMilliseconds, context, escalated);
+            ref _id, ref _rendered, root, hotReload, forcePending, elapsedMilliseconds, context, escalated);
     }
 
     /// <summary>

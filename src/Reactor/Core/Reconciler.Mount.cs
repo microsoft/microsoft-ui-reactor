@@ -1069,7 +1069,7 @@ public sealed partial class Reconciler
             // The render still happened: report it, as the trailing arm does for the rest.
             if (traceRendered)
                 EmitComponentRendered(node, null, compElement, Diagnostics.ComponentRenderTrace.Reasons.Mount, renderedStart);
-            EmitRenderError(Diagnostics.ComponentNames.For(component, compElement), ex);
+            EmitRenderError(component, compElement, ex);
             throw;
         }
         catch (Exception ex) when (_errorBoundaryDepth == 0 && ex is not OutOfMemoryException and not StackOverflowException && !RenderErrorDispatch.IsPropagating(ex))
@@ -1081,10 +1081,9 @@ public sealed partial class Reconciler
                 EmitComponentRendered(node, null, compElement, Diagnostics.ComponentRenderTrace.Reasons.Mount, renderedStart);
                 renderReported = true;
             }
-            var failedName = Diagnostics.ComponentNames.For(component, compElement);
-            _logger?.LogError(ex, "Component Render() threw during mount: {ComponentName}", failedName);
+            _logger?.LogError(ex, "Component Render() threw during mount: {ComponentName}", Diagnostics.ComponentNames.For(component, compElement));
             // Before the fallback: the app's handler may call Propagate(), which throws.
-            EmitRenderError(failedName, ex);
+            EmitRenderError(component, compElement, ex);
             childElement = BuildInTreeFallback(ex, inEffects, component.GetType().Name);
         }
         // Every other exception propagates (to an enclosing ErrorBoundary, or a fatal one
@@ -1158,7 +1157,7 @@ public sealed partial class Reconciler
         {
             if (traceRendered)
                 EmitComponentRendered(node, null, funcElement, Diagnostics.ComponentRenderTrace.Reasons.Mount, renderedStart);
-            EmitRenderError(Diagnostics.ComponentNames.For(null, funcElement), ex);
+            EmitRenderError(null, funcElement, ex);
             throw;
         }
         catch (Exception ex) when (_errorBoundaryDepth == 0 && ex is not OutOfMemoryException and not StackOverflowException && !RenderErrorDispatch.IsPropagating(ex))
@@ -1172,7 +1171,7 @@ public sealed partial class Reconciler
             }
             _logger?.LogError(ex, "FuncComponent Render() threw during mount");
             // Before the fallback: the app's handler may call Propagate(), which throws.
-            EmitRenderError(Diagnostics.ComponentNames.For(null, funcElement), ex);
+            EmitRenderError(null, funcElement, ex);
             childElement = BuildInTreeFallback(ex, inEffects, componentName: null);
         }
         // Every other exception propagates (to an enclosing ErrorBoundary, or a fatal one
@@ -1247,7 +1246,7 @@ public sealed partial class Reconciler
         {
             if (traceRendered)
                 EmitComponentRendered(node, null, memoElement, Diagnostics.ComponentRenderTrace.Reasons.Mount, renderedStart);
-            EmitRenderError(Diagnostics.ComponentNames.For(null, memoElement), ex);
+            EmitRenderError(null, memoElement, ex);
             throw;
         }
         catch (Exception ex) when (_errorBoundaryDepth == 0 && ex is not OutOfMemoryException and not StackOverflowException && !RenderErrorDispatch.IsPropagating(ex))
@@ -1261,7 +1260,7 @@ public sealed partial class Reconciler
             }
             _logger?.LogError(ex, "MemoComponent Render() threw during mount");
             // Before the fallback: the app's handler may call Propagate(), which throws.
-            EmitRenderError(Diagnostics.ComponentNames.For(null, memoElement), ex);
+            EmitRenderError(null, memoElement, ex);
             childElement = BuildInTreeFallback(ex, inEffects, componentName: null);
         }
         // Every other exception propagates (to an enclosing ErrorBoundary, or a fatal one

@@ -194,7 +194,7 @@ changes behavior yet.
 - [x] Implement the per-cell `_dispatching` flag and a small global depth counter
       in `RaiseCurrentChanged`. On violation of the no-echo rule: break the
       recursion, `Debug.Fail` with the offending control/property in DEBUG; in
-      RELEASE drop the re-entrant dispatch and log once.
+      RELEASE silently drop the re-entrant dispatch.
 - [x] Unit-test the guard does **not** trip on legitimate cycles (writes that don't
       mutate cells) — covered structurally by the §9 cycle rows; add a focused unit
       assertion in `ReactiveElementRefTests` for the synthetic re-entrant case.

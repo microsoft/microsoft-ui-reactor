@@ -124,7 +124,8 @@ public static class ReactorStrings
             }
             catch (Exception ex)
             {
-                DiagnosticLog.SwallowedError(LogCategory.Intl, $"ReactorStrings.Resolver[{key}]", ex);
+                if (DiagnosticLog.IsWarningEnabled)
+                    DiagnosticLog.SwallowedError(LogCategory.Intl, $"ReactorStrings.Resolver[{key}]", ex);
             }
         }
 

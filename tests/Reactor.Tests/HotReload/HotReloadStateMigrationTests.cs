@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Diagnostics.Tracing;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.Diagnostics;
 using Microsoft.UI.Reactor.Hosting;
+using Microsoft.UI.Reactor.Tests.Diagnostics;
 using Xunit;
 
 namespace Microsoft.UI.Reactor.Tests.HotReload;
@@ -69,11 +72,14 @@ public class HotReloadStateMigrationTests
     {
         var src = new StateV1 { Count = 42, Name = "x" };
         var dest = new StateRetyped();
+        using var collector = ReactorTraceCollector.Capture(EventLevel.Verbose, ReactorEventSource.Keywords.HotReload);
 
         var ex = Record.Exception(() => ReactorHotReloadCopier.TryMigrate(src, dest, FreshVisited()));
 
         Assert.Null(ex);
         Assert.Null(dest.Count); // int -> string is incompatible: left at default.
+        Assert.Contains(collector.ByName(nameof(ReactorEventSource.HotReloadFieldDropped)), e => e.Payload.SequenceEqual(
+            new object?[] { typeof(StateRetyped).FullName, "Count", "System.Int32", "System.String" }));
     }
 
     [Fact]
@@ -123,12 +129,15 @@ public class HotReloadStateMigrationTests
         var before = ctx.SnapshotHooks().Single(h => h.Hook == "useState");
         var beforeValue = before.Value;
         Assert.False(before.Migrated);
+        using var collector = ReactorTraceCollector.Capture(EventLevel.Informational, ReactorEventSource.Keywords.HotReload);
 
         using (HotReloadService.BeginUpdatePass())
         {
             ctx.MigrateHooksForHotReload(new HashSet<Type> { typeof(AppState) });
         }
 
+        Assert.Contains(collector.ByName(nameof(ReactorEventSource.HotReloadStateMigrated)),
+            e => (e.Payload[0] as string) == typeof(AppState).FullName);
         var after = ctx.SnapshotHooks().Single(h => h.Hook == "useState");
         var migrated = Assert.IsType<AppState>(after.Value);
 
