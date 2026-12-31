@@ -599,22 +599,8 @@ public sealed partial class SourceMapInterceptorGenerator
         return sb.ToString();
     }
 
-    /// <summary>FNV-1a 64 over the ordered facts: a deterministic, dependency-free file fingerprint.</summary>
-    internal static string Fingerprint(IEnumerable<string> facts)
-    {
-        ulong hash = 14695981039346656037UL;
-        foreach (var fact in facts)
-        {
-            foreach (char c in fact)
-            {
-                hash ^= c;
-                hash *= 1099511628211UL;
-            }
-            hash ^= '\n';
-            hash *= 1099511628211UL;
-        }
-        return hash.ToString("x16", CultureInfo.InvariantCulture);
-    }
+    /// <summary>A deterministic, dependency-free file fingerprint over the ordered facts.</summary>
+    internal static string Fingerprint(IEnumerable<string> facts) => SourceMapPositions.Fingerprint(facts);
 
     /// <summary>
     /// <c>i:name@line;…</c>. The slot index stays known until a hook with an unknown slot

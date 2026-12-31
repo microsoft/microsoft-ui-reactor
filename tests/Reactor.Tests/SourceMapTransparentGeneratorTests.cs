@@ -188,6 +188,7 @@ public sealed class SourceMapTransparentGeneratorTests
     /// <param name="extraFiles">Additional source files and their paths in the probe compilation.</param>
     /// <param name="completeAfterGeneration">Companion generator output included in the binding and final compilation checks.</param>
     /// <param name="outputKind">The kind of assembly the compilations produce.</param>
+    /// <param name="extraReferences">Assemblies the probe references besides the framework.</param>
     internal static (ImmutableArray<Diagnostic> Diagnostics, string GeneratedSource) Run(
         string userCode,
         bool enabled = true,
@@ -196,7 +197,8 @@ public sealed class SourceMapTransparentGeneratorTests
         string? librarySource = null,
         IReadOnlyList<(string Path, string Source)>? extraFiles = null,
         string? completeAfterGeneration = null,
-        OutputKind outputKind = OutputKind.DynamicallyLinkedLibrary)
+        OutputKind outputKind = OutputKind.DynamicallyLinkedLibrary,
+        IEnumerable<MetadataReference>? extraReferences = null)
     {
         Assert.True(librarySource is null || surface != SurfaceShape.InSource, "a library project needs a referenced surface");
 
@@ -235,6 +237,8 @@ public sealed class SourceMapTransparentGeneratorTests
 
         if (extraFiles is not null)
             trees = [.. trees, .. extraFiles.Select(f => CSharpSyntaxTree.ParseText(f.Source, parseOptions, path: f.Path))];
+
+        if (extraReferences is not null) references = references.AddRange(extraReferences);
 
         var compilation = CSharpCompilation.Create("SourceMapDriverProbe", trees, references, compilationOptions);
 
@@ -276,6 +280,15 @@ public sealed class SourceMapTransparentGeneratorTests
         Assert.True(
             emitErrors.Count == 0,
             "the GENERATED code does not compile: " + string.Join("; ", emitErrors));
+
+        // A warning in a generated file is one the user cannot suppress, and an error under
+        // TreatWarningsAsErrors. CS0436 is the stand-in surface shadowing the real assembly.
+        var generatedWarnings = outputCompilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Warning && d.Id != "CS0436" && result.GeneratedTrees.Contains(d.Location.SourceTree!))
+            .ToList();
+        Assert.True(
+            generatedWarnings.Count == 0,
+            "the GENERATED code has warnings: " + string.Join("; ", generatedWarnings));
 
         var generated = string.Concat(result.GeneratedTrees.Select(static t => t.ToString()));
         return (result.Diagnostics, generated);
