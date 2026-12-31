@@ -13,8 +13,8 @@ namespace Microsoft.UI.Reactor.Tests.Diagnostics;
 /// <summary>
 /// A source-mapped plug-in in a collectible <see cref="AssemblyLoadContext"/> that shares the
 /// host's Reactor must still unload after ReactorSource diagnostics have seen it: its static-info
-/// registration (before and after the first table lookup), and its element types formatted
-/// into a published value. Each scenario compiles a fresh plug-in, uses it, unloads it, and
+/// registration (before and after the first table lookup), its element types formatted
+/// into a published value, and a delegate cached for a source-map interceptor. Each scenario compiles a fresh plug-in, uses it, unloads it, and
 /// requires the load context to be collected.
 /// </summary>
 // Mutates the process-wide static-info registry.
@@ -49,6 +49,14 @@ public sealed class ReactorSourceUnloadTests
                 }
 
                 public static Element Create() => new PluginElement();
+
+                // What an interceptor does for Number<T>(T) called with the caller's own T. Every
+                // type argument here is the host's, so only the owner ties it to the plug-in.
+                public static object? Forward()
+                {
+                    ReactorSourceMap.AddForwarder<System.Func<int, Element>, System.Action<int>>(typeof(Entry), "Number", static _ => new PluginElement());
+                    return ReactorSourceMap.FindForwarder<System.Func<int, Element>, System.Action<int>>(typeof(Entry), "Number")!(1);
+                }
             }
         }
         """;
@@ -122,6 +130,16 @@ public sealed class ReactorSourceUnloadTests
         // Positive control: the plug-in's facts were really in the built table.
         Assert.Equal("0:count@7", hooks);
         Assert.True(Unloaded(context), "the built static-info table kept the plug-in alive");
+    }
+
+    [Fact]
+    public void ForwardedCall_DoesNotKeepThePluginAlive()
+    {
+        string? built = null;
+        var context = Run(plugin => built = Invoke(plugin, "Forward")!.GetType().Name);
+        // Positive control: the delegate really was stored and found again.
+        Assert.Equal("PluginElement", built);
+        Assert.True(Unloaded(context), "the forwarder cache kept the plug-in alive");
     }
 
     [Fact]
