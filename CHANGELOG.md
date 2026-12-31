@@ -41,6 +41,11 @@ Conventions for contributors:
 
 ### Fixed
 
+- **Modifiers on a flyout or keyed `Memo` no longer disturb the wrapped element's animations on mount.**
+  With `Flyout(child.Transition(...), ...).Scale(1.2f)` the enter transition was lost, and a child's
+  `.ScaleTransition()` animated the wrapper's initial value in. The child's animations now start after
+  the wrapper's modifiers are written (spec 066 §6.3).
+
 - `ReactorTrayIcon.ShowFlyout` opens where the icon was tapped or activated with the keyboard, not at
   the mouse cursor, which those leave where it was (spec 036 §11.4, issue #1978).
 - **Closed `CommandBarFlyout` commands survive garbage collection (issue #1957).**

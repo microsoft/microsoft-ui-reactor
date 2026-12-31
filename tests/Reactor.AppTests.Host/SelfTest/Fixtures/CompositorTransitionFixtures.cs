@@ -595,6 +595,119 @@ internal static class CompositorTransitionFixtures
     }
 
     /// <summary>
+    /// A wrapper sharing its target's control (a flyout decorator, a keyed <c>Memo</c>) writes its
+    /// modifiers before the target's motion starts, on mount and when an update remounts the target.
+    /// So the wrapper's <c>.Scale()</c> neither stops the target's enter nor animates through the
+    /// target's <c>.ScaleTransition()</c>, and the enter starts relative to it. The unwrapped
+    /// element is the positive control.
+    /// </summary>
+    internal sealed class WrapperMountOrder(Harness h) : TransitionFixture(h, "CompositorTransitions_WrapperMountOrder")
+    {
+        private static readonly (string Name, Func<Element, Element> Wrap)[] Wrappers =
+        [
+            ("Direct", static e => e),
+            ("Flyout", static e => Flyout(e, TextBlock("content"))),
+            ("FlyoutOnMount", static e => Flyout(e, TextBlock("content").OnMount(static _ => { })).OnMount(static _ => { })),
+            // The content holds a wrapper chain of its own, mounted while the target's motion waits.
+            ("FlyoutNestedContent", static e => Flyout(e, VStack(Memo("content", static () => TextBlock("content"))))),
+            ("MenuFlyout", static e => MenuFlyout(e, MenuItem("item"))),
+            ("Memo", static e => Memo("key", () => e)),
+            ("FlyoutOverMemo", static e => Flyout(Memo("key", () => e), TextBlock("content"))),
+            ("MemoOverFlyout", static e => Memo("key", () => Flyout(e, TextBlock("content")))),
+        ];
+
+        protected override async Task Run()
+        {
+            foreach (var (name, wrap) in Wrappers)
+            {
+                await Mount(wrap(Entering()).Scale(1.2f));
+                CheckEnter(name);
+                await Mount(wrap(Target().ScaleTransition(Vector(Long))).Scale(1.2f));
+                CheckNoMotion(name);
+            }
+
+            // The flyouts update in place and remount their target, whose type changed.
+            foreach (var (name, wrap) in Replacing)
+            {
+                await Mount(wrap(TextBlock("old")).Scale(1.2f));
+                await Update(wrap(Entering()).Scale(1.2f));
+                CheckEnter(name);
+                await Mount(wrap(TextBlock("old")).Scale(1.2f));
+                await Update(wrap(Target().ScaleTransition(Vector(Long))).Scale(1.2f));
+                CheckNoMotion(name);
+            }
+
+            // The middle layer's own motion waits for the outer one too.
+            static Element Middle(Element e) => Flyout(
+                Flyout(e, TextBlock("inner")).ScaleTransition(Vector(Long)), TextBlock("outer")).Scale(1.2f);
+            await Mount(Middle(TextBlock("old")));
+            await Update(Middle(Target()));
+            CheckNoMotion("NestedReplacedTargetMiddle");
+
+        }
+
+        private static readonly (string Name, Func<Element, Element> Wrap)[] Replacing =
+        [
+            ("ReplacedTarget", static e => Flyout(e, TextBlock("content"))),
+            ("ReplacedTargetNestedContent", static e => Flyout(e, VStack(Memo("content", static () => TextBlock("content"))))),
+            ("NestedReplacedTarget", static e => Flyout(Flyout(e, TextBlock("inner")), TextBlock("outer"))),
+        ];
+
+        private static Element Entering()
+            => Target().Transition(Animation.Transition.Scale(0.5f), Animation.Curve.Linear(60000));
+
+        private void CheckEnter(string name)
+        {
+            var visual = Visual;
+            bool running = TransformsMatrixRecorder.Controller(visual, "Scale") is not null;
+            // The getter returns the last value written: the enter's start, half of the declared 1.2.
+            H.Check($"{Name}_{name}_EnterRunsFromHalf", running && Near(visual.Scale.X, 0.6f),
+                $"running={running} start={visual.Scale.X:F3}");
+            visual.StopAnimation("Scale");
+        }
+
+        private void CheckNoMotion(string name)
+        {
+            var visual = Visual;
+            bool running = TransformsMatrixRecorder.Controller(visual, "Scale") is not null;
+            // The key must be there, or nothing could have animated.
+            H.Check($"{Name}_{name}_MountDoesNotAnimate", !running && Near(visual.Scale.X, 1.2f) && Keys() == "Scale",
+                $"running={running} scale={visual.Scale.X:F3} keys={Keys()}");
+        }
+    }
+
+    /// <summary>
+    /// A wrapped child's enter waits for its wrapper, and keeps the delay its index in the parent's
+    /// <c>.Stagger()</c> gives it. Unwrapped children are the positive control.
+    /// </summary>
+    internal sealed class WrappedEnterStagger(Harness h) : TransitionFixture(h, "CompositorTransitions_WrappedEnterStagger")
+    {
+        protected override async Task Run()
+        {
+            if (!await SeekedMotionVisible()) return;
+            foreach (bool wrapped in new[] { false, true })
+            {
+                Element Child()
+                {
+                    var child = Target().Transition(Animation.Transition.Scale(0.5f), Animation.Curve.Linear(30));
+                    return wrapped ? Flyout(child, TextBlock("content")) : child;
+                }
+                await Mount(VStack(0, Child(), Child()).Stagger(TimeSpan.FromHours(1)));
+                // The first child reaches its full 100 px width while the second, 90 px below, still holds
+                // half its 40 px height. Without the delay the pair is 130 px tall.
+                double width = 0, height = 0;
+                for (int i = 0; i < 40 && width < 98; i++)
+                {
+                    await Task.Delay(50);
+                    if (await Box() is { } box) (width, height) = (box.X1 - box.X0, box.Y1 - box.Y0);
+                }
+                H.Check(Name + (wrapped ? "_Wrapped" : "_PositiveControl") + "_SecondWaits",
+                    width >= 98 && Math.Abs(height - 110) < 3, $"width={width:F0} height={height:F0}");
+            }
+        }
+    }
+
+    /// <summary>
     /// A child's transition key keeps its <c>.Stagger()</c> delay while the stagger stays, so a write
     /// in an update starts staggered, and dropping the stagger clears the delay before the children
     /// write that update's values.
