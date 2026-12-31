@@ -435,13 +435,23 @@ small allocation per *component*, never per leaf, and nothing while the flag is 
   The generator avoids them by writing the type argument out, which it can't do for a type it
   can't name. For a private or file-local type, making it `internal` avoids the problem.
   Reactor's own factories (`Component<T>()`, `ListView`, `LazyVStack`, …) aren't affected.
-- **`dotnet watch` can crash on the edit after a save that changed nothing.** In any build
+- **`dotnet watch` can crash on an edit after an update that changed nothing.** In any build
   that generates interceptors, adding an element, saving again without changes, and then
   making another edit can end `dotnet watch` with a `NullReferenceException` in
-  `GetPreviousMethodHandle`. It's an SDK bug
-  ([dotnet/roslyn#79898](https://github.com/dotnet/roslyn/issues/79898)), fixed upstream but
-  still in SDK 10.0.405 and 11.0.101. Run `dotnet watch` again, or set
-  `<ReactorSourceMap>false</ReactorSourceMap>` if you hit it often.
+  `GetPreviousMethodHandle`. You don't always need the second save, because `dotnet watch`
+  sometimes sees one save as two. It's an SDK bug
+  ([dotnet/roslyn#79898](https://github.com/dotnet/roslyn/issues/79898)). SDK 10.0.405 and
+  11.0.101 have it, and the fix is in 11.0.200 preview builds. Run `dotnet watch` again to
+  recover. To avoid it, turn source mapping off for that terminal:
+
+  ```powershell
+  $env:ReactorSourceMap = "false"
+  dotnet watch run
+  ```
+
+  DevTools then can't show C# locations for apps built from that terminal, so use another one
+  for `winapp run . --devtools on`. A method or class you add by hand while the app runs can
+  still cause the crash.
 - **Unannotated entry points outside `Factories` are not stamped.** A few
   element-producing APIs live elsewhere — `PropertyGridDefaults`'s templates and
   `intl.RichMessage(...)` (`IntlAccessor`) are built-in examples. They build their
