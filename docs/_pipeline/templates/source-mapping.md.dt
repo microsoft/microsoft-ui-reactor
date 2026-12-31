@@ -375,17 +375,17 @@ small allocation per *component*, never per leaf, and nothing while the flag is 
   `GetPreviousMethodHandle`. You don't always need the second save, because `dotnet watch`
   sometimes sees one save as two. It's an SDK bug
   ([dotnet/roslyn#79898](https://github.com/dotnet/roslyn/issues/79898)). SDK 10.0.405 and
-  11.0.101 have it, and the fix is in 11.0.200 preview builds. Run `dotnet watch` again to
-  recover. To avoid it, turn source mapping off for that terminal:
+  11.0.101 have it. The fix is in daily builds of SDK 11.0.200, which isn't released yet.
+  Run `dotnet watch` again to recover. To avoid the crash, turn source mapping off for the run:
 
   ```powershell
-  $env:ReactorSourceMap = "false"
-  dotnet watch run
+  dotnet watch run --property ReactorSourceMap=false
   ```
 
-  DevTools then can't show C# locations for apps built from that terminal, so use another one
-  for `winapp run . --devtools on`. A method or class you add by hand while the app runs can
-  still cause the crash.
+  The Visual Studio and VS Code previews start `dotnet watch` themselves. For those, set
+  `<ReactorSourceMap>false</ReactorSourceMap>` in the project file. DevTools can't show C#
+  locations while source mapping is off, so remove it when you need them. A method or class
+  you add by hand while the app runs can still cause the crash.
 - **Unannotated entry points outside `Factories` are not stamped.** A few
   element-producing APIs live elsewhere — `PropertyGridDefaults`'s templates and
   `intl.RichMessage(...)` (`IntlAccessor`) are built-in examples. They build their
