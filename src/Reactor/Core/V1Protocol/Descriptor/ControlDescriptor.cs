@@ -316,7 +316,7 @@ public sealed class ControlDescriptor<TElement, TControl>
     /// delegate. Mount and Update ask <paramref name="hasCallback"/> instead, so the delegate is
     /// created only when the control raises its event. The two must agree on whether there is a
     /// callback.</summary>
-    internal ControlDescriptor<TElement, TControl> Controlled<TValue, TArgs>(
+    internal ControlDescriptor<TElement, TControl> ControlledWithCallbackGate<TValue, TArgs>(
         Func<TElement, Optional<TValue>> get,
         Action<TControl, TValue> set,
         Action<FrameworkElement, EventHandler<TArgs>> subscribe,
