@@ -101,7 +101,7 @@ internal static class HostingCoverageFixtures
 
             // Standalone ReactorHostControl isn't a host Harness.Render() drains,
             // so Harness.Render() can't wait on its render loop directly — give it
-            // wall-clock time, same as the sibling Component / Factory fixtures.
+            // wall-clock time, same as the sibling Component fixture.
             var container = new Border { Child = hostControl };
             H.SetContent(container);
             await Harness.Render(200);
@@ -150,16 +150,14 @@ internal static class HostingCoverageFixtures
                 Props = "test-value",
             };
 
-            // Adding to visual tree triggers Loaded → OnLoaded → Mount.
-            // The Loaded event fires asynchronously after the visual tree processes
-            // the addition. Use extra delay to ensure the mount + render completes
-            // (Harness.Render() doesn't drain this host control).
+            // Adding to the visual tree triggers Loaded → OnLoaded → Mount.
+            var settle = LoadedRootSettle.Attach(hostControl);
             var container = new Border { Child = hostControl };
             H.SetContent(container);
-            await Harness.Render(200);
+            await settle.WaitAsync();
 
             var text = FindInContainer<TextBlock>(hostControl, tb => tb.Text?.StartsWith("WithProps:") == true);
-            H.Check("HostCtrlFactory_Mounted", text is not null);
+            H.Check("HostCtrlFactory_Mounted", text is not null, settle.ToString());
             H.Check("HostCtrlFactory_PropsApplied", text?.Text == "WithProps:test-value");
 
             hostControl.Dispose();
@@ -183,13 +181,15 @@ internal static class HostingCoverageFixtures
             H.Check("HostCtrlXamlType_ParsedFromMarkup",
                 hostControl.ComponentType == typeof(XamlDeclaredHostComponent));
 
+            var settle = LoadedRootSettle.Attach(hostControl);
             H.SetContent(panel);
-            await Harness.Render(200);
+            await settle.WaitAsync();
 
             H.Check("HostCtrlXamlType_NoError",
                 FindInContainer<TextBlock>(hostControl, tb => tb.Text?.StartsWith("Render error:") == true) is null);
             var text = FindInContainer<TextBlock>(hostControl, tb => tb.Text?.StartsWith("XamlDeclared:") == true);
-            H.Check("HostCtrlXamlType_MountedWithMarkupProps", text?.Text == "XamlDeclared:from-markup:0");
+            H.Check("HostCtrlXamlType_MountedWithMarkupProps", text?.Text == "XamlDeclared:from-markup:0",
+                $"text={text?.Text ?? "null"} {settle}");
 
             var btn = FindInContainer<Button>(hostControl, b => b.Content is string s && s == "XamlDeclaredInc");
             if (btn is not null)
@@ -221,12 +221,13 @@ internal static class HostingCoverageFixtures
         {
             var hostControl = new ReactorHostControl { ComponentType = typeof(PropsComponent) };
 
+            var settle = LoadedRootSettle.Attach(hostControl);
             var container = new Border { Child = hostControl };
             H.SetContent(container);
-            await Harness.Render(200);
+            await settle.WaitAsync();
 
             var header = FindInContainer<TextBlock>(hostControl, tb => tb.Text?.StartsWith("Render error:") == true);
-            H.Check("HostCtrlCodeOnlyType_ErrorShown", header is not null);
+            H.Check("HostCtrlCodeOnlyType_ErrorShown", header is not null, settle.ToString());
             H.Check("HostCtrlCodeOnlyType_ErrorNamesFix",
                 header?.Text?.Contains("no XAML activation info", StringComparison.Ordinal) == true
                 && header.Text.Contains("ComponentFactory", StringComparison.Ordinal));

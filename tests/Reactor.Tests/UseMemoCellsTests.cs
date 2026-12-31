@@ -76,6 +76,132 @@ public class UseMemoCellsTests
     }
 
     [Fact]
+    public void Same_Length_Updates_Keep_Snapshots_Independent_Of_Caller_And_Published_Children()
+    {
+        var ctx = NewCtx();
+        int[] items = [1, 2];
+        object[] deps = ["light"];
+        var first = ctx.UseMemoCells(items, static (item, _) => MakeCell(item), deps);
+
+        items[0] = 3;
+        ctx.BeginRender(static () => { });
+        var second = ctx.UseMemoCells(items, static (item, _) => MakeCell(item), deps);
+        Assert.Equal("v=1", Assert.IsType<DivElement>(first[0]).Content);
+        Assert.Equal("v=3", Assert.IsType<DivElement>(second[0]).Content);
+        Assert.Same(first[1], second[1]);
+
+        items[0] = 1;
+        ctx.BeginRender(static () => { });
+        var third = ctx.UseMemoCells(items, static (item, _) => MakeCell(item), deps);
+        Assert.Equal("v=1", Assert.IsType<DivElement>(third[0]).Content);
+        Assert.Same(second[1], third[1]);
+
+        deps[0] = "dark";
+        ctx.BeginRender(static () => { });
+        var fourth = ctx.UseMemoCells(items, static (item, _) => MakeCell(item), deps);
+        Assert.NotSame(third[1], fourth[1]);
+    }
+
+    [Fact]
+    public void Failed_Build_Does_Not_Advance_The_Previous_Snapshot()
+    {
+        var ctx = NewCtx();
+        int[] items = [1, 2];
+        var before = ctx.UseMemoCells(items, static (item, _) => MakeCell(item));
+        items[0] = 3;
+        items[1] = 4;
+        ctx.BeginRender(static () => { });
+        Assert.Throws<InvalidOperationException>(() => ctx.UseMemoCells(items,
+            static (item, i) => i == 1 ? throw new InvalidOperationException() : MakeCell(item)));
+
+        ctx.BeginRender(static () => { });
+        var after = ctx.UseMemoCells(items, static (item, _) => MakeCell(item));
+        Assert.Equal("v=3", Assert.IsType<DivElement>(after[0]).Content);
+        Assert.Equal("v=4", Assert.IsType<DivElement>(after[1]).Content);
+        Assert.Equal("v=1", Assert.IsType<DivElement>(before[0]).Content);
+    }
+
+    [Fact]
+    public void Failed_List_Snapshot_Does_Not_Overwrite_Part_Of_The_Previous_Snapshot()
+    {
+        var ctx = NewCtx();
+        ctx.UseMemoCells(new[] { 1, 2 }, static (item, _) => MakeCell(item));
+        var items = new TrackedItems(3, 4);
+
+        ctx.BeginRender(static () => { });
+        Assert.Throws<InvalidOperationException>(() => ctx.UseMemoCells(items, (item, index) =>
+        {
+            // Fail on the second snapshot read, after both cells have been built.
+            if (index == 1)
+            {
+                items.Reads.Clear();
+                items.ThrowOnIndex = 1;
+            }
+            return MakeCell(item);
+        }));
+        Assert.Equal([0, 1], items.Reads);
+
+        ctx.BeginRender(static () => { });
+        var retry = ctx.UseMemoCells(new[] { 3, 4 }, static (item, _) => MakeCell(item));
+        Assert.Equal("v=3", Assert.IsType<DivElement>(retry[0]).Content);
+        Assert.Equal("v=4", Assert.IsType<DivElement>(retry[1]).Content);
+    }
+
+    [Fact]
+    public void Nested_Render_Cannot_Overwrite_Items_Still_Being_Compared()
+    {
+        var ctx = NewCtx();
+        ctx.UseMemoCells(new[] { 1, 2 }, static (item, _) => MakeCell(item));
+        ctx.BeginRender(static () => { });
+        var outer = ctx.UseMemoCells(new[] { 3, 4 }, (item, index) =>
+        {
+            if (index == 0)
+            {
+                ctx.BeginRender(static () => { });
+                ctx.UseMemoCells(new[] { 5, 4 }, static (inner, _) => MakeCell(inner));
+            }
+            return MakeCell(item);
+        });
+        Assert.Equal("v=4", Assert.IsType<DivElement>(outer[1]).Content);
+    }
+
+    [Fact]
+    public void Changing_Array_Items_Allocates_One_Child_Array_Not_Two_Arrays()
+    {
+        var ctx = NewCtx();
+        var a = MakeCell(1);
+        var b = MakeCell(2);
+        var items = new Element[256];
+        Array.Fill(items, a);
+        Element[] Render(Element first)
+        {
+            items[0] = first;
+            ctx.BeginRender(static () => { });
+            return ctx.UseMemoCells(items, static (item, _) => item);
+        }
+
+        var original = Render(a);
+        Render(b);
+        Render(b);
+        const int passes = 32;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Element[] current = original;
+        for (int i = 0; i < passes; i++)
+        {
+            var item = i % 2 == 0 ? a : b;
+            Render(item);
+            current = Render(item); // A cache hit must release its reader before the next change.
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Same(a, original[0]);
+        Assert.Same(b, current[0]);
+        // Allow fixed overhead, but not a second full array of references.
+        long payload = (long)passes * items.Length * IntPtr.Size;
+        Assert.InRange(bytes, payload, payload + payload / 2);
+    }
+
+    [Fact]
     public void Deps_Change_Invalidates_Entire_Memo()
     {
         var ctx = NewCtx();
@@ -270,12 +396,14 @@ public class UseMemoCellsTests
     private sealed class TrackedItems(params int[] items) : IReadOnlyList<int>
     {
         public List<int> Reads { get; } = [];
+        public int? ThrowOnIndex { get; set; }
         public int Count => items.Length;
         public int this[int index]
         {
             get
             {
                 Reads.Add(index);
+                if (index == ThrowOnIndex) throw new InvalidOperationException();
                 return items[index];
             }
         }
