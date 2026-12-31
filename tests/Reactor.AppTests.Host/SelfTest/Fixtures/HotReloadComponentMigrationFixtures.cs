@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics.Tracing;
 using System.Threading.Tasks;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.Diagnostics;
+using Microsoft.UI.Reactor.Diagnostics;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Reactor.AppTests.Host.SelfTest;
 using static Microsoft.UI.Reactor.Factories;
@@ -92,7 +96,21 @@ internal static class HotReloadComponentMigrationFixtures
             // Migrate. Fresh same-type element ⇒ FullName self-matches the guard,
             // exercising construct + field-copy + context-transfer + re-render.
             var el1 = Component<CounterComponent>(); var line1 = Line();
-            bool migrated = reconciler.TryHotReloadMigrateComponent(el0, el1, wrapper, noop);
+            var migratedTypes = new List<string?>();
+            bool traced, migrated;
+            using (ReactorTrace.Subscribe(
+                e => { if (e.EventName == nameof(ReactorEventSource.HotReloadStateMigrated)) lock (migratedTypes) migratedTypes.Add(e.Payload[0] as string); },
+                EventLevel.Informational,
+                ReactorEventSource.Keywords.HotReload))
+            {
+                traced = ReactorEventSource.Log.IsEnabled(EventLevel.Informational, ReactorEventSource.Keywords.HotReload);
+                migrated = reconciler.TryHotReloadMigrateComponent(el0, el1, wrapper, noop);
+            }
+
+            if (traced)
+                lock (migratedTypes) H.Check("HRMig_Traced_ComponentType", migratedTypes.Contains(typeof(CounterComponent).FullName));
+            else
+                H.Skip("HRMig_Traced_ComponentType", "EventSource disabled (NativeAOT)");
 
             H.Check("HRMig_Returned_True", migrated);
             H.Check("HRMig_New_Instance_Constructed", CounterComponent.Constructed == 2);

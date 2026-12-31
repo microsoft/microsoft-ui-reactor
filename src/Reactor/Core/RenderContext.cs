@@ -3037,8 +3037,13 @@ public sealed partial class RenderContext
             {
                 valueField.SetValue(h, newInstance);
                 h.Migrated = true;
-                Diagnostics.ReactorEventSource.Log.HotReloadStateMigrated(
-                    valueType.FullName ?? valueType.Name);
+                if (Diagnostics.ReactorEventSource.Log.IsEnabled(
+                        global::System.Diagnostics.Tracing.EventLevel.Informational,
+                        Diagnostics.ReactorEventSource.Keywords.HotReload))
+                {
+                    Diagnostics.ReactorEventSource.Log.HotReloadStateMigrated(
+                        valueType.FullName ?? valueType.Name);
+                }
             }
             catch (ArgumentException)
             {

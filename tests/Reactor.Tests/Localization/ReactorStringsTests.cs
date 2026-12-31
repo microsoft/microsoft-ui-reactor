@@ -1,3 +1,4 @@
+using System.Diagnostics.Tracing;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.UI.Reactor.Charting.Accessibility;
@@ -5,9 +6,11 @@ using Microsoft.UI.Reactor.Cli.Pack;
 using Microsoft.UI.Reactor.Controls;
 using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.Diagnostics;
 using Microsoft.UI.Reactor.Data;
 using Microsoft.UI.Reactor.Docking;
 using Microsoft.UI.Reactor.Localization;
+using Microsoft.UI.Reactor.Tests.Diagnostics;
 using Xunit;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -75,8 +78,17 @@ public class ReactorStringsTests
         => Assert.Equal("Nope.Missing", ReactorStrings.Get("Nope.Missing", Accessor(new InMemoryResourceProvider())));
 
     [Fact]
-    public void ThrowingProvider_FallsBackToEnglish()
-        => Assert.Equal("Loading...", ReactorStrings.Get(ReactorStringKeys.DataGridLoading, Accessor(new ThrowingProvider())));
+    public void ThrowingProvider_FallsBackToEnglish_AndReportsOnce()
+    {
+        using var collector = ReactorTraceCollector.Capture(EventLevel.Warning, ReactorEventSource.Keywords.Errors);
+        var intl = Accessor(new ThrowingProvider());
+
+        Assert.Equal("Loading...", ReactorStrings.Get(ReactorStringKeys.DataGridLoading, intl));
+        Assert.Equal("Loading...", ReactorStrings.Get(ReactorStringKeys.DataGridLoading, intl));
+
+        Assert.Single(collector.ByName(nameof(ReactorEventSource.SwallowedError)),
+            e => (e.Payload[1] as string) == $"ReactorStrings[{Ns}.{ReactorStringKeys.DataGridLoading}]");
+    }
 
     [Fact]
     public void BidiOverrides_AreStrippedFromTranslations()
@@ -526,10 +538,13 @@ public class ReactorStringsResolverTests
         var provider = new InMemoryResourceProvider()
             .Add("fr-FR", ReactorStrings.ResourceNamespace, ReactorStringKeys.DataGridEdit, "Modifier");
         var intl = new IntlAccessor("fr-FR", provider, new MessageCache(), "en-US");
+        using var collector = ReactorTraceCollector.Capture(EventLevel.Warning, ReactorEventSource.Keywords.Errors);
         try
         {
             ReactorStrings.Resolver = (_, _) => throw new InvalidOperationException("boom");
             Assert.Equal("Modifier", ReactorStrings.Get(ReactorStringKeys.DataGridEdit, intl));
+            Assert.Contains(collector.ByName(nameof(ReactorEventSource.SwallowedError)), e => e.Payload.SequenceEqual(
+                new object?[] { "Intl", $"ReactorStrings.Resolver[{ReactorStringKeys.DataGridEdit}]", nameof(InvalidOperationException) }));
         }
         finally
         {

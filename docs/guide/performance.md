@@ -199,7 +199,7 @@ private static void EnsureSizeChangedSubscribed(FrameworkElement fe, ModifierEve
     {
         state.SizeChangedTrampoline = state.DispatchSizeChanged;
         fe.SizeChanged += state.SizeChangedTrampoline;
-        Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("SizeChanged", fe.GetType().Name);
+        TraceTrampolineAttached("SizeChanged", fe);
     }
 }
 ```

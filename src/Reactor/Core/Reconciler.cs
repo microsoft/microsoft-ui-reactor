@@ -1041,12 +1041,40 @@ public sealed partial class Reconciler : IDisposable
     }
 
     /// <summary>
+    /// <see cref="EmitRenderError(string, Exception)"/> for a component in the tree, whose name is
+    /// resolved only when the event is enabled.
+    /// </summary>
+    internal static void EmitRenderError(Component? component, Element? element, Exception ex)
+    {
+        if (Diagnostics.ReactorEventSource.Log.IsEnabled(
+                global::System.Diagnostics.Tracing.EventLevel.Error,
+                Diagnostics.ReactorEventSource.Keywords.Errors))
+        {
+            EmitRenderError(Diagnostics.ComponentNames.For(component, element), ex);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="EmitRenderError(string, Exception)"/> for a host's root, null for a
+    /// render-function root. The name is resolved only when the event is enabled.
+    /// </summary>
+    internal static void EmitRootRenderError(Component? root, Exception ex)
+    {
+        if (Diagnostics.ReactorEventSource.Log.IsEnabled(
+                global::System.Diagnostics.Tracing.EventLevel.Error,
+                Diagnostics.ReactorEventSource.Keywords.Errors))
+        {
+            EmitRenderError(Diagnostics.ComponentNames.ForRoot(root), ex);
+        }
+    }
+
+    /// <summary>
     /// <c>ReactorEventSource.CommitError</c> for a host-level failure outside any component's
     /// render or effects (<paramref name="phase"/> is <see cref="RenderErrorSource.Reconcile"/>
     /// or <see cref="RenderErrorSource.Cleanup"/>) that replaced the host's content with the
     /// error fallback. Names the host's root (<c>FuncElement</c> for a render-function root)
     /// and the exception type only — the message is never read, as for
-    /// <see cref="EmitRenderError"/>.
+    /// <see cref="EmitRenderError(string, Exception)"/>.
     /// </summary>
     internal static void EmitCommitError(RenderErrorSource phase, Component? root, Exception ex)
     {
@@ -1061,7 +1089,7 @@ public sealed partial class Reconciler : IDisposable
                     RenderErrorSource.Cleanup => nameof(RenderErrorSource.Cleanup),
                     _ => phase.ToString(),
                 },
-                root is not null ? Diagnostics.ComponentNames.For(root, element: null) : nameof(FuncElement),
+                Diagnostics.ComponentNames.ForRoot(root),
                 ex.GetType().Name);
         }
     }
@@ -1495,7 +1523,7 @@ public sealed partial class Reconciler : IDisposable
                 // The render still happened: report it, as the trailing arm does for the rest.
                 if (traceRendered)
                     EmitComponentRendered(node, null, newEl, renderedReason!, renderedStart);
-                EmitRenderError(componentName ?? Diagnostics.ComponentNames.For(node.Component, newEl), ex);
+                EmitRenderError(node.Component, newEl, ex);
                 throw;
             }
             catch (Exception ex) when (_errorBoundaryDepth == 0 && ex is not OutOfMemoryException and not StackOverflowException && !RenderErrorDispatch.IsPropagating(ex))
@@ -1507,10 +1535,9 @@ public sealed partial class Reconciler : IDisposable
                     EmitComponentRendered(node, control, newEl, renderedReason!, renderedStart);
                     renderReported = true;
                 }
-                var failedName = componentName ?? Diagnostics.ComponentNames.For(node.Component, newEl);
-                _logger?.LogError(ex, "Component Render() threw: {ComponentName}", failedName);
+                _logger?.LogError(ex, "Component Render() threw: {ComponentName}", Diagnostics.ComponentNames.For(node.Component, newEl));
                 // Before the fallback: the app's handler may call Propagate(), which throws.
-                EmitRenderError(failedName, ex);
+                EmitRenderError(node.Component, newEl, ex);
                 newChildElement = BuildInTreeFallback(ex, inEffects, node.Component?.GetType().Name);
             }
             // Every other exception propagates (to an enclosing ErrorBoundary, or a fatal
@@ -1977,7 +2004,12 @@ public sealed partial class Reconciler : IDisposable
             SetElementTagIfNeeded(migratedFe, newEl);
         if (global::Microsoft.UI.Reactor.Hosting.ReactorFeatures.DevtoolsSupported && Diagnostics.ReactorSourcePublisher.IsEnabled)
             PublishSource(existingControl, newEl);
-        Diagnostics.ReactorEventSource.Log.HotReloadStateMigrated(newType.FullName ?? newType.Name);
+        if (Diagnostics.ReactorEventSource.Log.IsEnabled(
+                global::System.Diagnostics.Tracing.EventLevel.Informational,
+                Diagnostics.ReactorEventSource.Keywords.HotReload))
+        {
+            Diagnostics.ReactorEventSource.Log.HotReloadStateMigrated(newType.FullName ?? newType.Name);
+        }
         return true;
     }
 
