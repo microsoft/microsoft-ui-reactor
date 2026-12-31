@@ -107,6 +107,7 @@ public sealed partial class WrapperGenerator
             SourceMapPositions.ResolveMappedPath(lineSpan, invocation.SyntaxTree.FilePath),
             lineSpan.StartLinePosition.Line + 1,
             SourceMapPositions.CallSiteColumn(invocation, lineSpan, ct),
+            SourceMapPositions.EnclosingMember(model, invocation, ct),
             arguments.Count,
             arguments.Count > 0
                 && model.ClassifyConversion(arguments[arguments.Count - 1].Expression, model.Compilation.CreateArrayTypeSymbol(elementSymbol)) is { Exists: true, IsImplicit: true },
@@ -271,7 +272,7 @@ public sealed partial class WrapperGenerator
         }
 
         var body = new StringBuilder();
-        var index = 0;
+        var names = new InterceptorNames();
         var needsArgumentHelper = false;
         // A site whose element produced no factory (an invalid wrapper target) is a compile
         // error in the user's code already; emitting nothing keeps it the only one.
@@ -288,7 +289,7 @@ public sealed partial class WrapperGenerator
             var stamps = StampsFor(site, factory);
 
             body.AppendLine($"        {site.Attribute}");
-            body.AppendLine($"        public static {factory.ElementType} __ReactorWrapper_{factory.MethodName}_{index}({parameters})");
+            body.AppendLine($"        public static {factory.ElementType} {names.Next("__ReactorWrapper_", factory.MethodName, site.Member, new[] { factory.ElementType, parameters })}({parameters})");
             body.AppendLine("        {");
             if (stamps.Count == 0)
             {
@@ -321,10 +322,9 @@ public sealed partial class WrapperGenerator
             body.AppendLine("            };");
             body.AppendLine("        }");
             body.AppendLine();
-            index++;
         }
 
-        if (index == 0) return null;
+        if (body.Length == 0) return null;
 
         if (needsArgumentHelper)
         {
@@ -408,6 +408,7 @@ public sealed partial class WrapperGenerator
         string FilePath,
         int Line,
         int Column,
+        string Member,
         int ArgumentCount,
         bool LastArgumentIsAnElementArray,
         ImmutableArray<ConvertedArgument> ConvertedArguments)
@@ -420,6 +421,7 @@ public sealed partial class WrapperGenerator
                && FilePath == other.FilePath
                && Line == other.Line
                && Column == other.Column
+               && Member == other.Member
                && ArgumentCount == other.ArgumentCount
                && LastArgumentIsAnElementArray == other.LastArgumentIsAnElementArray
                && ConvertedArguments.SequenceEqual(other.ConvertedArguments);

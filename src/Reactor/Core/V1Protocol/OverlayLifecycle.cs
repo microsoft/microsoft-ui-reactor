@@ -535,7 +535,7 @@ internal static class OverlayLifecycle
 
     public static UIElement? MountFlyout(Reconciler reconciler, FlyoutElement flyEl, Action requestRerender)
     {
-        var target = reconciler.Mount(flyEl.Target, requestRerender);
+        var target = reconciler.MountSharedTarget(flyEl.Target, requestRerender);
         if (target is FrameworkElement targetFe)
         {
             PrepareFlyout(reconciler, targetFe, null, out _);
@@ -566,7 +566,7 @@ internal static class OverlayLifecycle
         UIElement? updated = targetControl;
         if (reconciler.CanUpdate(o.Target, n.Target))
         {
-            var replacement = reconciler.Update(o.Target, n.Target, targetControl, requestRerender);
+            var replacement = reconciler.UpdateSharedTarget(o.Target, n.Target, targetControl, requestRerender);
             if (replacement is not null) updated = replacement;
             // Markdown selection reconciles a different native child, whose shallow skip
             // cannot consume this target's pending release. Finish it before Flyout setters.
@@ -575,7 +575,7 @@ internal static class OverlayLifecycle
         else
         {
             reconciler.UnmountChild(targetControl);
-            updated = reconciler.Mount(n.Target, requestRerender);
+            updated = reconciler.MountSharedTarget(n.Target, requestRerender);
         }
 
         if (updated is FrameworkElement targetFe)
@@ -717,7 +717,7 @@ internal static class OverlayLifecycle
 
     public static UIElement? MountMenuFlyout(Reconciler reconciler, MenuFlyoutElement mfEl, Action requestRerender)
     {
-        var target = reconciler.Mount(mfEl.Target, requestRerender);
+        var target = reconciler.MountSharedTarget(mfEl.Target, requestRerender);
         if (target is FrameworkElement targetFe)
         {
             PrepareFlyout(reconciler, targetFe, null, out _);
@@ -738,14 +738,14 @@ internal static class OverlayLifecycle
         UIElement? updated = targetControl;
         if (reconciler.CanUpdate(o.Target, n.Target))
         {
-            var replacement = reconciler.Update(o.Target, n.Target, targetControl, requestRerender);
+            var replacement = reconciler.UpdateSharedTarget(o.Target, n.Target, targetControl, requestRerender);
             if (replacement is not null) updated = replacement;
             else reconciler.ReleaseDeferredFlyoutForeground(targetControl);
         }
         else
         {
             reconciler.UnmountChild(targetControl);
-            updated = reconciler.Mount(n.Target, requestRerender);
+            updated = reconciler.MountSharedTarget(n.Target, requestRerender);
         }
 
         if (updated is FrameworkElement targetFe)
@@ -900,7 +900,7 @@ internal static class OverlayLifecycle
 
     public static UIElement? MountCommandBarFlyout(Reconciler reconciler, CommandBarFlyoutElement cbf, Action requestRerender)
     {
-        var target = reconciler.Mount(cbf.Target, requestRerender);
+        var target = reconciler.MountSharedTarget(cbf.Target, requestRerender);
         if (target is FrameworkElement targetFe)
         {
             PrepareFlyout(reconciler, targetFe, null, out _);
@@ -928,14 +928,14 @@ internal static class OverlayLifecycle
         UIElement? updated = targetControl;
         if (reconciler.CanUpdate(o.Target, n.Target))
         {
-            var replacement = reconciler.Update(o.Target, n.Target, targetControl, requestRerender);
+            var replacement = reconciler.UpdateSharedTarget(o.Target, n.Target, targetControl, requestRerender);
             if (replacement is not null) updated = replacement;
             else reconciler.ReleaseDeferredFlyoutForeground(targetControl);
         }
         else
         {
             reconciler.UnmountChild(targetControl);
-            updated = reconciler.Mount(n.Target, requestRerender);
+            updated = reconciler.MountSharedTarget(n.Target, requestRerender);
         }
 
         if (updated is FrameworkElement targetFe)

@@ -14,8 +14,8 @@ namespace Microsoft.UI.Reactor.Tests;
 /// </summary>
 public sealed class SourceMapWrapperFastPathTests
 {
-    /// <summary>An interceptor for <c>Show(object?)</c>, as emitted (<c>__Reactor_Show_0(object? __a0)</c>).</summary>
-    private const string ObjectOverloadInterceptor = @"__Reactor_Show_\d+\(object\? __a0\)";
+    /// <summary>An interceptor for <c>Show(object?)</c>, as emitted (<c>__Reactor_Show_{hash}_0(object? __a0)</c>).</summary>
+    private const string ObjectOverloadInterceptor = @"__Reactor_Show_\w+\(object\? __a0\)";
 
     private const string Completion = """
         namespace App { partial record GaugeElement : Microsoft.UI.Reactor.Core.Element; }

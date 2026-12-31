@@ -131,6 +131,74 @@ internal static class SourceMapPositions
     }
 
     internal static string Literal(string value) => "@\"" + value.Replace("\"", "\"\"") + "\"";
+
+    /// <summary>FNV-1a 64 over the ordered facts. The same in every process, unlike <c>string.GetHashCode</c>.</summary>
+    internal static string Fingerprint(IEnumerable<string> facts)
+    {
+        ulong hash = 14695981039346656037UL;
+        foreach (var fact in facts)
+        {
+            foreach (char c in fact)
+            {
+                hash ^= c;
+                hash *= 1099511628211UL;
+            }
+            hash ^= '\n';
+            hash *= 1099511628211UL;
+        }
+        return hash.ToString("x16", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Identifies the type member whose body contains <paramref name="node"/>. A lambda or
+    /// local function counts as part of the member that declares it, because Hot Reload
+    /// re-emits them together. See <see cref="InterceptorNames"/>.
+    /// </summary>
+    internal static string EnclosingMember(SemanticModel model, SyntaxNode node, CancellationToken ct)
+    {
+        var symbol = model.GetEnclosingSymbol(node.SpanStart, ct);
+        while (symbol is { ContainingSymbol: not (null or ITypeSymbol or INamespaceSymbol) }) symbol = symbol.ContainingSymbol;
+        if (symbol is null) return string.Empty;
+
+        var member = symbol.GetDocumentationCommentId() ?? symbol.ToDisplayString();
+        // Two files can each declare a file-local type of the same name, and their members have
+        // the same ID. Mapped, so a deterministic build doesn't depend on where it ran.
+        for (var type = symbol.ContainingType; type is not null; type = type.ContainingType)
+        {
+            if (!type.IsFileLocal) continue;
+            var pathMap = (model.Compilation.Options.SourceReferenceResolver as SourceFileResolver)?.PathMap
+                ?? ImmutableArray<KeyValuePair<string, string>>.Empty;
+            return $"{member}@{ApplyPathMap(node.SyntaxTree.FilePath, pathMap)}";
+        }
+        return member;
+    }
+}
+
+/// <summary>
+/// Names interceptors so that an edit under Hot Reload disturbs only the ones called from the
+/// member that was edited.
+///
+/// <para>Hot Reload matches old and new methods by name, and re-emits only edited members. An
+/// unedited member keeps calling the interceptor names it was compiled with, so each of those has
+/// to survive an edit made elsewhere, with the same signature and still describing the same call.
+/// Numbering calls by their position in the project broke all three: an insert or delete moved
+/// other members' elements to the wrong line, deleted interceptors still being called, or gave a
+/// name a different signature, which Hot Reload rejects.</para>
+///
+/// <para>So a name is a hash of the calling member and the signature, and the number counts only
+/// calls that share both.</para>
+/// </summary>
+internal sealed class InterceptorNames
+{
+    private readonly Dictionary<string, int> _next = new(StringComparer.Ordinal);
+
+    internal string Next(string prefix, string method, string member, IEnumerable<string> signature)
+    {
+        var name = $"{prefix}{method}_{SourceMapPositions.Fingerprint(new[] { member }.Concat(signature))}";
+        _next.TryGetValue(name, out var index);
+        _next[name] = index + 1;
+        return $"{name}_{index}";
+    }
 }
 
 /// <summary>

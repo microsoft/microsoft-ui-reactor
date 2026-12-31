@@ -11,7 +11,7 @@ namespace Microsoft.UI.Reactor.Tests;
 /// </summary>
 public sealed class SourceMapWrapperWalkTests
 {
-    private const string TextBlockInterceptor = @"__Reactor_TextBlock_\d+\(";
+    private const string TextBlockInterceptor = @"__Reactor_TextBlock_\w+\(";
 
     private const string Declarations = """
         namespace App

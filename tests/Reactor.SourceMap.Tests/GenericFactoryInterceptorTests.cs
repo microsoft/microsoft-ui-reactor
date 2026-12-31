@@ -92,6 +92,79 @@ public sealed class GenericFactoryInterceptorTests : IDisposable
         Assert.Equal(Outcome.AppliedAndCorrect, Classify("Component<T,TProps>", element, expected));
     }
 
+    // ── Issue #1999: the emitted interceptor carries no type constraint ────
+
+    [Fact]
+    public void Component_InterceptedCall_BuildsWhatTheFactoryBuilds()
+    {
+        // The interceptor calls ReactorSourceMap.CreateComponent instead of the factory. Both
+        // component types are private, so generated code could not have named them.
+        Element plain = Component<ProbeComponent>();
+        Element typed = Component<ProbeTypedComponent, ProbeProps>(new ProbeProps("x"));
+
+        var plainElement = Assert.IsType<ComponentElement>(plain);
+        Assert.Equal(typeof(ProbeComponent), plainElement.ComponentType);
+        Assert.IsType<ProbeComponent>(plainElement.CreateInstance());
+        var typedElement = Assert.IsType<ComponentElement<ProbeProps>>(typed);
+        Assert.Equal(typeof(ProbeTypedComponent), typedElement.ComponentType);
+        Assert.Equal(new ProbeProps("x"), typedElement.Props);
+        Assert.IsType<ProbeTypedComponent>(typedElement.CreateInstance());
+        Assert.All([plainElement, typedElement], static e => Assert.NotNull(e._factory));
+    }
+
+    [Fact]
+    public void KeyedFactories_InterceptedCalls_UseTheItemsOwnKey()
+    {
+        // Each interceptor calls the keySelector overload and supplies the key itself.
+        ProbeRow[] rows = [new("a"), new("b")];
+
+        var list = ListView<ProbeRow>(rows, (r, _) => TextBlock(r.Key));
+        var grid = GridView<ProbeRow>(rows, (r, _) => TextBlock(r.Key));
+        var flip = FlipView<ProbeRow>(rows, (r, _) => TextBlock(r.Key));
+        var vertical = LazyVStack<ProbeRow>(rows, (r, _) => TextBlock(r.Key));
+        var horizontal = LazyHStack<ProbeRow>(rows, (r, _) => TextBlock(r.Key));
+        var repeater = ItemsRepeater<ProbeRow>(rows, (r, _) => TextBlock(r.Key));
+        var tree = TreeView<ProbeRow>(rows, _ => null, r => TextBlock(r.Key));
+
+        Assert.All<Element>([list, grid, flip, vertical, horizontal, repeater, tree], static e => Assert.NotNull(e.CallSite));
+        Assert.All(
+            [list.KeySelector, grid.KeySelector, flip.KeySelector, vertical.KeySelector, horizontal.KeySelector, repeater.KeySelector, tree.KeySelector],
+            k => Assert.Equal(["a", "b"], rows.Select(k)));
+        // The same delegate every render, as the factory's own is.
+        Assert.Same(list.KeySelector, ListView<ProbeRow>(rows, (r, _) => TextBlock(r.Key)).KeySelector);
+    }
+
+    [Fact]
+    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "This test project is never trimmed.")]
+    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "This test project is never trimmed.")]
+    public void EveryConstrainedFactory_IsInterceptedWithoutItsConstraint()
+    {
+        // Hot Reload loses a type constraint on a method it adds (dotnet/roslyn#73448). This
+        // file calls each of these factories with private types, which generated code can't
+        // name. A new constrained factory fails here until the generator can do without its
+        // constraint and a test calls it.
+        var interceptors = typeof(GenericFactoryInterceptorTests).Assembly.GetTypes()
+            .Where(static t => t.Name.EndsWith("ReactorSourceMapInterceptors", StringComparison.Ordinal))
+            .SelectMany(static t => t.GetMethods(global::System.Reflection.BindingFlags.Static | global::System.Reflection.BindingFlags.Public))
+            .ToList();
+        var constrained = typeof(Factories).GetMethods(global::System.Reflection.BindingFlags.Static | global::System.Reflection.BindingFlags.Public)
+            .Where(HasTypeConstraint)
+            .ToList();
+
+        Assert.Equal(9, constrained.Count);
+        Assert.All(constrained, factory =>
+        {
+            var matching = interceptors.Where(i => i.Name.StartsWith($"__Reactor_{factory.Name}_", StringComparison.Ordinal)
+                && i.GetGenericArguments().Length == factory.GetGenericArguments().Length
+                && i.GetParameters().Length == factory.GetParameters().Length).ToList();
+            Assert.NotEmpty(matching);
+            Assert.DoesNotContain(matching, HasTypeConstraint);
+        });
+
+        static bool HasTypeConstraint(global::System.Reflection.MethodInfo m)
+            => m.IsGenericMethodDefinition && m.GetGenericArguments().Any(static a => a.GetGenericParameterConstraints().Length > 0);
+    }
+
     // ── Type parameter used inside parameter types (ordering matters) ──────
 
     [Fact]
@@ -133,6 +206,8 @@ public sealed class GenericFactoryInterceptorTests : IDisposable
     }
 
     private sealed record ProbeProps(string Text);
+
+    private sealed record ProbeRow(string Key) : IReactorKeyed;
 
     private sealed class ProbeTypedComponent : Component<ProbeProps>
     {

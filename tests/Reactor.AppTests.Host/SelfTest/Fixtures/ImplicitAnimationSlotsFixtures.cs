@@ -284,6 +284,53 @@ internal static class ImplicitAnimationSlotsFixtures
     }
 
     /// <summary>
+    /// §6.1 claim identity through two flyouts: a layer without motion still counts, whether or not its
+    /// <c>.OnMount</c> started the motion under it first, so an update releases the slot the target
+    /// claimed. A target replaced under both keeps every layer's slot.
+    /// </summary>
+    internal sealed class NestedFlyoutClaimIdentity(Harness h) : SlotsFixture(h, "ImplicitSlots_NestedFlyoutClaimIdentity")
+    {
+        private static TimeSpan Ms(int ms) => TimeSpan.FromMilliseconds(ms);
+
+        private int Claims() => Reconciler.GetCompositionState(Control)?.ImplicitClaims?.Count ?? 0;
+
+        protected override async Task Run()
+        {
+            foreach (bool onMount in new[] { false, true })
+            {
+                string name = Name + (onMount ? "_MiddleOnMount" : "_MiddleWithoutMotion");
+                Element Chain(bool layout)
+                {
+                    var middle = Flyout(layout ? Target().LayoutAnimation(Ms(700)) : Target(), TextBlock("inner"));
+                    return Flyout(onMount ? middle.OnMount(static _ => { }) : middle, TextBlock("outer"));
+                }
+                await Mount(Chain(layout: true));
+                H.Check(name + "_Claimed", KeyDuration("Offset") == Ms(700) && Claims() == 1, $"keys={Keys()} claims={Claims()}");
+                await Update(Chain(layout: false));
+                H.Check(name + "_Released", Keys() == "-" && Claims() == 0, $"keys={Keys()} claims={Claims()}");
+            }
+
+            static Element Layers(Element target, int? middle, int? outer)
+            {
+                var inner = Flyout(target, TextBlock("inner"));
+                if (middle is { } m) inner = inner.LayoutAnimation(Ms(m));
+                var chain = Flyout(inner, TextBlock("outer"));
+                return outer is { } o ? chain.LayoutAnimation(Ms(o)) : chain;
+            }
+            await Mount(Layers(TextBlock("old"), 800, 900));
+            await Update(Layers(Target().LayoutAnimation(Ms(700)), 800, 900));
+            H.Check(Name + "_ReplacedOuterWins", KeyDuration("Offset") == Ms(900) && Claims() == 3,
+                $"duration={KeyDuration("Offset")} claims={Claims()}");
+            await Update(Layers(Target().LayoutAnimation(Ms(700)), 800, null));
+            H.Check(Name + "_ReplacedMiddleRestored", KeyDuration("Offset") == Ms(800) && Claims() == 2,
+                $"duration={KeyDuration("Offset")} claims={Claims()}");
+            await Update(Layers(Target().LayoutAnimation(Ms(700)), null, null));
+            H.Check(Name + "_ReplacedInnerRestored", KeyDuration("Offset") == Ms(700) && Claims() == 1,
+                $"duration={KeyDuration("Offset")} claims={Claims()}");
+        }
+    }
+
+    /// <summary>
     /// An ambient reorder move claims Offset below a declared layout animation, and leaves the
     /// element's other keys alone (spec 066 §6, spec 042 §6).
     /// </summary>
