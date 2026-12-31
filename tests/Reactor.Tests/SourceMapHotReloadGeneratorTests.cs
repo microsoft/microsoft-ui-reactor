@@ -43,7 +43,8 @@ public sealed class SourceMapHotReloadGeneratorTests
             public class Main : View { }
             public interface IRow { }
             public class Row : IRow { }
-            public class Pair<T> : IRow { }
+            public class Pair<T> : IRow { public class Inner<U> { } }
+            public class Grid<T> where T : IRow { }
             public class @event : IRow { }
             [global::System.Obsolete] public class Old : IRow { }
             [global::System.Diagnostics.CodeAnalysis.Experimental("TEST001")] public class Trial : IRow { }
@@ -57,11 +58,21 @@ public sealed class SourceMapHotReloadGeneratorTests
                 [ReactorSourceTransparent] public static Element Flags<T>(T value) where T : class, new() => new EmptyElement();
                 [ReactorSourceTransparent] public static Element Either<T>(T row, Row other) where T : IRow => new EmptyElement();
                 [ReactorSourceTransparent] public static Element Either<T>(Row alternate, T other) where T : IRow => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Both<T>(T row) where T : class, IRow, new() => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Shapes<T>(Pair<T>.Inner<int> nested, (T Row, string? Name) tuple, T?[,] grid, dynamic any, params global::System.Collections.Generic.List<T[]>[] rest) where T : IRow => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Loose(dynamic any) => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Grid<T>(Grid<T> grid) where T : IRow => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Grids<T>(global::System.Func<Grid<T>[]> grids, T row) where T : IRow => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Maybe<T>(T? value) where T : struct => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Weak<T>(global::System.WeakReference<T> row) where T : Row => new EmptyElement();
             }
 
             public static class Screen
             {
                 private class Hidden : IRow { }
+                private class HiddenRow : Row { }
+                private class HiddenMain : View { }
+                private struct Secret { }
 
                 public static void Render<TOuter>(TOuter outer) where TOuter : IRow
                 {
@@ -91,6 +102,15 @@ public sealed class SourceMapHotReloadGeneratorTests
     private static string Constraint(IEnumerable<MethodDeclarationSyntax> interceptors)
         => Assert.Single(Assert.Single(interceptors).ConstraintClauses).ToString().Trim();
 
+    /// <summary>The one interceptor is generic, has no constraint, and finds its target with <paramref name="lookup"/>.</summary>
+    private static void AssertLooksUp(string lookup, IEnumerable<MethodDeclarationSyntax> interceptors)
+    {
+        var interceptor = Assert.Single(interceptors);
+        Assert.NotNull(interceptor.TypeParameterList);
+        Assert.Empty(interceptor.ConstraintClauses);
+        Assert.Contains(lookup, interceptor.Body!.ToString());
+    }
+
     [Theory]
     [InlineData("Helpers.Show(new Row());", "Show<global::App.Row>(__a0)")]
     [InlineData("Helpers.Show(new Pair<string[]>(), 1);", "Show<global::App.Pair<string[]>, int>(__a0, __a1)")]
@@ -118,24 +138,70 @@ public sealed class SourceMapHotReloadGeneratorTests
     [InlineData("Helpers.Show(new Trial());")]
     // Closed, both overloads take (Row, Row) and the forwarding call is CS0121.
     [InlineData("Helpers.Either<Row>(row: new Row(), other: new Row());")]
-    public void ATypeArgumentGeneratedCodeCannotWrite_StaysGeneric(string body)
-        // Still intercepted: a build works, and only adding the call under Hot Reload does not.
-        => Assert.Equal("where T : global::App.IRow", Constraint(Interceptors(body).Values));
+    public void ATypeArgumentGeneratedCodeCannotWrite_IsForwardedWithoutTheConstraint(string body)
+        => AssertLooksUp("typeof(global::App.Helpers).GetMethod(@\"", Interceptors(body).Values);
 
     [Fact]
-    public void ANameDeclaredByTwoReferences_StaysGeneric()
-        => Assert.Equal("where T : struct", Constraint(Interceptors(
-            "Helpers.Number(LibA.Make());", references: [Library("LibA"), Library("LibB")]).Values));
+    public void AForwardedCall_KeepsTheConstraintsHotReloadKeeps()
+        => Assert.Equal("where T : class, new()", Constraint(Interceptors("Helpers.Both(new Hidden());").Values));
 
     [Fact]
-    public void ATypeBehindAnExternAlias_StaysGeneric()
-        => Assert.Equal("where T : struct", Constraint(Interceptors(
+    public void AForwardedCall_SelectsTheOverloadByEveryParameterType()
+        => AssertLooksUp(
+            "typeof(global::App.Pair<>.Inner<>), global::System.Type.MakeGenericMethodParameter(0), typeof(int))"
+            + ", global::System.Type.MakeGenericSignatureType(typeof(global::System.ValueTuple<,>), global::System.Type.MakeGenericMethodParameter(0), typeof(string))"
+            + ", global::Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.SignatureArray(global::System.Type.MakeGenericMethodParameter(0), 2)"
+            + ", typeof(object)"
+            + ", global::Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.SignatureArray(global::System.Type.MakeGenericSignatureType(typeof(global::System.Collections.Generic.List<>), "
+            + "global::Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.SignatureArray(global::System.Type.MakeGenericMethodParameter(0), 1)), 1)",
+            Interceptors("Helpers.Shapes<Hidden>(new(), default, new Hidden[1, 1], 1);").Values);
+
+    /// <summary>
+    /// The signature can't be written without the constraint, so the interceptor would break when
+    /// Hot Reload adds it. The element goes without a location instead.
+    /// </summary>
+    [Theory]
+    [InlineData("Helpers.Grid(new Grid<Hidden>());")]
+    [InlineData("Helpers.Grids(() => new Grid<Hidden>[0], new Hidden());")]
+    [InlineData("Helpers.Maybe<Secret>(null);")]
+    // WeakReference<T> needs a class, which T is only known to be because of the constraint.
+    [InlineData("Helpers.Weak(new global::System.WeakReference<HiddenRow>(new HiddenRow()));")]
+    public void ASignatureThatNeedsTheConstraint_IsNotIntercepted(string body)
+        => Assert.Empty(Interceptors(body));
+
+    [Theory]
+    [InlineData("Helpers.Grid(new Grid<Row>());")]
+    [InlineData("Helpers.Maybe<int>(null);")]
+    public void ASignatureThatNeedsTheConstraint_IsStillInterceptedWithATypeThatCanBeWritten(string body)
+        => Assert.Null(Assert.Single(Interceptors(body)).Value.TypeParameterList);
+
+    [Fact]
+    public void ARootMountOfAPrivateType_KeepsItsConstraint()
+        // Nobody adds Run to an app that is already running, so it needs no way around it.
+        => Assert.Equal("where TRoot : global::App.View, new()", Constraint(Interceptors(
+            "Microsoft.UI.Reactor.ReactorApp.Run<HiddenMain>(\"t\");").Values));
+
+    [Fact]
+    public void AHelperWithADynamicParameter_CompilesWhenIntercepted()
+        // Calling it makes the result dynamic too, which the stamping code can't use.
+        => Assert.Single(Interceptors("Helpers.Loose(1);"));
+
+    private const string NumberLookup = "typeof(global::App.Helpers).GetMethod(@\"Number\", 1, ";
+
+    [Fact]
+    public void ANameDeclaredByTwoReferences_IsForwardedWithoutTheConstraint()
+        => AssertLooksUp(NumberLookup, Interceptors(
+            "Helpers.Number(LibA.Make());", references: [Library("LibA"), Library("LibB")]).Values);
+
+    [Fact]
+    public void ATypeBehindAnExternAlias_IsForwardedWithoutTheConstraint()
+        => AssertLooksUp(NumberLookup, Interceptors(
             "Helpers.Number(Bridge.Make());",
             references: [Library("LibA").WithAliases(["Aliased"])],
-            files: [("Bridge.cs", "extern alias Aliased; public static class Bridge { public static Aliased::Model.Row Make() => default; }")]).Values));
+            files: [("Bridge.cs", "extern alias Aliased; public static class Bridge { public static Aliased::Model.Row Make() => default; }")]).Values);
 
     [Fact]
-    public void AReferencedTypeWhoseNameIsNotCSharp_StaysGeneric()
+    public void AReferencedTypeWhoseNameIsNotCSharp_IsForwardedWithoutTheConstraint()
     {
         // F# and IL can declare one, and C# can still pass a value of it by inference.
         var assembly = new PersistedAssemblyBuilder(new AssemblyName("Odd"), typeof(object).Assembly);
@@ -149,8 +215,8 @@ public sealed class SourceMapHotReloadGeneratorTests
         using var image = new global::System.IO.MemoryStream();
         assembly.Save(image);
 
-        Assert.Equal("where T : struct", Constraint(Interceptors(
-            "Helpers.Number(OddLib.Value);", references: [MetadataReference.CreateFromImage(image.ToArray())]).Values));
+        AssertLooksUp(NumberLookup, Interceptors(
+            "Helpers.Number(OddLib.Value);", references: [MetadataReference.CreateFromImage(image.ToArray())]).Values);
     }
 
     private static PortableExecutableReference Library(string name)

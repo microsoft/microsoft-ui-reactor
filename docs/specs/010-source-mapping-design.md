@@ -298,6 +298,13 @@ wrappers."*
 >   factories through their `keySelector` overloads, neither of which has one. Any other
 >   gets a non-generic interceptor closed over the call's type arguments, once binding that
 >   exact call has shown it reaches the same method.
+> - When those type arguments can't be written out either (a private type, issue #2014), the
+>   interceptor is generic without the constraint. It finds the method by reflection and calls
+>   it through a delegate `ReactorSourceMap` caches. The lookup is written out in the
+>   interceptor so that the trimmer and Native AOT can follow it, and it generates no type or
+>   field, because Hot Reload can't delete those and undoing the edit would restart the app.
+>   If the signature itself needs the constraint (`Box<T>`, `T?` of a struct), the call isn't
+>   intercepted.
 > - An interceptor's name must keep meaning the same call while the app runs. Hot Reload
 >   matches methods by name and re-emits only the members that were edited, so numbering by
 >   position in the project moved unedited components' elements to the wrong line and deleted

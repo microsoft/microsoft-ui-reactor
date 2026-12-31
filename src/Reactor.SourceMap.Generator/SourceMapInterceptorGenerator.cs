@@ -576,6 +576,15 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
         var parenSpan = invocation.ArgumentList.OpenParenToken.Span;
         var lineSpan = invocation.SyntaxTree.GetMappedLineSpan(parenSpan, ct);
 
+        // A speculative binding stood wrapper records in for Element, so its type arguments
+        // may not be the real ones.
+        var form = EmittableForm(speculative ? method : bound, ctx.SemanticModel, invocation);
+        // Still open and constrained: nothing else could stand in for it. Without the constraint
+        // it has to be reached by lookup, and where even that is impossible the call is left
+        // alone. No location is better than an app that breaks when the call is added.
+        var byLookup = IsOpenDefinition(form) && HasTypeConstraint(form) && HasForwarderCache(compilation);
+        if (byLookup && !CanForwardByLookup(form)) return null;
+
         return new CallSite(
             attribute: location.GetInterceptsLocationAttributeSyntax(),
             filePath: ResolveMappedPath(lineSpan, invocation.SyntaxTree.FilePath),
@@ -584,10 +593,7 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             declaredName: DeclaredNameOf(invocation, ctx.SemanticModel, elementSymbol, ct),
             member: SourceMapPositions.EnclosingMember(ctx.SemanticModel, invocation, ct),
             signature: Signature.From(
-                // A speculative binding stood wrapper records in for Element, so its type
-                // arguments may not be the real ones.
-                EmittableForm(speculative ? method : bound, ctx.SemanticModel, invocation),
-                method, elementSymbol, compilation.GetTypeByMetadataName(EmptyElementMetadataName)),
+                form, method, elementSymbol, compilation.GetTypeByMetadataName(EmptyElementMetadataName), byLookup),
             argumentStamps: speculative
                 ? DescribeArgumentStampsWithoutOperation(ctx.SemanticModel, invocation, method, elementSymbol, ct)
                 : DescribeArgumentStamps(ctx, invocation, method, elementSymbol, ct));
@@ -614,8 +620,10 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
     ///   <item>Anything else is intercepted by a non-generic method with the call's own type
     ///   arguments written out, when generated code can do that.</item>
     /// </list>
-    /// <para>What remains (a constrained helper called with a private type) keeps its
-    /// constraints: it works in a build, and fails only when Hot Reload adds the call.</para>
+    /// <para>What remains (a constrained helper called with a private type) comes back as the
+    /// open definition. An element call site then reaches it by lookup instead of restating the
+    /// constraint; see <c>CanForwardByLookup</c>. A root mount does restate it, because adding
+    /// <c>Run</c> to an app that is already running has no use.</para>
     /// </summary>
     private static IMethodSymbol EmittableForm(IMethodSymbol bound, SemanticModel model, InvocationExpressionSyntax invocation)
     {
@@ -639,9 +647,13 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
         return CanWriteTypeArguments(bound, model, invocation) ? bound : definition;
     }
 
-    private static bool HasTypeConstraint(IMethodSymbol method)
-        => method.TypeParameters.Any(static tp =>
-            !tp.ConstraintTypes.IsEmpty || tp.HasValueTypeConstraint || tp.HasUnmanagedTypeConstraint);
+    private static bool HasTypeConstraint(IMethodSymbol method) => method.TypeParameters.Any(HasTypeConstraint);
+
+    private static bool HasTypeConstraint(ITypeParameterSymbol tp)
+        => !tp.ConstraintTypes.IsEmpty || tp.HasValueTypeConstraint || tp.HasUnmanagedTypeConstraint;
+
+    private static bool IsOpenDefinition(IMethodSymbol method)
+        => SymbolEqualityComparer.Default.Equals(method, method.OriginalDefinition);
 
     /// <summary>Where the keyed factories' overloads take the key selector: right after the items.</summary>
     private const int KeySelectorOrdinal = 1;
@@ -1073,8 +1085,11 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             var mapped = ApplyPathMap(site.FilePath, pathMap);
             var name = names.Next("__Reactor_", sig.InterceptedName, site.Member, sig.Shape);
             var stamps = site.ArgumentStamps;
+            var callee = sig.Forwarder ?? $"{sig.OwnerType}.{sig.MethodName}{sig.TypeArgumentList}";
 
             sb.AppendLine($"        {site.Attribute}");
+            if (sig.DropsValueTypeConstraint)
+                sb.AppendLine("        [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2091\", Justification = \"The type argument is a value type, which needs no constructor.\")]");
             sb.AppendLine($"        public static {sig.ReturnType} {name}{sig.TypeParameterList}({sig.ParameterList})");
             foreach (var clause in sig.ConstraintClauses)
                 sb.AppendLine($"            {clause}");
@@ -1082,7 +1097,7 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
 
             if (stamps.IsEmpty)
             {
-                sb.AppendLine($"            var __e = {sig.OwnerType}.{sig.MethodName}{sig.TypeArgumentList}({sig.ArgumentList});");
+                sb.AppendLine($"            {sig.ReturnType} __e = {callee}({sig.ArgumentList});");
                 sb.AppendLine("            if (!global::Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.Enabled) return __e;");
             }
             else
@@ -1106,7 +1121,7 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
                         $"                {target} = __ReactorStampArgument({target}, {Literal(stampPath)}, {stamp.Line}, {stamp.Column})!;");
                 }
                 sb.AppendLine("            }");
-                sb.AppendLine($"            var __e = {sig.OwnerType}.{sig.MethodName}{sig.TypeArgumentList}({sig.ArgumentList});");
+                sb.AppendLine($"            {sig.ReturnType} __e = {callee}({sig.ArgumentList});");
                 sb.AppendLine("            if (!__on) return __e;");
             }
 
@@ -1442,8 +1457,11 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
 
         private Signature(string ownerType, string methodName, string interceptedName, string returnType, string parameterList, string argumentList, bool returnsNullable,
                           bool canReturnEmpty,
-                          string typeParameterList, string typeArgumentList, ImmutableArray<string> constraintClauses)
+                          string typeParameterList, string typeArgumentList, ImmutableArray<string> constraintClauses,
+                          string? forwarder, bool dropsValueTypeConstraint)
         {
+            Forwarder = forwarder;
+            DropsValueTypeConstraint = dropsValueTypeConstraint;
             CanReturnEmpty = canReturnEmpty;
             OwnerType = ownerType;
             MethodName = methodName;
@@ -1500,11 +1518,22 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
         public ImmutableArray<string> ConstraintClauses { get; }
 
         /// <summary>
+        /// The expression to call instead of naming the method, when its type constraints
+        /// can't be restated; see <c>ForwarderExpression</c>.
+        /// </summary>
+        public string? Forwarder { get; }
+
+        /// <summary>True when <see cref="Forwarder"/> stands in for a <c>struct</c> or <c>unmanaged</c> constraint.</summary>
+        public bool DropsValueTypeConstraint { get; }
+
+        /// <summary>
         /// The interceptor for a call to <paramref name="intercepted"/> that forwards to
-        /// <paramref name="method"/>, which <c>EmittableForm</c> chose.
+        /// <paramref name="method"/>, which <c>EmittableForm</c> chose. With
+        /// <paramref name="byLookup"/> it drops the type constraints and calls a <see cref="Forwarder"/>.
         /// </summary>
         public static Signature From(
-            IMethodSymbol method, IMethodSymbol intercepted, INamedTypeSymbol elementSymbol, INamedTypeSymbol? emptyElementSymbol)
+            IMethodSymbol method, IMethodSymbol intercepted, INamedTypeSymbol elementSymbol, INamedTypeSymbol? emptyElementSymbol,
+            bool byLookup = false)
         {
             var parameters = new List<string>(method.Parameters.Length);
             var arguments = new List<string>(method.Parameters.Length);
@@ -1528,7 +1557,7 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             var typeParams = string.Empty;
             var typeArgs = string.Empty;
             var constraints = ImmutableArray<string>.Empty;
-            if (method.IsGenericMethod && !SymbolEqualityComparer.Default.Equals(method, method.OriginalDefinition))
+            if (method.IsGenericMethod && !IsOpenDefinition(method))
             {
                 typeArgs = TypeArguments(method);
             }
@@ -1536,7 +1565,7 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             {
                 typeParams = typeArgs = "<" + string.Join(", ", method.TypeParameters.Select(tp => tp.Name)) + ">";
                 constraints = method.TypeParameters
-                    .Select(RenderConstraintClause)
+                    .Select(tp => RenderConstraintClause(tp, flagsOnly: byLookup))
                     .Where(c => c is not null)
                     .Select(c => c!)
                     .ToImmutableArray();
@@ -1555,18 +1584,22 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
                 || (emptyElementSymbol is not null
                     && SymbolEqualityComparer.Default.Equals(returnType, emptyElementSymbol));
 
+            var owner = method.ContainingType.ToDisplayString(s_typeFormat);
+            var returns = method.ReturnType.ToDisplayString(s_typeFormat);
             return new Signature(
-                method.ContainingType.ToDisplayString(s_typeFormat),
+                owner,
                 method.Name,
                 intercepted.Name,
-                method.ReturnType.ToDisplayString(s_typeFormat),
+                returns,
                 string.Join(", ", parameters),
                 string.Join(", ", arguments),
                 method.ReturnType.NullableAnnotation == NullableAnnotation.Annotated,
                 canReturnEmpty,
                 typeParams,
                 typeArgs,
-                constraints);
+                constraints,
+                byLookup ? ForwarderExpression(method, owner, method.Parameters.Select(static p => p.Type.ToDisplayString(s_typeFormat)), returns) : null,
+                byLookup && method.TypeParameters.Any(static tp => tp.HasValueTypeConstraint));
         }
 
         /// <summary>
@@ -1588,18 +1621,20 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
         /// annotations, so a constraint that names another type parameter of the
         /// same method — <c>where T : Component&lt;TProps&gt;</c> — round-trips:
         /// <c>TProps</c> is in scope on the interceptor under the same name.
+        /// <paramref name="flagsOnly"/> leaves out the ones Hot Reload loses.
         /// </summary>
-        private static string? RenderConstraintClause(ITypeParameterSymbol tp)
+        private static string? RenderConstraintClause(ITypeParameterSymbol tp, bool flagsOnly)
         {
             var parts = new List<string>();
 
+            if (flagsOnly && tp.HasValueTypeConstraint) return null;
             if (tp.HasUnmanagedTypeConstraint) parts.Add("unmanaged");
             else if (tp.HasValueTypeConstraint) parts.Add("struct");
             else if (tp.HasReferenceTypeConstraint)
                 parts.Add(tp.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated ? "class?" : "class");
             else if (tp.HasNotNullConstraint) parts.Add("notnull");
 
-            for (int i = 0; i < tp.ConstraintTypes.Length; i++)
+            for (int i = 0; i < tp.ConstraintTypes.Length && !flagsOnly; i++)
             {
                 var ct = tp.ConstraintTypes[i];
                 var rendered = ct.ToDisplayString(s_typeFormat);
@@ -1629,6 +1664,8 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
                && InterceptedName == other.InterceptedName
                && TypeParameterList == other.TypeParameterList
                && TypeArgumentList == other.TypeArgumentList
+               && Forwarder == other.Forwarder
+               && DropsValueTypeConstraint == other.DropsValueTypeConstraint
                && ConstraintClauses.SequenceEqual(other.ConstraintClauses);
 
         public override bool Equals(object? obj) => Equals(obj as Signature);

@@ -353,15 +353,15 @@ small allocation per *component*, never per leaf, and nothing while the flag is 
   wrapper generator only emits interceptors when `ReactorSourceMap` is true and the
   build lists `Microsoft.UI.Reactor.Generated` in `InterceptorsNamespaces`, which
   `Microsoft.UI.Reactor.targets` does for you.
-- **Hot Reload can't add some calls to a constrained `[ReactorSourceTransparent]` helper.**
-  If your helper has a type constraint (`Row<T>(T item) where T : IRow`) and you add a call
-  whose type argument is private, file-local, or itself a type parameter, the app shows a
-  `VerificationException` until you undo the edit or restart. This affects any build that
-  generates interceptors, so every Debug build by default. Hot Reload loses type constraints
-  on methods it adds ([dotnet/roslyn#73448](https://github.com/dotnet/roslyn/issues/73448)).
-  The generator avoids them by writing the type argument out, which it can't do for a type it
-  can't name. For a private or file-local type, making it `internal` avoids the problem.
-  Reactor's own factories (`Component<T>()`, `ListView`, `LazyVStack`, …) aren't affected.
+- **Some calls to a constrained `[ReactorSourceTransparent]` helper have no location.**
+  This needs both of these: the type argument is one generated code can't name (private,
+  file-local, or itself a type parameter), and the helper's signature uses the type parameter
+  in a way that depends on the constraint. Examples are `Row<T>(Box<T> box) where T : IRow`,
+  where `Box<T>` has the same constraint, and `Row<T>(T? value) where T : struct`. An
+  interceptor would have to repeat the constraint, and Hot Reload loses type constraints on
+  methods it adds ([dotnet/roslyn#73448](https://github.com/dotnet/roslyn/issues/73448)), so
+  the call is left alone and the element reports `null`. For a private or file-local type,
+  making it `internal` gives the element its location back.
 - **`dotnet watch` can crash on the edit after a save that changed nothing.** In any build
   that generates interceptors, adding an element, saving again without changes, and then
   making another edit can end `dotnet watch` with a `NullReferenceException` in
