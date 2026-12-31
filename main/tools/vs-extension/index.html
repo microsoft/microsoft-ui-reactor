@@ -248,7 +248,10 @@ rebuild and start the app again. The extension finds the new process and
 embeds it in the same place, usually within about 15 seconds. The first time
 can take longer.</li>
 <li>If the <code>dotnet watch</code> process exits on its own, the extension starts it again
-once. If it exits a second time, the tool window shows <strong>Preview crashed</strong>.</li>
+once. If it exits a second time, the tool window shows <strong>Preview crashed</strong>.
+If the <strong>Reactor Preview</strong> output shows a <code>NullReferenceException</code> from
+<code>dotnet watch</code>, see the
+<a href="/microsoft-ui-reactor/main/how-it-works/source-mapping#known-limitations">source mapping limitations</a>.</li>
 </ul>
 <h3 id="packaged-apps"><a class="blume-heading-anchor" href="#packaged-apps">Packaged apps</a></h3>
 <p>Packaged (MSIX) projects work without changes. Apps made from the Reactor

@@ -286,7 +286,9 @@ needs a restart, winapp rebuilds the app and attaches DevTools again. See
 <li>Keep <code>dotnet watch</code> running between edits. You don’t need to restart it.</li>
 <li>Read the terminal. If an edit does not compile, <code>dotnet watch</code> prints the
 error. Fix it and save again.</li>
-<li>If <code>dotnet watch</code> stops with a <code>NullReferenceException</code>, see the
+<li>If <code>dotnet watch</code> stops with a <code>NullReferenceException</code>, run it again. If it
+keeps happening, use <code>dotnet watch run --property ReactorSourceMap=false</code>. It’s
+an SDK bug, described in the
 <a href="/microsoft-ui-reactor/main/how-it-works/source-mapping#known-limitations">source mapping limitations</a>.</li>
 <li>Keep components small. A small <code>Render()</code> is quick to run again and easy to
 check.</li>

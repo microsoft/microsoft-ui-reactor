@@ -33808,7 +33808,9 @@ needs a restart, winapp rebuilds the app and attaches DevTools again. See
 - Keep `dotnet watch` running between edits. You don't need to restart it.
 - Read the terminal. If an edit does not compile, `dotnet watch` prints the
   error. Fix it and save again.
-- If `dotnet watch` stops with a `NullReferenceException`, see the
+- If `dotnet watch` stops with a `NullReferenceException`, run it again. If it
+  keeps happening, use `dotnet watch run --property ReactorSourceMap=false`. It's
+  an SDK bug, described in the
   [source mapping limitations](/microsoft-ui-reactor/main/how-it-works/source-mapping#known-limitations).
 - Keep components small. A small `Render()` is quick to run again and easy to
   check.
@@ -34245,6 +34247,9 @@ start that project instead.
   can take longer.
 - If the `dotnet watch` process exits on its own, the extension starts it again
   once. If it exits a second time, the tool window shows **Preview crashed**.
+  If the **Reactor Preview** output shows a `NullReferenceException` from
+  `dotnet watch`, see the
+  [source mapping limitations](/microsoft-ui-reactor/main/how-it-works/source-mapping#known-limitations).
 
 ### Packaged apps [#packaged-apps]
 
@@ -107663,13 +107668,23 @@ small allocation per *component*, never per leaf, and nothing while the flag is 
   with such a type argument also have no location when any overload of the constrained
   helper has a trimming annotation, such as `[RequiresUnreferencedCode]` or
   `[DynamicallyAccessedMembers]`.
-- **`dotnet watch` can crash on the edit after a save that changed nothing.** In any build
+- **`dotnet watch` can crash on an edit after an update that changed nothing.** In any build
   that generates interceptors, adding an element, saving again without changes, and then
   making another edit can end `dotnet watch` with a `NullReferenceException` in
-  `GetPreviousMethodHandle`. It's an SDK bug
-  ([dotnet/roslyn#79898](https://github.com/dotnet/roslyn/issues/79898)), fixed upstream but
-  still in SDK 10.0.405 and 11.0.101. Run `dotnet watch` again, or set
-  `<ReactorSourceMap>false</ReactorSourceMap>` if you hit it often.
+  `GetPreviousMethodHandle`. You don't always need the second save, because `dotnet watch`
+  sometimes sees one save as two. It's an SDK bug
+  ([dotnet/roslyn#79898](https://github.com/dotnet/roslyn/issues/79898)). SDK 10.0.405 and
+  11.0.101 have it. The fix is in daily builds of SDK 11.0.200, which isn't released yet.
+  Run `dotnet watch` again to recover. To avoid the crash, turn source mapping off for the run:
+
+  ```powershell
+  dotnet watch run --property ReactorSourceMap=false
+  ```
+
+  The Visual Studio and VS Code previews start `dotnet watch` themselves. For those, set
+  `<ReactorSourceMap>false</ReactorSourceMap>` in the project file. DevTools can't show C#
+  locations while source mapping is off, so remove it when you need them. A method or class
+  you add by hand while the app runs can still cause the crash.
 - **Unannotated entry points outside `Factories` are not stamped.** A few
   element-producing APIs live elsewhere — `PropertyGridDefaults`'s templates and
   `intl.RichMessage(...)` (`IntlAccessor`) are built-in examples. They build their

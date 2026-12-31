@@ -226,7 +226,9 @@ needs a restart, winapp rebuilds the app and attaches DevTools again. See
 - Keep `dotnet watch` running between edits. You don't need to restart it.
 - Read the terminal. If an edit does not compile, `dotnet watch` prints the
   error. Fix it and save again.
-- If `dotnet watch` stops with a `NullReferenceException`, see the
+- If `dotnet watch` stops with a `NullReferenceException`, run it again. If it
+  keeps happening, use `dotnet watch run --property ReactorSourceMap=false`. It's
+  an SDK bug, described in the
   [source mapping limitations](/microsoft-ui-reactor/main/how-it-works/source-mapping#known-limitations).
 - Keep components small. A small `Render()` is quick to run again and easy to
   check.
