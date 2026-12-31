@@ -49,7 +49,13 @@ Conventions for contributors:
   components it didn't touch report the wrong source line. Hot Reload loses type constraints on
   methods it adds ([dotnet/roslyn#73448](https://github.com/dotnet/roslyn/issues/73448)), so the
   generated interceptors avoid them, and an edit now leaves other members' interceptors alone.
-  One case remains, listed under known limitations in the source-mapping guide.
+- **Hot Reload can add a call to a constrained `[ReactorSourceTransparent]` helper with a private type
+  (spec 010, issue #2014).** With `Row<T>(T item) where T : IRow`, adding `Row(new Item())` for a
+  private `Item` replaced the window with a `VerificationException` error screen. File-local types and
+  the caller's own type parameter failed the same way. If the helper's signature itself needs the
+  constraint, such as `Row<T>(Box<T> box)`, these calls no longer get a source location; see known
+  limitations in the source-mapping guide. A `[ReactorSourceTransparent]` helper with a `dynamic`
+  parameter no longer breaks the build when source mapping is on.
 - **Modifiers on a flyout or keyed `Memo` no longer disturb the wrapped element's animations on mount.**
   With `Flyout(child.Transition(...), ...).Scale(1.2f)` the enter transition was lost, and a child's
   `.ScaleTransition()` animated the wrapper's initial value in. The child's animations now start after

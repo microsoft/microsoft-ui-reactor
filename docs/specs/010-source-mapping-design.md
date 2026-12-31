@@ -298,6 +298,15 @@ wrappers."*
 >   factories through their `keySelector` overloads, neither of which has one. Any other
 >   gets a non-generic interceptor closed over the call's type arguments, once binding that
 >   exact call has shown it reaches the same method.
+> - When those type arguments can't be written out either (a private type, issue #2014), the
+>   interceptor is generic without the constraint. It finds the method by reflection and calls
+>   it through a delegate `ReactorSourceMap` caches. The lookup is written out in the
+>   interceptor so that the trimmer and Native AOT can follow it, and it generates no type or
+>   field, because Hot Reload can't delete those and undoing the edit would restart the app.
+>   If the signature itself needs the constraint (`Box<T>`, `T?` of a struct), or an overload
+>   has trimming annotations the lookup would trip over, the call isn't intercepted. No CI job
+>   publishes a source-mapped app, so check a change to the lookup by publishing one with
+>   Native AOT and `ReactorDiagnostics=true`.
 > - An interceptor's name must keep meaning the same call while the app runs. Hot Reload
 >   matches methods by name and re-emits only the members that were edited, so numbering by
 >   position in the project moved unedited components' elements to the wrong line and deleted
@@ -747,7 +756,9 @@ accommodates them:
 >   right answer, so transparency must be requested rather than inferred.
 > - **Conditioned on being forwardable, not merely annotated.** An annotation the
 >   generator cannot honour reports `REACTOR_SOURCEMAP_001` rather than silently
->   producing a worse answer than no annotation at all.
+>   producing a worse answer than no annotation at all. The exception depends on the call,
+>   not the annotation, so nothing is reported: a constrained helper called with a type
+>   argument generated code can't name, where the constraint can't be dropped (issue #2014).
 > - **Read from metadata**, so the attribute works across assembly boundaries —
 >   `PendingFactory.Pending` is annotated, and its callers now get a location where
 >   they previously got `null`.

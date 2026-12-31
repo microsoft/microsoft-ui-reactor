@@ -133,6 +133,9 @@ public sealed class SourceMapTransparentGeneratorTests
                 public static void RegisterStaticInfo(global::System.Reflection.Assembly assembly, global::System.Action<ReactorStaticInfoBuilder> fill) { }
                 public static object? EnterRootMountSite(string filePath, int lineNumber, int columnNumber) => null;
                 public static void ExitRootMountSite(object? token) { }
+                public static TDelegate? FindForwarder<TDelegate, TTypeArguments>(global::System.Type owner, string method) where TDelegate : global::System.Delegate => null;
+                public static TDelegate AddForwarder<TDelegate, TTypeArguments>(global::System.Type owner, string method, TDelegate forwarder) where TDelegate : global::System.Delegate => forwarder;
+                public static global::System.Type SignatureArray(global::System.Type element, int rank) => element;
             }
             public sealed class ReactorStaticInfoBuilder
             {

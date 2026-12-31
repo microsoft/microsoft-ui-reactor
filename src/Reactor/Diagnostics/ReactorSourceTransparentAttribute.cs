@@ -51,8 +51,14 @@ namespace Microsoft.UI.Reactor.Diagnostics;
 /// a <c>file</c>-local or generic type, and not a local function (C# interceptors
 /// cannot intercept those). An annotation the generator cannot honour is reported
 /// as <c>REACTOR_SOURCEMAP_001</c> rather than silently doing nothing, and
-/// attribution falls back to today's behaviour — the helper's own line — so a bad
-/// annotation never makes attribution worse than no annotation.
+/// attribution falls back to today's behaviour — the helper's own line — so a
+/// rejected annotation never makes attribution worse than no annotation.
+/// </para>
+/// <para>
+/// One case isn't reported, because it depends on the call. If the method has a type
+/// constraint its signature relies on (<c>Row&lt;T&gt;(Box&lt;T&gt; box)</c>, where
+/// <c>Box&lt;T&gt;</c> has the same one), a call whose type argument generated code can't
+/// name, such as a private type, gives an element with no location.
 /// </para>
 /// <para>
 /// <b>Where it takes effect.</b> Rule 1 (suppressing stamps inside the body)
