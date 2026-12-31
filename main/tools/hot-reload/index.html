@@ -286,6 +286,9 @@ needs a restart, winapp rebuilds the app and attaches DevTools again. See
 <li>Keep <code>dotnet watch</code> running between edits. You don’t need to restart it.</li>
 <li>Read the terminal. If an edit does not compile, <code>dotnet watch</code> prints the
 error. Fix it and save again.</li>
+<li>If an edit that compiles shows a <code>VerificationException</code>, or <code>dotnet watch</code>
+stops with a <code>NullReferenceException</code>, see the
+<a href="/microsoft-ui-reactor/main/how-it-works/source-mapping#known-limitations">source mapping limitations</a>.</li>
 <li>Keep components small. A small <code>Render()</code> is quick to run again and easy to
 check.</li>
 <li>Keep the hook order stable while you iterate. Adding a hook resets that

@@ -531,6 +531,22 @@ would fail the build. Code that never touches a wrapper record is unaffected. Th
 wrapper generator only emits interceptors when <code>ReactorSourceMap</code> is true and the
 build lists <code>Microsoft.UI.Reactor.Generated</code> in <code>InterceptorsNamespaces</code>, which
 <code>Microsoft.UI.Reactor.targets</code> does for you.</li>
+<li><strong>Hot Reload can’t add some calls to a constrained <code>[ReactorSourceTransparent]</code> helper.</strong>
+If your helper has a type constraint (<code>Row&lt;T&gt;(T item) where T : IRow</code>) and you add a call
+whose type argument is private, file-local, or itself a type parameter, the app shows a
+<code>VerificationException</code> until you undo the edit or restart. This affects any build that
+generates interceptors, so every Debug build by default. Hot Reload loses type constraints
+on methods it adds (<a href="https://github.com/dotnet/roslyn/issues/73448">dotnet/roslyn#73448</a>).
+The generator avoids them by writing the type argument out, which it can’t do for a type it
+can’t name. For a private or file-local type, making it <code>internal</code> avoids the problem.
+Reactor’s own factories (<code>Component&lt;T&gt;()</code>, <code>ListView</code>, <code>LazyVStack</code>, …) aren’t affected.</li>
+<li><strong><code>dotnet watch</code> can crash on the edit after a save that changed nothing.</strong> In any build
+that generates interceptors, adding an element, saving again without changes, and then
+making another edit can end <code>dotnet watch</code> with a <code>NullReferenceException</code> in
+<code>GetPreviousMethodHandle</code>. It’s an SDK bug
+(<a href="https://github.com/dotnet/roslyn/issues/79898">dotnet/roslyn#79898</a>), fixed upstream but
+still in SDK 10.0.405 and 11.0.101. Run <code>dotnet watch</code> again, or set
+<code>&lt;ReactorSourceMap&gt;false&lt;/ReactorSourceMap&gt;</code> if you hit it often.</li>
 <li><strong>Unannotated entry points outside <code>Factories</code> are not stamped.</strong> A few
 element-producing APIs live elsewhere — <code>PropertyGridDefaults</code>’s templates and
 <code>intl.RichMessage(...)</code> (<code>IntlAccessor</code>) are built-in examples. They build their
