@@ -61,18 +61,22 @@ public class InputFormatterTests
         var input = new string('x', 100_000) + "12";
         var phone = InputFormatter.PhoneIntl("+44");
         var currency = InputFormatter.Currency();
-        phone.Parse(input);
-        phone.Format("12", 0);
-        currency.Format("12", 0);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        var parsed = phone.Parse(input);
-        var formatted = phone.Format(input, 0);
-        var amount = currency.Format(input, 0);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal("12", parsed);
-        Assert.Equal("+44 12", formatted.Output);
-        Assert.Equal("$12", amount.Output);
-        Assert.InRange(bytes, 0, 4096);
+        // The per-thread counter can read up to about 8 KB high while other tests allocate in
+        // parallel, but never low (issues #1704 and #2000). An input-sized buffer (at least
+        // 200 KB) shows in every pass, so the minimum still catches it.
+        long minimum = long.MaxValue;
+        for (int pass = 0; pass < 5; pass++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            var parsed = phone.Parse(input);
+            var formatted = phone.Format(input, 0);
+            var amount = currency.Format(input, 0);
+            minimum = Math.Min(minimum, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.Equal("12", parsed);
+            Assert.Equal("+44 12", formatted.Output);
+            Assert.Equal("$12", amount.Output);
+        }
+        Assert.InRange(minimum, 0, 4096);
     }
 
     [Fact]
