@@ -366,6 +366,30 @@ public class LayoutModifiersTests
     }
 
     [Fact]
+    public void Spacing_Caches_Are_Isolated_Per_Thread()
+    {
+        var source = new TestElement("cell");
+        var margin = source.Margin(3).Modifiers!.Layout;
+        var padding = source.Padding(4).Modifiers!.Layout;
+        LayoutModifiers? workerMargin = null, workerPadding = null;
+        Exception? error = null;
+        var worker = new Thread(() => error = Record.Exception(() =>
+        {
+            workerMargin = source.Margin(3).Modifiers!.Layout;
+            workerPadding = source.Padding(4).Modifiers!.Layout;
+            _ = source.Margin(5);
+            _ = source.Padding(6);
+        }));
+        worker.Start();
+        Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+        Assert.Null(error);
+        Assert.NotSame(margin, workerMargin);
+        Assert.NotSame(padding, workerPadding);
+        Assert.Same(margin, source.Margin(3).Modifiers!.Layout);
+        Assert.Same(padding, source.Padding(4).Modifiers!.Layout);
+    }
+
+    [Fact]
     public void Spacing_Cache_Preserves_The_Exact_Requested_Values()
     {
         var source = new TestElement("cell");
@@ -375,6 +399,14 @@ public class LayoutModifiersTests
         Assert.False(double.IsNegative(prior.Modifiers!.Margin!.Value.Bottom));
         Assert.Equal(new Thickness(1, 2, 3, 4), source.Padding(1, 2, 3, 4).Modifiers!.Padding);
         Assert.Equal(new Thickness(1, 2, 5, 4), source.Padding(1, 2, 5, 4).Modifiers!.Padding);
+        Assert.Equal(new Thickness(6, 2, 5, 4), source.Padding(6, 2, 5, 4).Modifiers!.Padding);
+
+        const long firstNaN = 0x7ff8_0000_0000_0001;
+        const long secondNaN = 0x7ff8_0000_0000_0002;
+        var first = source.Padding(6, BitConverter.Int64BitsToDouble(firstNaN), 5, 4);
+        var second = source.Padding(6, BitConverter.Int64BitsToDouble(secondNaN), 5, 4);
+        Assert.Equal(firstNaN, BitConverter.DoubleToInt64Bits(first.Modifiers!.Padding!.Value.Top));
+        Assert.Equal(secondNaN, BitConverter.DoubleToInt64Bits(second.Modifiers!.Padding!.Value.Top));
     }
 
     [Fact]
