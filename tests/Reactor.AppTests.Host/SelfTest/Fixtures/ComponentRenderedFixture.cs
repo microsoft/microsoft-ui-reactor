@@ -248,7 +248,7 @@ internal class ComponentRendered_RootNameIsBuiltOnlyWhenTraced(Harness h) : Self
     }
 }
 
-/// <summary>Attaching a routed-event trampoline reports the event and the control's type.</summary>
+/// <summary>Attaching each routed-event trampoline reports its event and the control's type, once.</summary>
 internal class EventTrampoline_AttachedReportsEventAndControl(Harness h) : SelfTestFixtureBase(h)
 {
     public override async Task RunAsync()
@@ -268,16 +268,61 @@ internal class EventTrampoline_AttachedReportsEventAndControl(Harness h) : SelfT
             return;
         }
 
-        H.CreateHost().Mount(_ => Border(TextBlock("trampoline"))
-            .OnPointerMoved((_, _) => { })
-            .OnKeyDown((_, _) => { }));
+        // One Border per handler, mounted in order, so a name reported by the wrong site shows up
+        // even when two sites swap names.
+        H.CreateHost().Mount(ctx =>
+        {
+            var (n, setN) = ctx.UseState(0);
+            return VStack([
+                TextBlock($"trampoline pass {n}"),
+                Button("reattach", () => setN(n + 1)),
+                .. Handlers(n).Select(h => h.Attach(Border(TextBlock(h.Event)))),
+            ]);
+        });
         await Harness.Render();
 
+        var expected = Handlers(0).Select(h => (h.Event, "Border")).ToList();
+        List<(string Event, string Control)> mounted;
+        lock (attached) mounted = attached.Where(a => a.Control == "Border").ToList();
+        Console.WriteLine("# attached: " + string.Join(", ", mounted.Select(a => a.Event)));
+        H.Check("EventTrampoline_Attached_EveryHandlerOnceByName", mounted.SequenceEqual(expected));
+
+        H.ClickButton("reattach");
+        await Harness.Render();
+        H.Check("EventTrampoline_Attached_Rerendered", H.FindText("trampoline pass 1") is not null);
         lock (attached)
-        {
-            H.Check("EventTrampoline_Attached_PointerMoved", attached.Count(a => a == ("PointerMoved", "Border")) == 1);
-            H.Check("EventTrampoline_Attached_KeyDown", attached.Count(a => a == ("KeyDown", "Border")) == 1);
-        }
+            H.Check("EventTrampoline_Attached_NewHandlersReuseTrampolines",
+                attached.Count(a => a.Control == "Border") == expected.Count);
+    }
+
+    // Captures the pass number so every render hands over new delegates.
+    private static (string Event, Func<BorderElement, BorderElement> Attach)[] Handlers(int pass)
+    {
+        void Handle() => GC.KeepAlive(pass);
+        return
+        [
+            ("SizeChanged", b => b.OnSizeChanged((_, _) => Handle())),
+            ("PointerPressed", b => b.OnPointerPressed((_, _) => Handle())),
+            ("PointerMoved", b => b.OnPointerMoved((_, _) => Handle())),
+            ("PointerReleased", b => b.OnPointerReleased((_, _) => Handle())),
+            ("PointerEntered", b => b.OnPointerEntered((_, _) => Handle())),
+            ("PointerExited", b => b.OnPointerExited((_, _) => Handle())),
+            ("PointerCanceled", b => b.OnPointerCanceled((_, _) => Handle())),
+            ("PointerCaptureLost", b => b.OnPointerCaptureLost((_, _) => Handle())),
+            ("PointerWheelChanged", b => b.OnPointerWheelChanged((_, _) => Handle())),
+            ("Tapped", b => b.OnTapped((_, _) => Handle())),
+            ("DoubleTapped", b => b.OnDoubleTapped((_, _) => Handle())),
+            ("RightTapped", b => b.OnRightTapped((_, _) => Handle())),
+            ("Holding", b => b.OnHolding((_, _) => Handle())),
+            ("KeyDown", b => b.OnKeyDown((_, _) => Handle())),
+            ("KeyUp", b => b.OnKeyUp((_, _) => Handle())),
+            ("PreviewKeyDown", b => b.OnPreviewKeyDown((_, _) => Handle())),
+            ("PreviewKeyUp", b => b.OnPreviewKeyUp((_, _) => Handle())),
+            ("CharacterReceived", b => b.OnCharacterReceived((_, _) => Handle())),
+            ("GotFocus", b => b.OnGotFocus((_, _) => Handle())),
+            ("LostFocus", b => b.OnLostFocus((_, _) => Handle())),
+            ("AccessKeyDisplayRequested", b => b.OnAccessKeyDisplayRequested((_, _) => Handle())),
+        ];
     }
 }
 
