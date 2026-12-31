@@ -384,7 +384,8 @@ public sealed class IntlAccessor
         catch (Exception ex)
         {
             _builtInLookupFailed = true;
-            DiagnosticLog.SwallowedError(LogCategory.Intl, $"ReactorStrings[{ns}.{key}]", ex);
+            if (DiagnosticLog.IsWarningEnabled)
+                DiagnosticLog.SwallowedError(LogCategory.Intl, $"ReactorStrings[{ns}.{key}]", ex);
             return null;
         }
     }

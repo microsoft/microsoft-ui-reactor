@@ -21,6 +21,8 @@ public sealed class DeferredDiagnosticWorkTests
 
     private sealed class Route<T>;
 
+    private sealed record Transition<T> : NavigationTransition;
+
     private static bool NameWasBuilt(Component root) =>
         ComponentNames.s_genericNames.TryGetValue(root.GetType(), out _);
 
@@ -80,22 +82,26 @@ public sealed class DeferredDiagnosticWorkTests
     public void Navigation_WithTracingOff_BuildsNoRouteTemplate()
     {
         Assert.False(ReactorEventSource.Log.IsEnabled(EventLevel.Informational, ReactorEventSource.Keywords.Navigation));
-        // Each Type builds its FullName once, so every call needs a route type of its own.
-        NavigateAll(new Route<string>(), new Route<object>(), new Route<Version>(), new Route<Uri>(), new Route<Random>(), new Route<Type>());
+        // Each Type builds its name once, so every call needs a type of its own.
+        NavigateAll(new Route<string>(), new Route<object>(), new Route<Version>(), new Route<Uri>(), new Route<Random>(), new Route<Type>(),
+            new Transition<string>(), new Transition<object>());
 
         object[] routes = [new Route<Action>(), new Route<Array>(), new Route<Delegate>(), new Route<Exception>(), new Route<Attribute>(), new Route<Enum>()];
+        NavigationTransition[] transitions = [new Transition<Action>(), new Transition<Array>()];
         long before = GC.GetAllocatedBytesForCurrentThread();
-        NavigateAll(routes[0], routes[1], routes[2], routes[3], routes[4], routes[5]);
+        NavigateAll(routes[0], routes[1], routes[2], routes[3], routes[4], routes[5], transitions[0], transitions[1]);
         long tracedOff = GC.GetAllocatedBytesForCurrentThread() - before;
 
         before = GC.GetAllocatedBytesForCurrentThread();
         foreach (var route in routes) _ = route.GetType().FullName;
+        foreach (var transition in transitions) _ = transition.GetType().Name;
         long templates = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Equal(0, tracedOff);
         Assert.True(templates > 0, "the route types must still have their names to build");
 
-        static void NavigateAll(object requested, object completed, object cancelled, object hit, object miss, object evicted)
+        static void NavigateAll(object requested, object completed, object cancelled, object hit, object miss, object evicted,
+            NavigationTransition started, NavigationTransition ended)
         {
             NavigationDiagnostics.OnNavigationRequested(requested, requested, NavigationMode.Push);
             NavigationDiagnostics.OnNavigationCompleted(completed, completed, NavigationMode.Push);
@@ -103,6 +109,8 @@ public sealed class DeferredDiagnosticWorkTests
             NavigationDiagnostics.OnCacheHit(hit);
             NavigationDiagnostics.OnCacheMiss(miss);
             NavigationDiagnostics.OnCacheEviction(evicted);
+            NavigationDiagnostics.OnTransitionStarted(started, NavigationMode.Push);
+            NavigationDiagnostics.OnTransitionCompleted(ended, NavigationMode.Push);
         }
     }
 

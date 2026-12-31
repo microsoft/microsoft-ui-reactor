@@ -201,7 +201,7 @@ public sealed class ReactorPerfTraceTests
         var root = new RootRenderDiagnostics();
         Assert.Equal("mount", root.PeekReason(hotReloadRender: false, forcePending: false));
         Assert.Equal("mount", root.PeekReason(hotReloadRender: false, forcePending: false));
-        root.TraceRendered("Root", hotReloadRender: false, forcePending: false, elapsedMilliseconds: 0);
+        root.TraceRendered(new NamedComponent(), hotReloadRender: false, forcePending: false, elapsedMilliseconds: 0);
         Assert.Equal("state", root.PeekReason(hotReloadRender: false, forcePending: false));
         Assert.Equal("forced", root.PeekReason(hotReloadRender: false, forcePending: true));
         root.MarkHotReloadRetry();

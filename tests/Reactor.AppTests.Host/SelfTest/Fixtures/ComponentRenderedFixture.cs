@@ -188,11 +188,6 @@ internal class ComponentRendered_ReasonsAndIdsFollowTheReconciler(Harness h) : S
 }
 
 /// <summary>
-/// The other host and the error path: a <see cref="ReactorHostControl"/>'s root reports
-/// <c>mount</c> then <c>state</c> under one id that resolves to its content, and a root
-/// whose Render() throws still reports the render (as a throwing child component does).
-/// </summary>
-/// <summary>
 /// Both hosts name their root only while the event is enabled, yet still count the renders that ran
 /// before anyone listened: the first traced render is a <c>state</c> one, not a <c>mount</c>.
 /// </summary>
@@ -286,6 +281,11 @@ internal class EventTrampoline_AttachedReportsEventAndControl(Harness h) : SelfT
     }
 }
 
+/// <summary>
+/// The other host and the error path: a <see cref="ReactorHostControl"/>'s root reports
+/// <c>mount</c> then <c>state</c> under one id that resolves to its content, and a root
+/// whose Render() throws still reports the render (as a throwing child component does).
+/// </summary>
 internal class ComponentRendered_HostControlRootAndThrowingRoot(Harness h) : SelfTestFixtureBase(h)
 {
     public override async Task RunAsync()

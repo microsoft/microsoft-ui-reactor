@@ -127,6 +127,26 @@ public class IntlEtwBridgeTests : IDisposable
     }
 
     [Fact]
+    public void Unformattable_pattern_reports_the_operation_and_shows_the_raw_pattern()
+    {
+        const string pattern = "{count, plural, other {";
+        var key = new MessageKey($"Phase044.Intl.{Guid.NewGuid():N}", "Broken");
+        var provider = new MemoryProvider().Add("en-US", key.Namespace, key.Key, pattern);
+        var accessor = new IntlAccessor("en-US", provider, NewCache(), defaultLocale: "en-US");
+
+        Assert.Equal(pattern, accessor.Message(key));
+        accessor.RichMessage(key);
+
+        foreach (var operation in new[] { $"Message.Format[{key}]", $"RichMessage.Format[{key}]" })
+        {
+            var evt = Assert.Single(_listener.Events, e =>
+                e.EventName == nameof(ReactorEventSource.SwallowedError)
+                && (e.Payload?[1] as string) == operation);
+            Assert.Equal(nameof(LogCategory.Intl), evt.Payload?[0]);
+        }
+    }
+
+    [Fact]
     public void Message_hit_in_current_locale_emits_no_IntlMissingKey()
     {
         var ns = $"Phase044.Intl.{Guid.NewGuid():N}";
