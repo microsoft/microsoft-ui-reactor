@@ -64,13 +64,13 @@ public static class UseInfiniteResourceExtensions
         var state = stateRef.Current ??= CreateState<TItem, TCursor>(
             ctx, cache, options,
             hookId: hookIdRef.Current!,
-            rerender: () => rerenderTick(n => n + 1),
+            rerender: UseResourceExtensions.RerenderBy(rerenderTick),
             dispatcher: dispatcher,
             pendingScope: pendingScope);
         state.SetFetcher(fetchPage);
         state.CursorFromPageIndex = cursorFromPageIndex;
 
-        ctx.UseRenderEffect(() => () => state.Dispose());
+        ctx.UseRenderEffectWith(state, static state => state.Dispose);
 
         // Deps-change restart.
         string newKeyPrefix = BuildKeyPrefix(hookIdRef.Current!, deps, options);

@@ -126,7 +126,7 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
             && gridView.SelectedIndex != mountIndex.Value
             && SelectionWriteGuard.CanLand(mountIndex.Value, gv.Items.Length))
         {
-            ReactorBinding.WriteSuppressed(gridView, () => gridView.SelectedIndex = mountIndex.Value);
+            ReactorBinding.WriteSuppressed(gridView, static (g, index) => g.SelectedIndex = index, mountIndex.Value);
         }
         Reconciler.ApplySetters(gv.Setters, gridView);
         return gridView;
@@ -200,7 +200,7 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
             && gv.SelectedIndex != updateIndex.Value
             && SelectionWriteGuard.CanLand(updateIndex.Value, n.Items.Length))
         {
-            ReactorBinding.WriteSuppressed(gv, () => gv.SelectedIndex = updateIndex.Value);
+            ReactorBinding.WriteSuppressed(gv, static (g, index) => g.SelectedIndex = index, updateIndex.Value);
         }
         Reconciler.ApplySetters(n.Setters, gv);
     }

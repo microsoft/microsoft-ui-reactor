@@ -67,7 +67,13 @@ internal static class CanvasChildrenStrategy
 
         if (state.Subscribed) return;
         state.Subscribed = true;
+        SubscribeCanvasAnchor(fe);
+    }
 
+    // Out of line: the handlers capture `fe`, which would allocate their closure on entry to
+    // ApplyCanvasPosition for every positioned child, anchored or not.
+    private static void SubscribeCanvasAnchor(FrameworkElement fe)
+    {
         fe.SizeChanged += (_, _) =>
         {
             if (_canvasAnchorStates.TryGetValue(fe, out var s))

@@ -98,7 +98,11 @@ public sealed partial class ElementFactory<T>
             _reconciler.SuspendPendingRowRefreshes(control), Unparked: true));
 
         _realizedSinceReset = 0;
-        if (_afterResetFlush is not null) return;
+        if (_afterResetFlush is null) FlushAfterNextLayout(repeater);
+    }
+
+    private void FlushAfterNextLayout(ItemsRepeater repeater)
+    {
         // Weak, like the focus watchers: a replaced template must not be kept alive by its
         // repeater's handler list.
         var self = new WeakReference<ElementFactory<T>>(this);

@@ -141,7 +141,7 @@ internal sealed class ListViewHandler : IElementHandler<ListViewElement, WinUI.L
             && listView.SelectedIndex != mountIndex.Value
             && SelectionWriteGuard.CanLand(mountIndex.Value, lv.Items.Length))
         {
-            ReactorBinding.WriteSuppressed(listView, () => listView.SelectedIndex = mountIndex.Value);
+            ReactorBinding.WriteSuppressed(listView, static (l, index) => l.SelectedIndex = index, mountIndex.Value);
         }
         Reconciler.ApplySetters(lv.Setters, listView);
         return listView;
@@ -220,7 +220,7 @@ internal sealed class ListViewHandler : IElementHandler<ListViewElement, WinUI.L
             && lv.SelectedIndex != updateIndex.Value
             && SelectionWriteGuard.CanLand(updateIndex.Value, n.Items.Length))
         {
-            ReactorBinding.WriteSuppressed(lv, () => lv.SelectedIndex = updateIndex.Value);
+            ReactorBinding.WriteSuppressed(lv, static (l, index) => l.SelectedIndex = index, updateIndex.Value);
         }
         Reconciler.ApplySetters(n.Setters, lv);
     }

@@ -65,6 +65,11 @@ public sealed partial class ElementFactory<T>
         if (ReferenceEquals(_gotFocusRepeater, repeater)) return;
         if (_gotFocusRepeater is { } previous && _gotFocus is { } previousHandler)
             previous.GotFocus -= previousHandler;
+        AttachFocusWatch(repeater);
+    }
+
+    private void AttachFocusWatch(ItemsRepeater repeater)
+    {
         var self = new WeakReference<ElementFactory<T>>(this);
         RoutedEventHandler handler = null!;
         handler = (_, _) =>

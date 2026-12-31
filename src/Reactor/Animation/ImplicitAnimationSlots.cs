@@ -78,8 +78,13 @@ internal sealed class ImplicitAnimationClaims
     internal void ForgetTransition(string? key)
     {
         if (_transitions is null) return;
-        if (key is null) _transitions.Clear();
-        else _transitions.RemoveAll(entry => entry.Key == key);
+        if (key is null)
+        {
+            _transitions.Clear();
+            return;
+        }
+        for (int i = _transitions.Count - 1; i >= 0; i--)
+            if (_transitions[i].Key == key) _transitions.RemoveAt(i);
     }
 
     internal void Add<TSink>(TSink sink, string key, ImplicitFeature feature, int slot, object value)

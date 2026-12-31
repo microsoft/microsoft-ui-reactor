@@ -88,8 +88,6 @@ internal static class DragDropDispatch
         ApplyDragDropHandlersCore(fe, oldM, m);
     }
 
-    // Out of line: its trampolines capture `state`, so the closure object is allocated on entry.
-    // Keeping it here leaves the fast path above, taken by almost every update, allocation-free.
     private static void ApplyDragDropHandlersCore(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m)
     {
         var state = GetOrCreateDndState(fe);
@@ -112,16 +110,8 @@ internal static class DragDropDispatch
         {
             fe.CanDrag = true;
 
-            if (state.DragStartingTrampoline is null)
-            {
-                state.DragStartingTrampoline = (s, e) => OnDragStarting(state, s, e);
-                fe.DragStarting += state.DragStartingTrampoline;
-            }
             if (state.DropCompletedTrampoline is null)
-            {
-                state.DropCompletedTrampoline = (s, e) => OnDropCompleted(state, s, e);
-                fe.DropCompleted += state.DropCompletedTrampoline;
-            }
+                AttachDragSourceTrampolines(fe, state);
         }
         else if (oldM?.DragSource is not null)
         {
@@ -133,33 +123,56 @@ internal static class DragDropDispatch
         {
             fe.AllowDrop = true;
 
-            // AddHandler(handledEventsToo:true) — Button and other Controls may mark drag
-            // events handled internally; without this, .OnDrop on a Button would silently
-            // no-op because the trampoline never sees handled events via the += operator.
-            if (state.DragEnterTrampoline is null)
-            {
-                state.DragEnterTrampoline = (s, e) => OnDragEnter(fe, state, e);
-                fe.AddHandler(UIElement.DragEnterEvent, state.DragEnterTrampoline, handledEventsToo: true);
-            }
-            if (state.DragOverTrampoline is null)
-            {
-                state.DragOverTrampoline = (s, e) => OnDragOver(fe, state, e);
-                fe.AddHandler(UIElement.DragOverEvent, state.DragOverTrampoline, handledEventsToo: true);
-            }
-            if (state.DragLeaveTrampoline is null)
-            {
-                state.DragLeaveTrampoline = (s, e) => OnDragLeave(fe, state, e);
-                fe.AddHandler(UIElement.DragLeaveEvent, state.DragLeaveTrampoline, handledEventsToo: true);
-            }
             if (state.DropTrampoline is null)
-            {
-                state.DropTrampoline = (s, e) => OnDrop(fe, state, e);
-                fe.AddHandler(UIElement.DropEvent, state.DropTrampoline, handledEventsToo: true);
-            }
+                AttachDropTargetTrampolines(fe, state);
         }
         else if (oldM?.DropTarget is not null)
         {
             fe.AllowDrop = false;
+        }
+    }
+
+    // Out of line because the trampolines capture `fe` and `state`: inline, their closure would be
+    // allocated on every update of a drag source or drop target. Each caller gates on the last
+    // trampoline of the set, so an attach that threw part-way is completed next time.
+    private static void AttachDragSourceTrampolines(FrameworkElement fe, DragDropState state)
+    {
+        if (state.DragStartingTrampoline is null)
+        {
+            state.DragStartingTrampoline = (s, e) => OnDragStarting(state, s, e);
+            fe.DragStarting += state.DragStartingTrampoline;
+        }
+        if (state.DropCompletedTrampoline is null)
+        {
+            state.DropCompletedTrampoline = (s, e) => OnDropCompleted(state, s, e);
+            fe.DropCompleted += state.DropCompletedTrampoline;
+        }
+    }
+
+    private static void AttachDropTargetTrampolines(FrameworkElement fe, DragDropState state)
+    {
+        // AddHandler(handledEventsToo:true) — Button and other Controls may mark drag
+        // events handled internally; without this, .OnDrop on a Button would silently
+        // no-op because the trampoline never sees handled events via the += operator.
+        if (state.DragEnterTrampoline is null)
+        {
+            state.DragEnterTrampoline = (s, e) => OnDragEnter(fe, state, e);
+            fe.AddHandler(UIElement.DragEnterEvent, state.DragEnterTrampoline, handledEventsToo: true);
+        }
+        if (state.DragOverTrampoline is null)
+        {
+            state.DragOverTrampoline = (s, e) => OnDragOver(fe, state, e);
+            fe.AddHandler(UIElement.DragOverEvent, state.DragOverTrampoline, handledEventsToo: true);
+        }
+        if (state.DragLeaveTrampoline is null)
+        {
+            state.DragLeaveTrampoline = (s, e) => OnDragLeave(fe, state, e);
+            fe.AddHandler(UIElement.DragLeaveEvent, state.DragLeaveTrampoline, handledEventsToo: true);
+        }
+        if (state.DropTrampoline is null)
+        {
+            state.DropTrampoline = (s, e) => OnDrop(fe, state, e);
+            fe.AddHandler(UIElement.DropEvent, state.DropTrampoline, handledEventsToo: true);
         }
     }
 

@@ -353,7 +353,8 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
         // Drop the grid's cached pages on unmount right away rather than at the next eviction
         // sweep; a client-side sorted or filtered page can hold MaxClientFallbackPageSize rows.
-        Context.UseRenderEffect(() => () => queryCache.InvalidatePattern(cacheKeyPrefix + "/"));
+        Context.UseRenderEffectWith((queryCache, cacheKeyPrefix), static s =>
+            () => s.queryCache.InvalidatePattern(s.cacheKeyPrefix + "/"));
 
         // Attach (or re-attach on deps-change) the latest resource reference. The
         // state reads data from this resource in its accessors.
@@ -363,7 +364,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         // old extent, so the list stays where the user scrolled; ask for the rows in view again,
         // since no scroll event will. For a new query the list starts over at the top and this
         // is clamped to the first page.
-        UseEffect(() =>
+        Context.UseEffectWith(state, static state =>
         {
             if (state.LastVisibleLast > 0)
                 state.EnsureRangeLoaded(state.LastVisibleFirst, state.LastVisibleLast);
@@ -381,8 +382,9 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         // Subscribe to observable data sources (e.g. ObservableListDataSource)
         // so the grid refreshes when items are added, removed, or modified via INPC.
         // Cancel any active edit first — the underlying data changed externally.
-        Context.UseRenderEffect(() =>
+        Context.UseRenderEffectWith((source, state), static s =>
         {
+            var (source, state) = s;
             if (source is IObservableDataSource<T> observable)
             {
                 // A source can raise DataChanged on any thread (ObservableListDataSource forwards
@@ -405,14 +407,15 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 observable.DataChanged += OnDataChanged;
                 return () => observable.DataChanged -= OnDataChanged;
             }
-            return () => { };
+            return static () => { };
         }, source);
 
         // Notify selection changes via effect (not during render)
         var selVersion = UseRef(0);
         var currentSelVersion = state.SelectionVersion;
-        UseEffect(() =>
+        Context.UseEffectWith((el, state, selVersion, currentSelVersion), static s =>
         {
+            var (el, state, selVersion, currentSelVersion) = s;
             if (el.OnSelectionChanged is not null && selVersion.Current != currentSelVersion)
             {
                 selVersion.Current = currentSelVersion;
@@ -955,41 +958,9 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         if (hasRowEditActions)
         {
             var actionsCol = colCount + cellOffset;
-            if (isRowInRowEdit)
-            {
-                var capturedIdx = index;
-                cells[actionsCol] = FlexRow(
-                    Button(ReactorStrings.Get(ReactorStringKeys.DataGridSave), () =>
-                    {
-                        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
-                        {
-                            var editKey = state.EditingRowKey;
-                            var origItem = editKey is not null ? GetOriginalItem(state, editKey.Value) : default;
-                            var result = state.CommitRowEdit();
-                            if (result is not null && el.OnRowChanged is not null)
-                                HandleAsyncCommit(state, el, result.Value.Key, result.Value.NewItem, origItem!);
-                        });
-                    }).Padding(2),
-                    Button(ReactorStrings.Get(ReactorStringKeys.DataGridCancel), () =>
-                    {
-                        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
-                        {
-                            state.CancelRowEdit();
-                        });
-                    }).Padding(2)
-                ).VAlign(VerticalAlignment.Center).Grid(row: 0, column: actionsCol);
-            }
-            else
-            {
-                var capturedIdx = index;
-                cells[actionsCol] = Button(ReactorStrings.Get(ReactorStringKeys.DataGridEdit), () =>
-                {
-                    Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
-                    {
-                        state.BeginRowEdit(capturedIdx);
-                    });
-                }).VAlign(VerticalAlignment.Center).Padding(horizontal: 2, vertical: 4).Grid(row: 0, column: actionsCol);
-            }
+            cells[actionsCol] = isRowInRowEdit
+                ? RenderSaveCancelButtons(state, el).Grid(row: 0, column: actionsCol)
+                : RenderEditButton(state, index).Grid(row: 0, column: actionsCol);
         }
 
         var rowBg = isSelected ? SubtleFill
@@ -1043,19 +1014,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         Element? commitErrorBar = null;
         var commitError = isPlaceholder ? null : state.GetCommitError(rowKey);
         if (commitError is not null)
-        {
-            var capturedKey = rowKey;
-            commitErrorBar = FlexRow(
-                TextBlock(commitError).Foreground(SystemCritical).FontSize(11).Flex(grow: 1),
-                Button(ReactorStrings.Get(ReactorStringKeys.DataGridDismiss), () =>
-                {
-                    Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
-                    {
-                        state.DismissCommitError(capturedKey);
-                    });
-                })
-            ).Padding(horizontal: 8, vertical: 2).WithKey("commit-error");
-        }
+            commitErrorBar = RenderCommitErrorBar(state, rowKey, commitError);
 
         // Row detail expansion — expand icon is already in the Grid (column 0).
         Element? detailPane = null;
@@ -1251,8 +1210,19 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         string columnName,
         Ref<FrameworkElement?>? focusDebtRef = null)
     {
-        if (!state.HasEditorFocusRequest(rowKey, columnName)) return editor;
+        return state.HasEditorFocusRequest(rowKey, columnName)
+            ? ArmEditorFocus(editor, state, rowKey, columnName, focusDebtRef)
+            : editor;
+    }
 
+    // Separate from WithEditorFocusRequest so an editor without a request allocates no closure.
+    private static Element ArmEditorFocus(
+        Element editor,
+        DataGridState<T> state,
+        RowKey rowKey,
+        string columnName,
+        Ref<FrameworkElement?>? focusDebtRef)
+    {
         void Arm(FrameworkElement fe)
         {
             // One-shot: the first hook to run claims it, so a later re-render of the same
@@ -1265,7 +1235,8 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             ScheduleFocus(fe, state, rowKey, columnName, state.FocusRequestVersion, focusDebtRef);
         }
 
-        return editor.OnMountAdd(Arm).OnUpdateAdd(Arm);
+        Action<FrameworkElement> arm = Arm;
+        return editor.OnMountAdd(arm).OnUpdateAdd(arm);
     }
 
     /// <summary>
@@ -1662,6 +1633,51 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         rows[gridRow] = "*";
         return rows;
     }
+
+    // RenderRow runs for every realized row. The buttons few rows show get their own methods so
+    // that only the rows that show them allocate the click closures.
+    private static Element RenderSaveCancelButtons(DataGridState<T> state, DataGridElement<T> el) =>
+        FlexRow(
+            Button(ReactorStrings.Get(ReactorStringKeys.DataGridSave), () =>
+            {
+                Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+                {
+                    var editKey = state.EditingRowKey;
+                    var origItem = editKey is not null ? GetOriginalItem(state, editKey.Value) : default;
+                    var result = state.CommitRowEdit();
+                    if (result is not null && el.OnRowChanged is not null)
+                        HandleAsyncCommit(state, el, result.Value.Key, result.Value.NewItem, origItem!);
+                });
+            }).Padding(2),
+            Button(ReactorStrings.Get(ReactorStringKeys.DataGridCancel), () =>
+            {
+                Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+                {
+                    state.CancelRowEdit();
+                });
+            }).Padding(2)
+        ).VAlign(VerticalAlignment.Center);
+
+    private static Element RenderEditButton(DataGridState<T> state, int index) =>
+        Button(ReactorStrings.Get(ReactorStringKeys.DataGridEdit), () =>
+        {
+            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+            {
+                state.BeginRowEdit(index);
+            });
+        }).VAlign(VerticalAlignment.Center).Padding(horizontal: 2, vertical: 4);
+
+    private static Element RenderCommitErrorBar(DataGridState<T> state, RowKey rowKey, string commitError) =>
+        FlexRow(
+            TextBlock(commitError).Foreground(SystemCritical).FontSize(11).Flex(grow: 1),
+            Button(ReactorStrings.Get(ReactorStringKeys.DataGridDismiss), () =>
+            {
+                Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+                {
+                    state.DismissCommitError(rowKey);
+                });
+            })
+        ).Padding(horizontal: 8, vertical: 2).WithKey("commit-error");
 
     // Mirrors Dsl.FilterChildren (which is private): flattens GroupElements and removes null /
     // EmptyElement children, with a fast path that aliases the input array when no expansion is
@@ -2201,13 +2217,23 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         // pattern so headless / non-hook consumers keep working: OnRowChanged runs on a
         // thread-pool thread, not on this one. This is the fallback path described in the
         // <remarks> above — change the two together.
+        CommitOnThreadPool(state, el.OnRowChanged, key, newItem, originalItem);
+    }
+
+    private static void CommitOnThreadPool(
+        DataGridState<T> state,
+        Func<RowKey, T, Task> onRowChanged,
+        RowKey key,
+        T newItem,
+        T originalItem)
+    {
         var dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         state.BeginAsyncCommit(key, originalItem);
         _ = Task.Run(async () =>
         {
             try
             {
-                await el.OnRowChanged(key, newItem);
+                await onRowChanged(key, newItem);
 
                 if (dq is not null)
                     dq.TryEnqueue(() => state.CompleteAsyncCommit(key));

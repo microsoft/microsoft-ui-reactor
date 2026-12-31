@@ -213,8 +213,6 @@ internal static class GestureDispatch
         ApplyGestureHandlersCore(fe, oldM, m);
     }
 
-    // Out of line: its trampolines capture `fe` and `state`, so the closure object is allocated on
-    // entry. Keeping it here leaves the fast path above, taken by almost every update, allocation-free.
     private static void ApplyGestureHandlersCore(FrameworkElement fe, ElementModifiers? oldM, ElementModifiers m)
     {
         var state = GetOrCreateGestureState(fe);
@@ -239,65 +237,15 @@ internal static class GestureDispatch
         // Lazy-attach manipulation trampolines (one-time). Skip when only LongPress is wired.
         bool needsManipulation = m.Pan is not null || m.Pinch is not null || m.Rotate is not null
             || oldM?.Pan is not null || oldM?.Pinch is not null || oldM?.Rotate is not null;
-        if (needsManipulation)
-        {
-            if (state.StartedTrampoline is null)
-            {
-                state.StartedTrampoline = (s, e) => OnManipulationStarted(state, e);
-                fe.ManipulationStarted += state.StartedTrampoline;
-            }
-            if (state.DeltaTrampoline is null)
-            {
-                state.DeltaTrampoline = (s, e) => OnManipulationDelta(fe, state, e);
-                fe.ManipulationDelta += state.DeltaTrampoline;
-            }
-            if (state.CompletedTrampoline is null)
-            {
-                state.CompletedTrampoline = (s, e) => OnManipulationCompleted(state, e);
-                fe.ManipulationCompleted += state.CompletedTrampoline;
-            }
-            if (state.InertiaStartingTrampoline is null)
-            {
-                state.InertiaStartingTrampoline = (s, e) => { state.InertiaActive = true; };
-                fe.ManipulationInertiaStarting += state.InertiaStartingTrampoline;
-            }
-        }
+        if (needsManipulation && state.InertiaStartingTrampoline is null)
+            AttachManipulationTrampolines(fe, state);
 
         // LongPress trampolines — touch/pen via Holding; mouse via pointer timer.
         if (m.LongPress is not null)
         {
             fe.IsHoldingEnabled = true;
-
-            if (state.LongPressHoldingTrampoline is null)
-            {
-                state.LongPressHoldingTrampoline = (s, e) => OnLongPressHolding(fe, state, e);
-                fe.Holding += state.LongPressHoldingTrampoline;
-            }
-
-            // Use AddHandler with handledEventsToo:true so mouse emulation still arms when
-            // the target is a Control like Button that marks PointerPressed as handled
-            // to drive its own Click logic. Without this, .OnLongPress on a Button would
-            // silently no-op under mouse input.
-            if (state.LongPressPointerPressedTrampoline is null)
-            {
-                state.LongPressPointerPressedTrampoline = (s, e) => OnLongPressPointerPressed(fe, state, e);
-                fe.AddHandler(UIElement.PointerPressedEvent, state.LongPressPointerPressedTrampoline, handledEventsToo: true);
-            }
-            if (state.LongPressPointerReleasedTrampoline is null)
-            {
-                state.LongPressPointerReleasedTrampoline = (s, e) => OnLongPressPointerEnded(fe, state, e, cancelled: false);
-                fe.AddHandler(UIElement.PointerReleasedEvent, state.LongPressPointerReleasedTrampoline, handledEventsToo: true);
-            }
-            if (state.LongPressPointerCaptureLostTrampoline is null)
-            {
-                state.LongPressPointerCaptureLostTrampoline = (s, e) => OnLongPressPointerEnded(fe, state, e, cancelled: true);
-                fe.AddHandler(UIElement.PointerCaptureLostEvent, state.LongPressPointerCaptureLostTrampoline, handledEventsToo: true);
-            }
             if (state.LongPressPointerMovedTrampoline is null)
-            {
-                state.LongPressPointerMovedTrampoline = (s, e) => OnLongPressPointerMoved(fe, state, e);
-                fe.AddHandler(UIElement.PointerMovedEvent, state.LongPressPointerMovedTrampoline, handledEventsToo: true);
-            }
+                AttachLongPressTrampolines(fe, state);
         }
         else if (oldM?.LongPress is not null)
         {
@@ -306,6 +254,67 @@ internal static class GestureDispatch
             // they no-op; clearing IsHoldingEnabled is what actually stops the platform from
             // raising Holding (and the mouse-emulation arm is already inert via the null cfg).
             fe.IsHoldingEnabled = false;
+        }
+    }
+
+    // The Attach* helpers are out of line because the trampolines capture `fe` and `state`: inline,
+    // their closure would be allocated on every update of an element that carries a gesture. Each caller
+    // gates on the last trampoline of the set, so an attach that threw part-way is completed next time.
+    private static void AttachManipulationTrampolines(FrameworkElement fe, GestureState state)
+    {
+        if (state.StartedTrampoline is null)
+        {
+            state.StartedTrampoline = (s, e) => OnManipulationStarted(state, e);
+            fe.ManipulationStarted += state.StartedTrampoline;
+        }
+        if (state.DeltaTrampoline is null)
+        {
+            state.DeltaTrampoline = (s, e) => OnManipulationDelta(fe, state, e);
+            fe.ManipulationDelta += state.DeltaTrampoline;
+        }
+        if (state.CompletedTrampoline is null)
+        {
+            state.CompletedTrampoline = (s, e) => OnManipulationCompleted(state, e);
+            fe.ManipulationCompleted += state.CompletedTrampoline;
+        }
+        if (state.InertiaStartingTrampoline is null)
+        {
+            state.InertiaStartingTrampoline = (s, e) => { state.InertiaActive = true; };
+            fe.ManipulationInertiaStarting += state.InertiaStartingTrampoline;
+        }
+    }
+
+    private static void AttachLongPressTrampolines(FrameworkElement fe, GestureState state)
+    {
+        if (state.LongPressHoldingTrampoline is null)
+        {
+            state.LongPressHoldingTrampoline = (s, e) => OnLongPressHolding(fe, state, e);
+            fe.Holding += state.LongPressHoldingTrampoline;
+        }
+
+        // Use AddHandler with handledEventsToo:true so mouse emulation still arms when
+        // the target is a Control like Button that marks PointerPressed as handled
+        // to drive its own Click logic. Without this, .OnLongPress on a Button would
+        // silently no-op under mouse input.
+        if (state.LongPressPointerPressedTrampoline is null)
+        {
+            state.LongPressPointerPressedTrampoline = (s, e) => OnLongPressPointerPressed(fe, state, e);
+            fe.AddHandler(UIElement.PointerPressedEvent, state.LongPressPointerPressedTrampoline, handledEventsToo: true);
+        }
+        if (state.LongPressPointerReleasedTrampoline is null)
+        {
+            state.LongPressPointerReleasedTrampoline = (s, e) => OnLongPressPointerEnded(fe, state, e, cancelled: false);
+            fe.AddHandler(UIElement.PointerReleasedEvent, state.LongPressPointerReleasedTrampoline, handledEventsToo: true);
+        }
+        if (state.LongPressPointerCaptureLostTrampoline is null)
+        {
+            state.LongPressPointerCaptureLostTrampoline = (s, e) => OnLongPressPointerEnded(fe, state, e, cancelled: true);
+            fe.AddHandler(UIElement.PointerCaptureLostEvent, state.LongPressPointerCaptureLostTrampoline, handledEventsToo: true);
+        }
+        if (state.LongPressPointerMovedTrampoline is null)
+        {
+            state.LongPressPointerMovedTrampoline = (s, e) => OnLongPressPointerMoved(fe, state, e);
+            fe.AddHandler(UIElement.PointerMovedEvent, state.LongPressPointerMovedTrampoline, handledEventsToo: true);
         }
     }
 
@@ -346,23 +355,29 @@ internal static class GestureDispatch
         var timer = state.LongPressMouseTimer;
         if (timer is null)
         {
-            timer = new DispatcherTimer();
-            timer.Tick += (_, _) =>
-            {
-                timer.Stop();
-                if (!state.LongPressMouseArmed) return;
-                if (state.LongPress is not { } liveCfg) return;
-                state.LongPressMouseArmed = false;
-                state.LongPressTriggeredForCurrentPress = true;
-                liveCfg.OnTriggered(new LongPressGesture(
-                    Position: state.LongPressPressedPosition,
-                    Duration: liveCfg.MinimumDuration,
-                    Phase: GesturePhase.Began));
-            };
+            timer = CreateLongPressTimer(state);
             state.LongPressMouseTimer = timer;
         }
         timer.Interval = cfg.MinimumDuration;
         timer.Start();
+    }
+
+    private static DispatcherTimer CreateLongPressTimer(GestureState state)
+    {
+        var timer = new DispatcherTimer();
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (!state.LongPressMouseArmed) return;
+            if (state.LongPress is not { } liveCfg) return;
+            state.LongPressMouseArmed = false;
+            state.LongPressTriggeredForCurrentPress = true;
+            liveCfg.OnTriggered(new LongPressGesture(
+                Position: state.LongPressPressedPosition,
+                Duration: liveCfg.MinimumDuration,
+                Phase: GesturePhase.Began));
+        };
+        return timer;
     }
 
     private static void OnLongPressPointerEnded(FrameworkElement fe, GestureState state, PointerRoutedEventArgs e, bool cancelled)

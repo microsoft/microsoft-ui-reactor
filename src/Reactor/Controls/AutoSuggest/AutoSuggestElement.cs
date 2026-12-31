@@ -96,7 +96,7 @@ public sealed class SearchManager<T> : IDisposable
             // SECURITY (TASK-098): marshal StateChanged onto the UI thread
             // so subscribers (typically components) don't race the renderer.
             var handler = StateChanged;
-            if (handler is not null) dq.TryEnqueue(() => handler.Invoke());
+            if (handler is not null) dq.TryEnqueue(new global::Microsoft.UI.Dispatching.DispatcherQueueHandler(handler));
             return;
         }
         StateChanged?.Invoke();

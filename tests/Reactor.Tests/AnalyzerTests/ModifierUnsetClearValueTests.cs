@@ -610,20 +610,26 @@ public class ModifierUnsetClearValueTests
             "moved, retarget it. Leaving it matching nothing would silently stop guarding the " +
             "stale-write bug.");
 
+        Assert.True(
+            labeledBy!.Statement.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Any(call => call.Expression.ToString() == "DeferLabeledBy"),
+            "The LabeledBy set arm no longer calls DeferLabeledBy. If deferral was removed entirely " +
+            "the stale-write bug is gone and this test should be deleted; if the helper was renamed " +
+            "or inlined, retarget the test.");
+
         // The deferred handler itself — the local function registered on Loaded. Scoped to the
-        // function body, not the enclosing branch: the branch also *publishes* the request
-        // (`PendingLabeledBy = labelId`), so a branch-wide search for the field name passes
+        // function body, not the enclosing helper: the helper also *publishes* the request
+        // (`PendingLabeledBy = labelId`), so a helper-wide search for the field name passes
         // even with the handler's re-check deleted. Verified by mutation.
-        var handler = labeledBy!.Statement
-            .DescendantNodes()
+        var handler = ScannedMethodBodies("DeferLabeledBy")
+            .SelectMany(method => method.DescendantNodes())
             .OfType<LocalFunctionStatementSyntax>()
             .FirstOrDefault(fn => fn.ParameterList.Parameters.Count == 2);
 
         Assert.True(
             handler is not null,
-            "The LabeledBy set arm no longer declares a local Loaded handler. If deferral was " +
-            "removed entirely the stale-write bug is gone and this test should be deleted; if " +
-            "the handler merely moved or changed shape, retarget the test.");
+            "DeferLabeledBy no longer declares a local Loaded handler. If the handler merely moved " +
+            "or changed shape, retarget the test.");
 
         var handlerBody = handler!.Body?.ToString() ?? handler.ExpressionBody?.ToString() ?? "";
 

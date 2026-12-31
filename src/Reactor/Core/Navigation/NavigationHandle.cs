@@ -121,6 +121,20 @@ public sealed class NavigationHandle<TRoute> : INavigationHandle where TRoute : 
     private bool MarshalOff(string operation, global::System.Action work)
         => Core.UIThreadMarshal.MarshalOffUIThread(_uiThreadId, $"NavigationHandle.{operation}", work);
 
+    // One frame per mutator that takes arguments. A lambda over a parameter allocates its closure
+    // when the enclosing method is entered, so leaving these inline would charge every UI-thread call.
+    private bool MarshalNavigate(TRoute route, NavigateOptions? options)
+        => MarshalOff(nameof(Navigate), () => Navigate(route, options));
+
+    private bool MarshalReplace(TRoute route)
+        => MarshalOff(nameof(Replace), () => Replace(route));
+
+    private bool MarshalReset(TRoute route)
+        => MarshalOff(nameof(Reset), () => Reset(route));
+
+    private bool MarshalPopTo(Func<TRoute, bool> predicate)
+        => MarshalOff(nameof(PopTo), () => PopTo(predicate));
+
     /// <summary>
     /// Non-generic route change notification for NavigationHost.
     /// Fires after every successful navigation (alongside typed <see cref="Navigated"/> event).
@@ -201,7 +215,7 @@ public sealed class NavigationHandle<TRoute> : INavigationHandle where TRoute : 
     /// </returns>
     public bool Navigate(TRoute route, NavigateOptions? options = null)
     {
-        if (IsOffUIThread && MarshalOff(nameof(Navigate), () => Navigate(route, options))) return true;
+        if (IsOffUIThread && MarshalNavigate(route, options)) return true;
 
         var previous = _stack.Current;
         SetPendingOptions(options);
@@ -304,7 +318,7 @@ public sealed class NavigationHandle<TRoute> : INavigationHandle where TRoute : 
     /// </returns>
     public bool Replace(TRoute route)
     {
-        if (IsOffUIThread && MarshalOff(nameof(Replace), () => Replace(route))) return true;
+        if (IsOffUIThread && MarshalReplace(route)) return true;
 
         var previous = _stack.Current;
         if (!_stack.Replace(route))
@@ -330,7 +344,7 @@ public sealed class NavigationHandle<TRoute> : INavigationHandle where TRoute : 
     /// </returns>
     public bool Reset(TRoute route)
     {
-        if (IsOffUIThread && MarshalOff(nameof(Reset), () => Reset(route))) return true;
+        if (IsOffUIThread && MarshalReset(route)) return true;
 
         var previous = _stack.Current;
         if (!_stack.Reset(route))
@@ -357,7 +371,7 @@ public sealed class NavigationHandle<TRoute> : INavigationHandle where TRoute : 
     /// </returns>
     public bool PopTo(Func<TRoute, bool> predicate)
     {
-        if (IsOffUIThread && MarshalOff(nameof(PopTo), () => PopTo(predicate))) return true;
+        if (IsOffUIThread && MarshalPopTo(predicate)) return true;
 
         var previous = _stack.Current;
         var previousDepth = _stack.Depth;

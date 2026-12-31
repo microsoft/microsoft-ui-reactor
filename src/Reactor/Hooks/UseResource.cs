@@ -70,7 +70,7 @@ internal sealed class WindowsDispatcherHookDispatcher : IHookDispatcher
     public void Post(Action action)
     {
         if (_queue is null) { action(); return; }
-        if (!_queue.TryEnqueue(() => action()))
+        if (!_queue.TryEnqueue(new Microsoft.UI.Dispatching.DispatcherQueueHandler(action)))
             action(); // dispatcher shut down — fall back to inline
     }
 }
@@ -122,6 +122,10 @@ public static class UseResourceExtensions
         IHookDispatcher? dispatcher = null)
         => UseResourceCore(ctx, fetcher, ctx.UseContext(AppContexts.QueryCache), deps, options, dispatcher);
 
+    /// <summary>The re-render request a hook's state object keeps. Built here so that only the
+    /// render that creates the state allocates it.</summary>
+    internal static Action RerenderBy(Action<Func<int, int>> rerenderTick) => () => rerenderTick(static n => n + 1);
+
     private static AsyncValue<T> UseResourceCore<T>(
         RenderContext ctx,
         Func<CancellationToken, Task<T>> fetcher,
@@ -150,14 +154,14 @@ public static class UseResourceExtensions
         var state = stateRef.Current ??= new ResourceHookState<T>(
             cache: cache,
             dispatcher: dispatcher ?? TryCaptureCurrentDispatcher(),
-            requestRerender: () => rerenderTick(n => n + 1),
+            requestRerender: RerenderBy(rerenderTick),
             pendingScope: pendingScope,
             focusService: options.RefetchOnWindowFocus ? focusService : null);
         state.CheckDependencies = options.CacheKey is null;
 
         // Run-once-on-unmount cleanup. Deps-change is driven synchronously below rather than
         // via UseEffect, because we need the updated value inside this same render.
-        ctx.UseRenderEffect(() => () => state.Dispose());
+        ctx.UseRenderEffectWith(state, static state => state.Dispose);
 
         string newKey = options.CacheKey ?? $"{hookIdRef.Current}/{DepsHash(deps)}";
         bool firstRender = state.LastDeps is null;

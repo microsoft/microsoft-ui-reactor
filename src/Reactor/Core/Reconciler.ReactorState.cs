@@ -484,7 +484,7 @@ public sealed partial class Reconciler
 
     /// <summary>
     /// V1 adapter variant. <paramref name="ownsTeardown"/> says the element's handler does
-    /// teardown the generic unmount walk (<see cref="ForEachReactorChildControl(UIElement, Action{UIElement})"/>)
+    /// teardown the generic unmount walk (<see cref="ForEachReactorChildControl{TState}(UIElement, TState, Func{UIElement, TState, bool})"/>)
     /// does not, such as NavigationView's <c>PaneHeader</c> or NavigationHost's route
     /// subscription and page cache. Unmount dispatches to that
     /// handler through the tag, so in <see cref="SkipsCallSiteOnlyTags"/> mode a stamped
@@ -691,11 +691,18 @@ public sealed partial class Reconciler
 
     /// <summary>Walks the supplied or mounted decorator chain, returning the first non-null value.</summary>
     internal static T? FindMountedElementValue<T>(UIElement control, Func<Element, T?> select, Element? current = null) where T : class
+        => FindMountedElementValue(control, select, static (element, select) => select(element), current);
+
+    /// <summary>
+    /// <see cref="FindMountedElementValue{T}(UIElement, Func{Element, T}, Element)"/> with
+    /// <paramref name="state"/> passed to <paramref name="select"/>, so it can be a static lambda.
+    /// </summary>
+    internal static T? FindMountedElementValue<T, TState>(UIElement control, TState state, Func<Element, TState, T?> select, Element? current = null) where T : class
     {
         current ??= GetMountedElement(control);
         for (var depth = 0; current is not null; depth++)
         {
-            if (select(current) is { } value) return value;
+            if (select(current, state) is { } value) return value;
             if (depth == ReactorSourceMap.MaxDecoratorDepth) break;
             current = ReactorSourceMap.DecoratorTarget(current);
         }

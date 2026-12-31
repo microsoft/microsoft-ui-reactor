@@ -310,19 +310,34 @@ public sealed partial class Reconciler
         // The enter writes its start values straight to the visual. An implicit key on the same
         // channel (a transition, .Animate()) would animate that write and the enter would start
         // from where the element already is (spec 066 §6.1).
-        WithoutImplicitAnimations(visual, () => ApplyTransitionAnimations(uie, visual, compositor, enter, curve, isEnter: true, delay, owner));
+        using (SuspendImplicitAnimations(visual))
+            ApplyTransitionAnimations(uie, visual, compositor, enter, curve, isEnter: true, delay, owner);
 
         batch.End();
     }
 
-    /// <summary>Runs visual writes that must not fire the visual's implicit animation keys.</summary>
-    internal static void WithoutImplicitAnimations(Visual visual, Action write)
+    /// <summary>
+    /// Holds back the visual's implicit animation keys until the scope is disposed, for writes that
+    /// must not fire them.
+    /// </summary>
+    internal static ImplicitAnimationSuspension SuspendImplicitAnimations(Visual visual) => new(visual);
+
+    internal readonly ref struct ImplicitAnimationSuspension
     {
-        var implicitAnimations = visual.ImplicitAnimations;
-        if (implicitAnimations is null) { write(); return; }
-        visual.ImplicitAnimations = null;
-        try { write(); }
-        finally { visual.ImplicitAnimations = implicitAnimations; }
+        private readonly Visual _visual;
+        private readonly ImplicitAnimationCollection? _held;
+
+        internal ImplicitAnimationSuspension(Visual visual)
+        {
+            _visual = visual;
+            _held = visual.ImplicitAnimations;
+            if (_held is not null) visual.ImplicitAnimations = null;
+        }
+
+        public void Dispose()
+        {
+            if (_held is not null) _visual.ImplicitAnimations = _held;
+        }
     }
 
     /// <summary>
@@ -362,12 +377,12 @@ public sealed partial class Reconciler
             // visual reset restored it (spec 066 §7.3). It may belong to another renter now.
             if (!EndExit(uie, exit)) return;
             // Reset visual state after exit, without animating it through an implicit key
-            WithoutImplicitAnimations(visual, () =>
+            using (SuspendImplicitAnimations(visual))
             {
                 visual.Opacity = 1;
                 visual.Offset = Vector3.Zero;
                 visual.Scale = Vector3.One;
-            });
+            }
             onComplete();
         };
     }
@@ -434,7 +449,8 @@ public sealed partial class Reconciler
         var controller = visual.TryGetAnimationController("Opacity");
         RestartOpacityAfterXamlPush(uie, visual, controller, owner, owns: null, restart: () =>
         {
-            WithoutImplicitAnimations(visual, () => visual.Opacity = 0);
+            using (SuspendImplicitAnimations(visual))
+                visual.Opacity = 0;
             visual.StartAnimation("Opacity", EnterFade());
             return visual.TryGetAnimationController("Opacity");
         }, conceal: true, stopped: controller is not null ? null : () => global::System.Math.Abs(visual.Opacity) > 1e-6f);

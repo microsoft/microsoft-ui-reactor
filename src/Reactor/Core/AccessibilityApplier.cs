@@ -178,29 +178,7 @@ internal static partial class AccessibilityApplier
             }
             else
             {
-                // Element not yet in visual tree — defer until Loaded. The handler
-                // outlives this render, so publish the request first and have the
-                // handler re-check it: if LabeledBy is dropped or retargeted before
-                // Loaded fires, the stale handler must no-op rather than stomp the
-                // reset arm below (issue #986).
-                var labelId = a.LabeledBy;
-                Reconciler.GetOrCreateReactorState(fe).PendingLabeledBy = labelId;
-                void OnLoaded(object sender, RoutedEventArgs _)
-                {
-                    fe.Loaded -= OnLoaded;
-                    if (!Reconciler.TryGetReactorState(fe, out var pending) || pending.PendingLabeledBy != labelId)
-                        return;
-                    var deferred = FindByAutomationId(fe, labelId);
-                    if (deferred is not null)
-                    {
-                        pending.PendingLabeledBy = null;
-                        Microsoft.UI.Xaml.Automation.AutomationProperties.SetLabeledBy(fe, deferred);
-                    }
-                    // Not found: the request stays recorded as pending (still unresolved), so
-                    // ReactorDiagnostics.GetReferenceEdges keeps reporting it. Nothing retries it
-                    // here; a later render that changes or drops the id, or pool return, retires it.
-                }
-                fe.Loaded += OnLoaded;
+                DeferLabeledBy(fe, a.LabeledBy);
             }
         }
         else if (a?.LabeledBy is null && oldA?.LabeledBy is not null)
@@ -211,6 +189,32 @@ internal static partial class AccessibilityApplier
                 pendingState.PendingLabeledBy = null;
             fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.LabeledByProperty);
         }
+    }
+
+    // Element not yet in visual tree — defer until Loaded. The handler outlives this render, so
+    // publish the request first and have the handler re-check it: if LabeledBy is dropped or
+    // retargeted before Loaded fires, the stale handler must no-op rather than stomp the reset arm
+    // of ApplyAccessibilityModifiers (issue #986). Out of line because the handler captures `fe`,
+    // which would allocate its closure on entry for every element that has an accessibility modifier.
+    private static void DeferLabeledBy(FrameworkElement fe, string labelId)
+    {
+        Reconciler.GetOrCreateReactorState(fe).PendingLabeledBy = labelId;
+        void OnLoaded(object sender, RoutedEventArgs _)
+        {
+            fe.Loaded -= OnLoaded;
+            if (!Reconciler.TryGetReactorState(fe, out var pending) || pending.PendingLabeledBy != labelId)
+                return;
+            var deferred = FindByAutomationId(fe, labelId);
+            if (deferred is not null)
+            {
+                pending.PendingLabeledBy = null;
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetLabeledBy(fe, deferred);
+            }
+            // Not found: the request stays recorded as pending (still unresolved), so
+            // ReactorDiagnostics.GetReferenceEdges keeps reporting it. Nothing retries it
+            // here; a later render that changes or drops the id, or pool return, retires it.
+        }
+        fe.Loaded += OnLoaded;
     }
 
     /// <summary>

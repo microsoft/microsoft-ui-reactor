@@ -6206,8 +6206,11 @@ public partial record TeachingTipElement(
             var payload = global::Microsoft.UI.Reactor.Core.ModifierEvents
                 .GetOrCreateControlEventPayload<global::Microsoft.UI.Reactor.Core.V1Protocol.TeachingTipEventPayload>(tip);
             payload.MountOpenWanted = true;
-            if (payload.MountOpenLoadedHandler is not null) return;
+            if (payload.MountOpenLoadedHandler is null) OpenOnceLoaded(tip, payload);
+        }
 
+        private static void OpenOnceLoaded(WinUI.TeachingTip tip, global::Microsoft.UI.Reactor.Core.V1Protocol.TeachingTipEventPayload payload)
+        {
             RoutedEventHandler handler = null!;
             handler = (sender, _) =>
             {

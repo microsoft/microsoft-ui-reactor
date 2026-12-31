@@ -1459,12 +1459,12 @@ public sealed partial class Reconciler
         WinDocs.Paragraph target)
     {
         bool any = false;
-        if (UpdateNullableStruct(prev.Margin, next.Margin, target, WinDocs.Block.MarginProperty, v => target.Margin = v)) any = true;
-        if (UpdateNullableStruct(prev.TextIndent, next.TextIndent, target, WinDocs.Paragraph.TextIndentProperty, v => target.TextIndent = v)) any = true;
-        if (UpdateNullableStruct(prev.TextAlignment, next.TextAlignment, target, WinDocs.Block.TextAlignmentProperty, v => target.TextAlignment = v)) any = true;
-        if (UpdateNullableStruct(prev.HorizontalTextAlignment, next.HorizontalTextAlignment, target, WinDocs.Block.HorizontalTextAlignmentProperty, v => target.HorizontalTextAlignment = v)) any = true;
-        if (UpdateNullableStruct(prev.LineHeight, next.LineHeight, target, WinDocs.Block.LineHeightProperty, v => target.LineHeight = v)) any = true;
-        if (UpdateNullableStruct(prev.LineStackingStrategy, next.LineStackingStrategy, target, WinDocs.Block.LineStackingStrategyProperty, v => target.LineStackingStrategy = v)) any = true;
+        if (UpdateNullableStruct(prev.Margin, next.Margin, target, WinDocs.Block.MarginProperty, static (t, v) => t.Margin = v)) any = true;
+        if (UpdateNullableStruct(prev.TextIndent, next.TextIndent, target, WinDocs.Paragraph.TextIndentProperty, static (t, v) => t.TextIndent = v)) any = true;
+        if (UpdateNullableStruct(prev.TextAlignment, next.TextAlignment, target, WinDocs.Block.TextAlignmentProperty, static (t, v) => t.TextAlignment = v)) any = true;
+        if (UpdateNullableStruct(prev.HorizontalTextAlignment, next.HorizontalTextAlignment, target, WinDocs.Block.HorizontalTextAlignmentProperty, static (t, v) => t.HorizontalTextAlignment = v)) any = true;
+        if (UpdateNullableStruct(prev.LineHeight, next.LineHeight, target, WinDocs.Block.LineHeightProperty, static (t, v) => t.LineHeight = v)) any = true;
+        if (UpdateNullableStruct(prev.LineStackingStrategy, next.LineStackingStrategy, target, WinDocs.Block.LineStackingStrategyProperty, static (t, v) => t.LineStackingStrategy = v)) any = true;
         if (UpdateParagraphTextProperties(prev, next, target)) any = true;
         return any;
     }
@@ -1489,16 +1489,16 @@ public sealed partial class Reconciler
         WinDocs.TextElement target)
     {
         bool any = false;
-        if (UpdateNullableStruct(prev.FontSize, next.FontSize, target, WinDocs.TextElement.FontSizeProperty, v => target.FontSize = v)) any = true;
+        if (UpdateNullableStruct(prev.FontSize, next.FontSize, target, WinDocs.TextElement.FontSizeProperty, static (t, v) => t.FontSize = v)) any = true;
         if (UpdateFontFamily(prev.FontFamily, next.FontFamily, target)) any = true;
-        if (UpdateNullableStruct(prev.FontWeight, next.FontWeight, target, WinDocs.TextElement.FontWeightProperty, v => target.FontWeight = v)) any = true;
-        if (UpdateNullableStruct(prev.FontStyle, next.FontStyle, target, WinDocs.TextElement.FontStyleProperty, v => target.FontStyle = v)) any = true;
-        if (UpdateNullableStruct(prev.FontStretch, next.FontStretch, target, WinDocs.TextElement.FontStretchProperty, v => target.FontStretch = v)) any = true;
-        if (UpdateReference(prev.Foreground, next.Foreground, target, WinDocs.TextElement.ForegroundProperty, v => target.Foreground = v)) any = true;
-        if (UpdateNullableStruct(prev.CharacterSpacing, next.CharacterSpacing, target, WinDocs.TextElement.CharacterSpacingProperty, v => target.CharacterSpacing = v)) any = true;
-        if (UpdateNullableStruct(prev.TextDecorations, next.TextDecorations, target, WinDocs.TextElement.TextDecorationsProperty, v => target.TextDecorations = v)) any = true;
-        if (UpdateNullableStruct(prev.IsTextScaleFactorEnabled, next.IsTextScaleFactorEnabled, target, WinDocs.TextElement.IsTextScaleFactorEnabledProperty, v => target.IsTextScaleFactorEnabled = v)) any = true;
-        if (UpdateString(prev.Language, next.Language, target, WinDocs.TextElement.LanguageProperty, v => target.Language = v)) any = true;
+        if (UpdateNullableStruct(prev.FontWeight, next.FontWeight, target, WinDocs.TextElement.FontWeightProperty, static (t, v) => t.FontWeight = v)) any = true;
+        if (UpdateNullableStruct(prev.FontStyle, next.FontStyle, target, WinDocs.TextElement.FontStyleProperty, static (t, v) => t.FontStyle = v)) any = true;
+        if (UpdateNullableStruct(prev.FontStretch, next.FontStretch, target, WinDocs.TextElement.FontStretchProperty, static (t, v) => t.FontStretch = v)) any = true;
+        if (UpdateReference(prev.Foreground, next.Foreground, target, WinDocs.TextElement.ForegroundProperty, static (t, v) => t.Foreground = v)) any = true;
+        if (UpdateNullableStruct(prev.CharacterSpacing, next.CharacterSpacing, target, WinDocs.TextElement.CharacterSpacingProperty, static (t, v) => t.CharacterSpacing = v)) any = true;
+        if (UpdateNullableStruct(prev.TextDecorations, next.TextDecorations, target, WinDocs.TextElement.TextDecorationsProperty, static (t, v) => t.TextDecorations = v)) any = true;
+        if (UpdateNullableStruct(prev.IsTextScaleFactorEnabled, next.IsTextScaleFactorEnabled, target, WinDocs.TextElement.IsTextScaleFactorEnabledProperty, static (t, v) => t.IsTextScaleFactorEnabled = v)) any = true;
+        if (UpdateString(prev.Language, next.Language, target, WinDocs.TextElement.LanguageProperty, static (t, v) => t.Language = v)) any = true;
         return any;
     }
 
@@ -1542,16 +1542,16 @@ public sealed partial class Reconciler
         bool includeFontShape = true)
     {
         bool any = false;
-        if (UpdateNullableStruct(prev.FontSize, next.FontSize, target, WinDocs.TextElement.FontSizeProperty, v => target.FontSize = v)) any = true;
+        if (UpdateNullableStruct(prev.FontSize, next.FontSize, target, WinDocs.TextElement.FontSizeProperty, static (t, v) => t.FontSize = v)) any = true;
         if (UpdateFontFamily(prev.FontFamily, next.FontFamily, target)) any = true;
-        if (includeFontShape && UpdateNullableStruct(prev.FontWeight, next.FontWeight, target, WinDocs.TextElement.FontWeightProperty, v => target.FontWeight = v)) any = true;
-        if (includeFontShape && UpdateNullableStruct(prev.FontStyle, next.FontStyle, target, WinDocs.TextElement.FontStyleProperty, v => target.FontStyle = v)) any = true;
-        if (UpdateNullableStruct(prev.FontStretch, next.FontStretch, target, WinDocs.TextElement.FontStretchProperty, v => target.FontStretch = v)) any = true;
-        if (UpdateReference(prev.Foreground, next.Foreground, target, WinDocs.TextElement.ForegroundProperty, v => target.Foreground = v)) any = true;
-        if (UpdateNullableStruct(prev.CharacterSpacing, next.CharacterSpacing, target, WinDocs.TextElement.CharacterSpacingProperty, v => target.CharacterSpacing = v)) any = true;
-        if (includeFontShape && UpdateNullableStruct(prev.TextDecorations, next.TextDecorations, target, WinDocs.TextElement.TextDecorationsProperty, v => target.TextDecorations = v)) any = true;
-        if (UpdateNullableStruct(prev.IsTextScaleFactorEnabled, next.IsTextScaleFactorEnabled, target, WinDocs.TextElement.IsTextScaleFactorEnabledProperty, v => target.IsTextScaleFactorEnabled = v)) any = true;
-        if (UpdateString(prev.Language, next.Language, target, WinDocs.TextElement.LanguageProperty, v => target.Language = v)) any = true;
+        if (includeFontShape && UpdateNullableStruct(prev.FontWeight, next.FontWeight, target, WinDocs.TextElement.FontWeightProperty, static (t, v) => t.FontWeight = v)) any = true;
+        if (includeFontShape && UpdateNullableStruct(prev.FontStyle, next.FontStyle, target, WinDocs.TextElement.FontStyleProperty, static (t, v) => t.FontStyle = v)) any = true;
+        if (UpdateNullableStruct(prev.FontStretch, next.FontStretch, target, WinDocs.TextElement.FontStretchProperty, static (t, v) => t.FontStretch = v)) any = true;
+        if (UpdateReference(prev.Foreground, next.Foreground, target, WinDocs.TextElement.ForegroundProperty, static (t, v) => t.Foreground = v)) any = true;
+        if (UpdateNullableStruct(prev.CharacterSpacing, next.CharacterSpacing, target, WinDocs.TextElement.CharacterSpacingProperty, static (t, v) => t.CharacterSpacing = v)) any = true;
+        if (includeFontShape && UpdateNullableStruct(prev.TextDecorations, next.TextDecorations, target, WinDocs.TextElement.TextDecorationsProperty, static (t, v) => t.TextDecorations = v)) any = true;
+        if (UpdateNullableStruct(prev.IsTextScaleFactorEnabled, next.IsTextScaleFactorEnabled, target, WinDocs.TextElement.IsTextScaleFactorEnabledProperty, static (t, v) => t.IsTextScaleFactorEnabled = v)) any = true;
+        if (UpdateString(prev.Language, next.Language, target, WinDocs.TextElement.LanguageProperty, static (t, v) => t.Language = v)) any = true;
         return any;
     }
 
@@ -1568,9 +1568,9 @@ public sealed partial class Reconciler
         WinDocs.Hyperlink target)
     {
         bool any = false;
-        if (UpdateNullableStruct(prev.UnderlineStyle, next.UnderlineStyle, target, WinDocs.Hyperlink.UnderlineStyleProperty, v => target.UnderlineStyle = v)) any = true;
-        if (UpdateNullableStruct(prev.IsTabStop, next.IsTabStop, target, WinDocs.Hyperlink.IsTabStopProperty, v => target.IsTabStop = v)) any = true;
-        if (UpdateNullableStruct(prev.TabIndex, next.TabIndex, target, WinDocs.Hyperlink.TabIndexProperty, v => target.TabIndex = v)) any = true;
+        if (UpdateNullableStruct(prev.UnderlineStyle, next.UnderlineStyle, target, WinDocs.Hyperlink.UnderlineStyleProperty, static (t, v) => t.UnderlineStyle = v)) any = true;
+        if (UpdateNullableStruct(prev.IsTabStop, next.IsTabStop, target, WinDocs.Hyperlink.IsTabStopProperty, static (t, v) => t.IsTabStop = v)) any = true;
+        if (UpdateNullableStruct(prev.TabIndex, next.TabIndex, target, WinDocs.Hyperlink.TabIndexProperty, static (t, v) => t.TabIndex = v)) any = true;
         return any;
     }
 
@@ -1584,49 +1584,54 @@ public sealed partial class Reconciler
         => run.TextDecorations
             ?? (run.IsStrikethrough ? global::Windows.UI.Text.TextDecorations.Strikethrough : null);
 
-    private static bool UpdateNullableStruct<T>(
+    // The target travels next to the setter so each property row can pass a static lambda.
+    // Capturing it instead would allocate a closure and a delegate per row on every update.
+    private static bool UpdateNullableStruct<TTarget, T>(
         T? prev,
         T? next,
-        DependencyObject target,
+        TTarget target,
         DependencyProperty property,
-        Action<T> set)
+        Action<TTarget, T> set)
+        where TTarget : DependencyObject
         where T : struct
     {
         if (EqualityComparer<T?>.Default.Equals(prev, next))
             return false;
 
-        if (next.HasValue) set(next.Value);
+        if (next.HasValue) set(target, next.Value);
         else target.ClearValue(property);
         return true;
     }
 
-    private static bool UpdateReference<T>(
+    private static bool UpdateReference<TTarget, T>(
         T? prev,
         T? next,
-        DependencyObject target,
+        TTarget target,
         DependencyProperty property,
-        Action<T> set)
+        Action<TTarget, T> set)
+        where TTarget : DependencyObject
         where T : class
     {
         if (ReferenceEquals(prev, next))
             return false;
 
-        if (next is not null) set(next);
+        if (next is not null) set(target, next);
         else target.ClearValue(property);
         return true;
     }
 
-    private static bool UpdateString(
+    private static bool UpdateString<TTarget>(
         string? prev,
         string? next,
-        DependencyObject target,
+        TTarget target,
         DependencyProperty property,
-        Action<string> set)
+        Action<TTarget, string> set)
+        where TTarget : DependencyObject
     {
         if (string.Equals(prev, next, global::System.StringComparison.Ordinal))
             return false;
 
-        if (next is not null) set(next);
+        if (next is not null) set(target, next);
         else target.ClearValue(property);
         return true;
     }
@@ -1763,26 +1768,28 @@ public sealed partial class Reconciler
     }
 
 
-    internal void ReconcileChild(Element? oldChild, Element? newChild,
-        Func<UIElement?> getControl, Action<UIElement> setControl, Action clearControl,
+    // The host control is passed through to the slot accessors, so callers can use static lambdas.
+    internal void ReconcileChild<THost>(Element? oldChild, Element? newChild, THost host,
+        Func<THost, UIElement?> getControl, Action<THost, UIElement?> setControl,
         Action requestRerender)
+        where THost : UIElement
     {
         if (newChild is not null && oldChild is not null
-            && getControl() is UIElement existing && CanUpdate(oldChild, newChild))
+            && getControl(host) is UIElement existing && CanUpdate(oldChild, newChild))
         {
             var replacement = UpdateHostedChild(oldChild, newChild, existing, requestRerender);
-            if (replacement is not null) setControl(replacement);
+            if (replacement is not null) setControl(host, replacement);
         }
         else if (newChild is not null)
         {
-            if (getControl() is UIElement old) Unmount(old);
+            if (getControl(host) is UIElement old) Unmount(old);
             var mounted = Mount(newChild, requestRerender);
-            if (mounted is not null) setControl(mounted);
+            if (mounted is not null) setControl(host, mounted);
         }
-        else if (newChild is null && getControl() is UIElement stale)
+        else if (newChild is null && getControl(host) is UIElement stale)
         {
             Unmount(stale);
-            clearControl();
+            setControl(host, null);
         }
     }
 
@@ -1864,9 +1871,40 @@ public sealed partial class Reconciler
     /// </summary>
     private void SchedulePostLayoutSweep(WinUI.ListViewBase listViewBase, Internal.ReactorListState list)
     {
-        if (list.PostLayoutSweep is not null || list.ShownWatch is not null || list.LoadedWatch is not null) return;
+        if (list.PostLayoutSweep is null && list.ShownWatch is null && list.LoadedWatch is null)
+            AttachPostLayoutSweep(listViewBase, list);
+    }
+
+    private void AttachPostLayoutSweep(WinUI.ListViewBase listViewBase, Internal.ReactorListState list)
+    {
         list.PostLayoutSweep = (_, _) => SweepParkedContainers(listViewBase, list);
         listViewBase.LayoutUpdated += list.PostLayoutSweep;
+    }
+
+    private void SweepOnceLoaded(WinUI.ListViewBase listViewBase, Internal.ReactorListState list)
+    {
+        RoutedEventHandler loadedWatch = null!;
+        loadedWatch = (_, _) =>
+        {
+            listViewBase.Loaded -= loadedWatch;
+            list.LoadedWatch = null;
+            SchedulePostLayoutSweep(listViewBase, list);
+        };
+        list.LoadedWatch = loadedWatch;
+        listViewBase.Loaded += loadedWatch;
+    }
+
+    private void SweepOnceShown(WinUI.ListViewBase listViewBase, Internal.ReactorListState list)
+    {
+        global::Windows.Foundation.TypedEventHandler<FrameworkElement, EffectiveViewportChangedEventArgs> shownWatch = null!;
+        shownWatch = (_, _) =>
+        {
+            listViewBase.EffectiveViewportChanged -= shownWatch;
+            list.ShownWatch = null;
+            SchedulePostLayoutSweep(listViewBase, list);
+        };
+        list.ShownWatch = shownWatch;
+        listViewBase.EffectiveViewportChanged += shownWatch;
     }
 
     /// <summary>
@@ -1893,28 +1931,12 @@ public sealed partial class Reconciler
         if (!ReferenceEquals(GetListState(listViewBase), list) || listViewBase.ItemsPanelRoot is not { } panel) return;
         if (!listViewBase.IsLoaded)
         {
-            RoutedEventHandler loadedWatch = null!;
-            loadedWatch = (_, _) =>
-            {
-                listViewBase.Loaded -= loadedWatch;
-                list.LoadedWatch = null;
-                SchedulePostLayoutSweep(listViewBase, list);
-            };
-            list.LoadedWatch = loadedWatch;
-            listViewBase.Loaded += loadedWatch;
+            SweepOnceLoaded(listViewBase, list);
             return;
         }
         if (IsCollapsedInTree(listViewBase))
         {
-            global::Windows.Foundation.TypedEventHandler<FrameworkElement, EffectiveViewportChangedEventArgs> shownWatch = null!;
-            shownWatch = (_, _) =>
-            {
-                listViewBase.EffectiveViewportChanged -= shownWatch;
-                list.ShownWatch = null;
-                SchedulePostLayoutSweep(listViewBase, list);
-            };
-            list.ShownWatch = shownWatch;
-            listViewBase.EffectiveViewportChanged += shownWatch;
+            SweepOnceShown(listViewBase, list);
             return;
         }
         NoteParkedContainerSweep();
@@ -2071,7 +2093,10 @@ public sealed partial class Reconciler
         // shifts on the same container, which is the right shape for
         // continued reordering inside one Animate block.
         var dq = global::Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-        Action attach = () =>
+        if (dq is not null) dq.TryEnqueue(global::Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Attach);
+        else Attach();
+
+        void Attach()
         {
             for (int i = 0; i < moved.Count; i++)
             {
@@ -2085,9 +2110,7 @@ public sealed partial class Reconciler
                 }
                 catch { /* best-effort */ }
             }
-        };
-        if (dq is not null) dq.TryEnqueue(global::Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => attach());
-        else attach();
+        }
     }
 
     /// <summary>

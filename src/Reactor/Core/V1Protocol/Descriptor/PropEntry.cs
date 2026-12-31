@@ -464,6 +464,7 @@ internal sealed class ReferencePropEntry<TElement, TControl, TTarget> : PropEntr
 {
     private readonly Func<TElement, Microsoft.UI.Reactor.Input.ElementRef<TTarget>?> _get;
     private readonly Action<TControl, TTarget?> _set;
+    private readonly Action<FrameworkElement, FrameworkElement?> _apply;
     private readonly int _slot;
 
     public ReferencePropEntry(
@@ -473,6 +474,7 @@ internal sealed class ReferencePropEntry<TElement, TControl, TTarget> : PropEntr
     {
         _get = get;
         _set = set;
+        _apply = (c, target) => _set((TControl)c, target as TTarget);
         _slot = slot;
     }
 
@@ -497,7 +499,7 @@ internal sealed class ReferencePropEntry<TElement, TControl, TTarget> : PropEntr
             ctrl,
             _slot,
             cell,
-            (c, target) => _set((TControl)c, target as TTarget));
+            _apply);
     }
 }
 
@@ -514,6 +516,7 @@ internal sealed class UntypedReferencePropEntry<TElement, TControl> : PropEntry<
 {
     private readonly Func<TElement, Microsoft.UI.Reactor.Input.ElementRef?> _get;
     private readonly Action<TControl, FrameworkElement?> _set;
+    private readonly Action<FrameworkElement, FrameworkElement?> _apply;
     private readonly int _slot;
 
     public UntypedReferencePropEntry(
@@ -523,6 +526,7 @@ internal sealed class UntypedReferencePropEntry<TElement, TControl> : PropEntry<
     {
         _get = get;
         _set = set;
+        _apply = (c, target) => _set((TControl)c, target);
         _slot = slot;
     }
 
@@ -546,7 +550,7 @@ internal sealed class UntypedReferencePropEntry<TElement, TControl> : PropEntry<
             ctrl,
             _slot,
             _get(el),
-            (c, target) => _set((TControl)c, target));
+            _apply);
     }
 }
 
@@ -564,6 +568,7 @@ internal sealed class ReferenceListPropEntry<TElement, TControl, TTarget> : Prop
 {
     private readonly Func<TElement, IReadOnlyList<Microsoft.UI.Reactor.Input.ElementRef<TTarget>>?> _get;
     private readonly Action<TControl, IReadOnlyList<TTarget>> _apply;
+    private readonly Action<FrameworkElement> _clear;
     private readonly int _slot;
 
     public ReferenceListPropEntry(
@@ -573,6 +578,7 @@ internal sealed class ReferenceListPropEntry<TElement, TControl, TTarget> : Prop
     {
         _get = get;
         _apply = apply;
+        _clear = c => _apply((TControl)c, Array.Empty<TTarget>());
         _slot = slot;
     }
 
@@ -606,7 +612,7 @@ internal sealed class ReferenceListPropEntry<TElement, TControl, TTarget> : Prop
             _slot,
             cells,
             c => ApplyResolved((TControl)c, el),
-            clearTarget: c => _apply((TControl)c, Array.Empty<TTarget>()));
+            clearTarget: _clear);
     }
 
     private void ApplyResolved(TControl ctrl, TElement el)
@@ -796,7 +802,7 @@ internal sealed class HandCodedControlledPropEntry<TElement, TControl, TPayload,
         if (_valueDiffEcho)
             WriteArmed(ctrl, newEl, nv);
         else
-            ReactorBinding.WriteSuppressed(ctrl, () => _set(ctrl, nv));
+            ReactorBinding.WriteSuppressed(ctrl, _set, nv);
     }
 
     // §8 value-diff write. The hand-written trampoline consumes the arm on the
@@ -935,7 +941,7 @@ internal sealed class CoercingOneWayPropEntry<TElement, TControl, TValue> : Prop
         if (_comparer.Equals(_get(oldEl), nv)) return;
 
         if (_coercesController(ctrl, nv))
-            ReactorBinding.WriteSuppressed(ctrl, () => _set(ctrl, nv));
+            ReactorBinding.WriteSuppressed(ctrl, _set, nv);
         else
             _set(ctrl, nv);
     }

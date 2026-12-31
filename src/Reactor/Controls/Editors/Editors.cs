@@ -30,7 +30,7 @@ public static class Editors
         int? maxLength = null)
         => (value, onChange) =>
         {
-            var el = TextBox((string?)value ?? string.Empty, s => onChange(s), placeholderText: placeholderText);
+            var el = TextBox((string?)value ?? string.Empty, onChange, placeholderText: placeholderText);
             return maxLength is { } max
                 ? el.Set(tb => tb.MaxLength = max)
                 : el;

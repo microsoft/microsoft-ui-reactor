@@ -1007,7 +1007,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
                 if (_renderExited is { } exited)
                 {
                     _renderExited = null;
-                    _dispatcherQueue.TryEnqueue(() => exited());
+                    _dispatcherQueue.TryEnqueue(new DispatcherQueueHandler(exited));
                 }
             }
         }

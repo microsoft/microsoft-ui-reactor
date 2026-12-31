@@ -44,13 +44,14 @@ public class PropertyGridComponent : Component<PropertyGridElement>
         var (_, forceRender) = UseReducer(false);
         var trackerRef = UseRef<ObservableTreeTracker?>(null);
         var inpc = target as INotifyPropertyChanged;
-        Context.UseRenderEffect(() =>
+        Context.UseRenderEffectWith((inpc, forceRender, trackerRef), static state =>
         {
-            if (inpc is null) return () => { };
+            var (inpc, forceRender, trackerRef) = state;
+            if (inpc is null) return static () => { };
             var tracker = new ObservableTreeTracker(() => forceRender(v => !v));
             trackerRef.Current = tracker;
             tracker.SyncSubscriptions(inpc);
-            return () => tracker.Dispose();
+            return tracker.Dispose;
         }, target);
 
         var meta = registry.Resolve(target.GetType());

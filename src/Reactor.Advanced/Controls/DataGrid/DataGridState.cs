@@ -673,7 +673,7 @@ public class DataGridState<T>
     /// </remarks>
     public void ToggleSort(string field, bool additive = false)
     {
-        var existing = _sorts.FindIndex(s => s.Field == field);
+        var existing = IndexOfSort(field);
 
         if (!additive)
         {
@@ -712,6 +712,15 @@ public class DataGridState<T>
         StateChanged?.Invoke();
     }
 
+    private int IndexOfSort(string field)
+    {
+        for (int i = 0; i < _sorts.Count; i++)
+        {
+            if (_sorts[i].Field == field) return i;
+        }
+        return -1;
+    }
+
     // Rebuilds the field -> direction map from _sorts. ToggleSort keeps at most one descriptor
     // per field, so last-write-wins here matches the prior FirstOrDefault(field).Direction.
     private void BumpSortVersion()
@@ -740,7 +749,7 @@ public class DataGridState<T>
     /// </remarks>
     public void SetFilter(FilterDescriptor filter)
     {
-        _filters.RemoveAll(f => f.Field == filter.Field);
+        RemoveFilter(filter.Field);
         _filters.Add(filter);
         BumpFilterVersion();
         StateChanged?.Invoke();
@@ -749,11 +758,23 @@ public class DataGridState<T>
     /// <summary>Remove the filter for a column.</summary>
     public void ClearFilter(string field)
     {
-        if (_filters.RemoveAll(f => f.Field == field) > 0)
+        if (RemoveFilter(field))
         {
             BumpFilterVersion();
             StateChanged?.Invoke();
         }
+    }
+
+    private bool RemoveFilter(string field)
+    {
+        var removed = false;
+        for (var i = _filters.Count - 1; i >= 0; i--)
+        {
+            if (_filters[i].Field != field) continue;
+            _filters.RemoveAt(i);
+            removed = true;
+        }
+        return removed;
     }
 
     /// <summary>Remove all filters.</summary>
@@ -1232,8 +1253,15 @@ public class DataGridState<T>
         if (_rowPointerHandlerCache.TryGetValue(key, out var cached)) return cached;
         if (_rowPointerHandlerCache.Count >= StabilizedHandlerCacheCap) _rowPointerHandlerCache.Clear();
 
-        var capturedKey = key;
-        Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> handler = (sender, e) =>
+        var handler = CreateRowPointerHandler(key);
+        _rowPointerHandlerCache[key] = handler;
+        return handler;
+    }
+
+    // The three Create*Handler methods stay out of the Get*Handler methods because C# allocates
+    // the closure when the method starts, which would be before the cache lookup.
+    private Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> CreateRowPointerHandler(RowKey key) =>
+        (sender, e) =>
         {
             var props = e.GetCurrentPoint(null).Properties;
             if (!props.IsLeftButtonPressed) return;
@@ -1243,13 +1271,9 @@ public class DataGridState<T>
             var shift = mods.HasFlag(global::Windows.System.VirtualKeyModifiers.Shift);
             Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
             {
-                InvokeRowPointerClick(capturedKey, ctrl, shift);
+                InvokeRowPointerClick(key, ctrl, shift);
             });
         };
-
-        _rowPointerHandlerCache[key] = handler;
-        return handler;
-    }
 
     /// <summary>
     /// The resolved row-click action behind <see cref="GetRowPointerHandler"/>, split out so the
@@ -1298,18 +1322,19 @@ public class DataGridState<T>
         if (_expandHandlerCache.TryGetValue(key, out var cached)) return cached;
         if (_expandHandlerCache.Count >= StabilizedHandlerCacheCap) _expandHandlerCache.Clear();
 
-        var capturedKey = key;
-        Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs> handler = (_, _) =>
-        {
-            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
-            {
-                ToggleRowExpansion(capturedKey);
-            });
-        };
-
+        var handler = CreateExpandHandler(key);
         _expandHandlerCache[key] = handler;
         return handler;
     }
+
+    private Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs> CreateExpandHandler(RowKey key) =>
+        (_, _) =>
+        {
+            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+            {
+                ToggleRowExpansion(key);
+            });
+        };
 
     /// <summary>
     /// Reference-stable click-to-edit <c>.OnTapped</c> handler for the cell at
@@ -1325,19 +1350,19 @@ public class DataGridState<T>
         if (_cellEditHandlerCache.TryGetValue(cacheKey, out var cached)) return cached;
         if (_cellEditHandlerCache.Count >= StabilizedHandlerCacheCap) _cellEditHandlerCache.Clear();
 
-        var capturedKey = key;
-        var capturedColumn = columnName;
-        Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs> handler = (sender, e) =>
-        {
-            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
-            {
-                InvokeCellEditClick(capturedKey, capturedColumn);
-            });
-        };
-
+        var handler = CreateCellEditHandler(key, columnName);
         _cellEditHandlerCache[cacheKey] = handler;
         return handler;
     }
+
+    private Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs> CreateCellEditHandler(RowKey key, string columnName) =>
+        (sender, e) =>
+        {
+            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+            {
+                InvokeCellEditClick(key, columnName);
+            });
+        };
 
     /// <summary>
     /// The resolved click-to-edit action behind <see cref="GetCellEditHandler"/>, split out so the
@@ -1547,7 +1572,11 @@ public class DataGridState<T>
         if (!_isRowEditing || _rowEditValues is null) return false;
 
         var values = _rowEditValues;
-        return _columns.Any(col => values.ContainsKey(col.Name) && IsColumnVisible(col.Name));
+        foreach (var col in _columns)
+        {
+            if (values.ContainsKey(col.Name) && IsColumnVisible(col.Name)) return true;
+        }
+        return false;
     }
 
     /// <summary>

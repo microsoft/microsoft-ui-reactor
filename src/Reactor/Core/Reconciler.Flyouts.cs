@@ -296,21 +296,26 @@ public sealed partial class Reconciler
             }
             if (splitButton.Flyout is { IsOpen: true } closing && !ReferenceEquals(closing, next))
             {
-                var seat = new PendingSeat { Next = next };
-                OverlaysOf(fe).Seat = seat;
-                closing.Closed += OnClosed;
-                closing.Hide();
+                SeatFlyoutAfterClose(splitButton, closing, next);
                 return;
-
-                void OnClosed(object? sender, object args)
-                {
-                    closing.Closed -= OnClosed;
-                    if (_overlayAnchors.TryGetValue(fe, out var current) && ReferenceEquals(current.Seat, seat)) current.Seat = null;
-                    if (ReferenceEquals(splitButton.Flyout, closing)) RestoreFlyoutSlot(fe, seat.Next);
-                }
             }
         }
         RestoreFlyoutSlot(fe, next);
+    }
+
+    private void SeatFlyoutAfterClose(WinUI.SplitButton splitButton, WinPrim.FlyoutBase closing, WinPrim.FlyoutBase? next)
+    {
+        var seat = new PendingSeat { Next = next };
+        OverlaysOf(splitButton).Seat = seat;
+        closing.Closed += OnClosed;
+        closing.Hide();
+
+        void OnClosed(object? sender, object args)
+        {
+            closing.Closed -= OnClosed;
+            if (_overlayAnchors.TryGetValue(splitButton, out var current) && ReferenceEquals(current.Seat, seat)) current.Seat = null;
+            if (ReferenceEquals(splitButton.Flyout, closing)) RestoreFlyoutSlot(splitButton, seat.Next);
+        }
     }
 
     /// <summary>The flyout in the slot, or the one that will be once the flyout closing there has closed.</summary>

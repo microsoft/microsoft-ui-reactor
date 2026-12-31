@@ -120,7 +120,7 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
         cancellationToken.ThrowIfCancellationRequested();
         lock (_lock)
         {
-            var index = _items.FindIndex(x => _getRowKey(x).Equals(key));
+            var index = IndexOfKeyLocked(key);
             if (index < 0) throw new KeyNotFoundException($"Row key '{key}' not found.");
             _items[index] = item;
         }
@@ -132,11 +132,18 @@ public class ListDataSource<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
         cancellationToken.ThrowIfCancellationRequested();
         lock (_lock)
         {
-            var index = _items.FindIndex(x => _getRowKey(x).Equals(key));
+            var index = IndexOfKeyLocked(key);
             if (index < 0) throw new KeyNotFoundException($"Row key '{key}' not found.");
             _items.RemoveAt(index);
         }
         return Task.CompletedTask;
+    }
+
+    private int IndexOfKeyLocked(RowKey key)
+    {
+        for (int i = 0; i < _items.Count; i++)
+            if (_getRowKey(_items[i]).Equals(key)) return i;
+        return -1;
     }
 
     // ── Filter application ──────────────────────────────────────

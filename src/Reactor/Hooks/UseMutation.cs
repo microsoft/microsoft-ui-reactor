@@ -127,7 +127,7 @@ public static class UseMutationExtensions
         var state = stateRef.Current ??= new MutationHookState<TInput, TResult>(
             cache: cache,
             dispatcher: dispatcher ?? TryCaptureCurrentDispatcher(),
-            requestRerender: () => rerenderTick(n => n + 1));
+            requestRerender: UseResourceExtensions.RerenderBy(rerenderTick));
 
         // Refresh per-render parameters — mutator lambdas close over props/state, and
         // callers expect the latest closure to win. The hook's identity (state, in-flight
@@ -135,7 +135,7 @@ public static class UseMutationExtensions
         state.Mutator = mutator;
         state.Options = options;
 
-        ctx.UseRenderEffect(() => () => state.Dispose());
+        ctx.UseRenderEffectWith(state, static state => state.Dispose);
 
         return state.Handle;
     }

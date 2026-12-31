@@ -702,10 +702,9 @@ internal static class OverlayLifecycle
         MenuCommandFactory.UpdateAppBarItems(cb.PrimaryCommands, n.PrimaryCommands, reconciler);
         MenuCommandFactory.UpdateAppBarItems(cb.SecondaryCommands, n.SecondaryCommands, reconciler);
 
-        reconciler.ReconcileChild(o.Content, n.Content,
-            () => cb.Content as UIElement,
-            c => cb.Content = c,
-            () => cb.Content = null,
+        reconciler.ReconcileChild(o.Content, n.Content, cb,
+            static bar => bar.Content as UIElement,
+            static (bar, content) => bar.Content = content,
             requestRerender);
 
         Reconciler.SetElementTag(cb, n);
@@ -1003,7 +1002,11 @@ internal static class OverlayLifecycle
             flyout.ShowAt(target);
             return;
         }
+        ShowFlyoutOnceLoaded(target, flyout, stillRequestingOpen);
+    }
 
+    private static void ShowFlyoutOnceLoaded(FrameworkElement target, WinPrim.FlyoutBase flyout, Func<Element?, bool> stillRequestingOpen)
+    {
         void OnLoaded(object sender, RoutedEventArgs e)
         {
             target.Loaded -= OnLoaded;

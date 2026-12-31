@@ -335,6 +335,11 @@ public sealed partial class Reconciler
             ApplyMoveAnimationsRepeater(repeater, movedRows, ambient.Kind);
     }
 
+    // Its own method, so only a mount allocates the handler's closure.
+    private void SubscribeContainerContentChanging(WinUI.ListViewBase lvb, Action requestRerender)
+        => lvb.ContainerContentChanging += (sender, args) =>
+            HandleTemplatedContainerContentChanging(sender, args, requestRerender);
+
     private void BindListViewBaseErasedKeyedItems(
         WinUI.ListViewBase lvb,
         IKeyedItemSource source,
@@ -345,8 +350,7 @@ public sealed partial class Reconciler
         {
             CaptureContextForHost(lvb);
             lvb.ItemTemplate = SharedContentControlTemplate.Value;
-            lvb.ContainerContentChanging += (sender, args) =>
-                HandleTemplatedContainerContentChanging(sender, args, requestRerender);
+            SubscribeContainerContentChanging(lvb, requestRerender);
 
             // §14 Phase 3 close-out: SelectionChanged + ItemClick wired
             // here once on Mount. Trampolines re-fetch the live element on
@@ -504,8 +508,7 @@ public sealed partial class Reconciler
             // ambient-enter animation) come for free.
             CaptureContextForHost(lvb);
             lvb.ItemTemplate = SharedContentControlTemplate.Value;
-            lvb.ContainerContentChanging += (sender, args) =>
-                HandleTemplatedContainerContentChanging(sender, args, requestRerender);
+            SubscribeContainerContentChanging(lvb, requestRerender);
 
             var state = BuildListStateForItems(items, keySelector, lvb, attribution);
             SetListState(lvb, state);

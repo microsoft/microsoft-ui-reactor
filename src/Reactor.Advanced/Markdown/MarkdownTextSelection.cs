@@ -83,10 +83,9 @@ public static class MarkdownTextSelection
             MaxWidth = null, MaxHeight = null,
             HorizontalAlignment = null, VerticalAlignment = null, IsVisible = null,
         };
-        var placements = content.Attached?.Where(p => p.Value is
-            GridAttached or CanvasAttached or FlexAttached or WrapGridAttached).ToDictionary(p => p.Key, p => p.Value);
+        var placements = content.Attached?.Where(p => IsPlacement(p.Value)).ToDictionary(p => p.Key, p => p.Value);
         var remaining = placements is null || placements.Count == 0 ? content.Attached :
-            content.Attached!.Where(p => !placements.ContainsKey(p.Key)).ToDictionary(p => p.Key, p => p.Value);
+            content.Attached!.Where(p => !IsPlacement(p.Value)).ToDictionary(p => p.Key, p => p.Value);
         if (outer == new LayoutModifiers()) outer = null;
         if (outer is null && content.Key is null && placements is not { Count: > 0 })
             return new MarkdownSelectionElement(content, role);
@@ -104,6 +103,9 @@ public static class MarkdownTextSelection
             Attached = placements is { Count: > 0 } ? placements : null,
         };
     }
+
+    private static bool IsPlacement(object value) =>
+        value is GridAttached or CanvasAttached or FlexAttached or WrapGridAttached;
 }
 
 internal enum SelectionRole { Scope, Surface, Visibility }
@@ -413,10 +415,7 @@ internal sealed class MarkdownSelectionDocument
             text.Append(part.Text);
         }
         var value = text.ToString();
-        bool changed = value != Text || next.Count != Entries.Count ||
-            next.Where((entry, i) => i >= Entries.Count || !ReferenceEquals(entry.Identity, Entries[i].Identity)
-                || entry.Text != Entries[i].Text || entry.Separator != Entries[i].Separator).Any();
-        if (!changed) return false;
+        if (value == Text && HasSameEntries(next)) return false;
         bool textChanged = Text != value;
         bool resetSelection = textChanged && (Anchor != 0 || Caret != 0) && !RetainsText(next);
         int anchor = resetSelection ? 0 : Remap(Anchor, next, value.Length);
@@ -429,6 +428,19 @@ internal sealed class MarkdownSelectionDocument
         Anchor = Math.Clamp(anchor, 0, Text.Length);
         Caret = Math.Clamp(caret, 0, Text.Length);
         Changed?.Invoke(textChanged, selectionChanged);
+        return true;
+    }
+
+    private bool HasSameEntries(List<Entry> next)
+    {
+        if (next.Count != Entries.Count) return false;
+        for (int i = 0; i < next.Count; i++)
+        {
+            Entry current = Entries[i], entry = next[i];
+            if (!ReferenceEquals(entry.Identity, current.Identity) ||
+                entry.Text != current.Text || entry.Separator != current.Separator)
+                return false;
+        }
         return true;
     }
 
@@ -470,9 +482,12 @@ internal sealed class MarkdownSelectionDocument
     {
         var old = EntryAt(offset);
         if (old is null) return Math.Min(offset, length);
-        var replacement = next.FirstOrDefault(e => ReferenceEquals(e.Identity, old.Identity));
-        if (replacement is null) return Math.Min(offset, length);
-        return replacement.Start + RemapLocalOffset(offset - old.Start, old.Text, replacement.Text);
+        foreach (var replacement in next)
+        {
+            if (ReferenceEquals(replacement.Identity, old.Identity))
+                return replacement.Start + RemapLocalOffset(offset - old.Start, old.Text, replacement.Text);
+        }
+        return Math.Min(offset, length);
     }
 
     internal static int RemapLocalOffset(int local, string oldText, string newText, bool followsInsertion = false)

@@ -28,8 +28,10 @@ public static class UseDrawCommandHook
         ArgumentNullException.ThrowIfNull(draw);
         ArgumentNullException.ThrowIfNull(deps);
 
-        return ctx.UseMemo(
-            () => new Action<CanvasDrawingSession, CanvasDrawEventArgs>((session, args) => draw(session, args, state)),
-            deps);
+        return ctx.UseMemoWithDeps((state, draw), static s => BindState(s.draw, s.state), deps);
     }
+
+    private static Action<CanvasDrawingSession, CanvasDrawEventArgs> BindState<TState>(
+        Action<CanvasDrawingSession, CanvasDrawEventArgs, TState> draw, TState state) =>
+        (session, args) => draw(session, args, state);
 }

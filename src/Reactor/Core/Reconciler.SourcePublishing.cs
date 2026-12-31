@@ -370,6 +370,7 @@ public sealed partial class Reconciler
             }
         }
 
+        Action<UIElement> pushChild = Push;
         Push(root);
         while (pending.Count > 0)
         {
@@ -439,16 +440,16 @@ public sealed partial class Reconciler
             if (node is not UIElement ui) continue;
             // Logical children too: content a control template has not realized yet (a closed
             // flyout's Button content, a collapsed pane slot) is not in the visual tree.
-            ForEachReactorChildControl(ui, child => Push(child));
+            ForEachReactorChildControl(ui, pushChild, static (child, push) => { push(child); return true; });
             // Inline UI in a RichTextBlock document lives in its blocks, not its visual tree.
             if (ui is WinUI.RichTextBlock richText)
-                VisitInlineUIChildren(richText, child => Push(child));
+                VisitInlineUIChildren(richText, pushChild);
             // A target-wrapping decorator (Flyout(NavigationView(...), ...)) shares
             // its target's control; the control's children are still the target's.
             if (ui is FrameworkElement tagged && GetMountedElement(tagged) is Element taggedElement
                 && global::Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.UnwrapDecorators(taggedElement) is { } hostElement
                 && _v1Handlers.TryGet(hostElement.GetType(), out var entry) && entry is IV1ChildEnumerator children)
-                children.VisitLiveChildren(ui, child => Push(child));
+                children.VisitLiveChildren(ui, pushChild);
             if (ui is WinUI.ItemsControl items)
             {
                 foreach (var item in items.Items)

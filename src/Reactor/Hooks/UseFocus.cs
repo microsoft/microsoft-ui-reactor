@@ -226,7 +226,11 @@ public static class FocusExtensions
             control.Focus(FocusState.Programmatic);
             return;
         }
+        FocusOnceLoaded(control);
+    }
 
+    private static void FocusOnceLoaded(Microsoft.UI.Xaml.Controls.Control control)
+    {
         Microsoft.UI.Xaml.RoutedEventHandler? handler = null;
         handler = (_, _) =>
         {

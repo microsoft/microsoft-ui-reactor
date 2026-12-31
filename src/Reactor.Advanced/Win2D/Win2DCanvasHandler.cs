@@ -49,13 +49,11 @@ public sealed class Win2DCanvasHandler : IElementHandler<Win2DCanvasElement, Can
     public void Update(UpdateContext ctx, Win2DCanvasElement oldEl, Win2DCanvasElement newEl, CanvasControl ctrl)
     {
         Reconciler.SetElementTag(ctrl, newEl);
-        var bind = ctx.BindFor(ctrl, newEl);
-
         // UseSharedDevice is fixed at mount; toggling it on a live control can crash (see guard).
         Win2DSharedDeviceGuard.EnsureUseSharedDeviceUnchanged(oldEl.UseSharedDevice, newEl.UseSharedDevice);
 
         if (ctrl.ClearColor != newEl.ClearColor)
-            bind.WriteSuppressed(() => ctrl.ClearColor = newEl.ClearColor);
+            ReactorBinding.WriteSuppressed(ctrl, static (c, color) => c.ClearColor = color, newEl.ClearColor);
 
         // Value-equality on RedrawKey — boxed primitives (int, enum, etc.) compare by reference
         // when boxed across renders, so ReferenceEquals would invalidate on every parent re-render

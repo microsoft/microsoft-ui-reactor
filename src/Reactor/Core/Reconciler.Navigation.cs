@@ -96,7 +96,11 @@ public sealed partial class Reconciler
                 hooks.Add(hook);
         }
 
-        ForEachReactorChildControl(control, child => CollectLifecycleHooksRecursive(child, hooks));
+        ForEachReactorChildControl(control, (Self: this, Hooks: hooks), static (child, s) =>
+        {
+            s.Self.CollectLifecycleHooksRecursive(child, s.Hooks);
+            return true;
+        });
     }
 
     /// <summary>
@@ -167,10 +171,10 @@ public sealed partial class Reconciler
             if (ctx.IsCancelled) return;
         }
 
-        ForEachReactorChildControl(root, child =>
+        ForEachReactorChildControl(root, (Self: this, Context: ctx), static (child, s) =>
         {
-            InvokeNavigatingFrom(child, ctx);
-            return !ctx.IsCancelled;
+            s.Self.InvokeNavigatingFrom(child, s.Context);
+            return !s.Context.IsCancelled;
         });
     }
 }

@@ -212,7 +212,7 @@ public sealed partial class Reconciler
             UnmountInlineUIChildren(rtb);
         }
 
-        ForEachReactorChildControl(control, UnmountRecursive);
+        UnmountReactorChildren(control);
     }
 
     private static void CleanupElementChainForUnmount(FrameworkElement control)
@@ -401,7 +401,7 @@ public sealed partial class Reconciler
         var outerSkip = _isolatedTeardownSkip;
         if (outerSkip is not null) track.UnionWith(outerSkip);
         _isolatedTeardownSkip = track;
-        try { ForEachReactorChildControl(control, UnmountRecursive); }
+        try { UnmountReactorChildren(control); }
         finally { _isolatedTeardownSkip = outerSkip; }
         return false;
     }
@@ -448,7 +448,7 @@ public sealed partial class Reconciler
     // visual tree. Navigation must see those slots without forcing template/layout.
     internal void VisitMountedChildControls(UIElement control, Action<UIElement> visit)
     {
-        ForEachReactorChildControl(control, visit);
+        ForEachReactorChildControl(control, visit, static (child, action) => { action(child); return true; });
         if (GetMountedElement(control) is { } element
             && global::Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.UnwrapDecorators(element) is { } hostElement
             && _v1Handlers.TryGet(hostElement.GetType(), out var entry)
@@ -456,8 +456,8 @@ public sealed partial class Reconciler
             children.VisitLiveChildren(control, visit);
     }
 
-    private static void ForEachReactorChildControl(UIElement control, Action<UIElement> visit)
-        => ForEachReactorChildControl(control, child => { visit(child); return true; });
+    private void UnmountReactorChildren(UIElement control)
+        => ForEachReactorChildControl(control, this, static (child, self) => { self.UnmountRecursive(child); return true; });
 
     /// <summary>
     /// Best-effort release of the retained wrappers in a tree a host drops without unmounting
@@ -481,23 +481,28 @@ public sealed partial class Reconciler
                 state.Wrapper = null;
                 state.CommandBarFlyoutCommands = null;
             }
-            ForEachReactorChildControl(control, Release);
+            ForEachReactorChildControl(control, 0, static (child, _) => { Release(child); return true; });
         }
     }
 
-    /// <summary>Whether <see cref="ForEachReactorChildControl(UIElement, Func{UIElement, bool})"/> visits
+    /// <summary>Whether <see cref="ForEachReactorChildControl{TState}(UIElement, TState, Func{UIElement, TState, bool})"/> visits
     /// the content or named slots Reactor fills on this control type.</summary>
     internal static bool ChildWalkReachesContent(Type controlType)
         => controlType == typeof(WinUI.Border) || controlType == typeof(WinUI.ScrollViewer)
             || controlType == typeof(WinUI.Viewbox) || controlType == typeof(WinUI.SplitView)
             || controlType == typeof(global::Microsoft.UI.Reactor.Accessibility.SemanticPanel);
 
-    private static void ForEachReactorChildControl(UIElement control, Func<UIElement, bool> visit)
+    /// <summary>
+    /// Calls <paramref name="visit"/> with <paramref name="state"/> for each child until it returns
+    /// false. Returns false when it did. The state is passed separately so a walk over the whole
+    /// tree doesn't allocate a closure per control.
+    /// </summary>
+    private static bool ForEachReactorChildControl<TState>(UIElement control, TState state, Func<UIElement, TState, bool> visit)
     {
         if (control is WinUI.Panel panel)
         {
             foreach (var child in panel.Children)
-                if (!visit(child)) return;
+                if (!visit(child, state)) return false;
         }
         else if (control is WinUI.ItemsRepeater repeater)
         {
@@ -506,21 +511,21 @@ public sealed partial class Reconciler
             int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(repeater);
             for (int i = 0; i < count; i++)
             {
-                if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(repeater, i) is UIElement child && !visit(child))
-                    return;
+                if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(repeater, i) is UIElement child && !visit(child, state))
+                    return false;
             }
         }
         else if (control is WinUI.Border border && border.Child is not null)
         {
-            visit(border.Child);
+            return visit(border.Child, state);
         }
         else if (control is WinUI.ScrollViewer sv && sv.Content is UIElement svChild)
         {
-            visit(svChild);
+            return visit(svChild, state);
         }
         else if (control is WinUI.UserControl uc && uc.Content is UIElement ucChild)
         {
-            visit(ucChild);
+            return visit(ucChild, state);
         }
         // Named-slot / single-content hosts that are NOT Panel/Border/ScrollViewer/
         // UserControl/ContentControl still host reactor children through their own
@@ -535,17 +540,18 @@ public sealed partial class Reconciler
         // ChildWalkReachesContent must agree with the arms below.
         else if (control is WinUI.SplitView splitView)
         {
-            if (splitView.Content is UIElement splitContent && !visit(splitContent)) return;
-            if (splitView.Pane is UIElement splitPane && !visit(splitPane)) return;
+            if (splitView.Content is UIElement splitContent && !visit(splitContent, state)) return false;
+            if (splitView.Pane is UIElement splitPane && !visit(splitPane, state)) return false;
         }
         else if (control is WinUI.Viewbox viewbox && viewbox.Child is UIElement viewboxChild)
         {
-            visit(viewboxChild);
+            return visit(viewboxChild, state);
         }
         else if (control is WinUI.ContentControl cc && cc.Content is UIElement ccChild)
         {
-            visit(ccChild);
+            return visit(ccChild, state);
         }
+        return true;
     }
 
     /// <summary>
@@ -604,7 +610,7 @@ public sealed partial class Reconciler
         (repeater.ItemTemplate as IRowFactory)?.StopRealizing();
         // Copied, because a cleanup may change the repeater's children.
         var rows = new List<UIElement>();
-        ForEachReactorChildControl(repeater, rows.Add);
+        ForEachReactorChildControl(repeater, rows, static (child, list) => { list.Add(child); return true; });
         foreach (var row in rows)
             UnmountChild(row);
     }
@@ -821,7 +827,11 @@ public sealed partial class Reconciler
 
         // Recurse into children. The shared child walk includes ItemsRepeater,
         // so pooled removals now tear down realized LazyStack rows too.
-        ForEachReactorChildControl(control, child => UnmountAndCollect(child, toPool));
+        ForEachReactorChildControl(control, (Self: this, ToPool: toPool), static (child, s) =>
+        {
+            s.Self.UnmountAndCollect(child, s.ToPool);
+            return true;
+        });
         if (control is WinUI.ContentControl cc && cc.Content is UIElement)
         {
             cc.Content = null; // Detach so pooled child has no parent
