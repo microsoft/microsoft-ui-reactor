@@ -388,12 +388,20 @@ transition policy runs **before** setters and modifier writes, both releases and
 `ClearRemovedTransformModifiers` already releases departing transforms early. The same applies to the
 reduced-motion gate. That also gives XAML parity for attach-and-write in one reconcile (F3b, F3c). On
 mount the order stays as it is (modifiers, then transitions), so a declared initial value should not
-animate in. That covers every layer sharing the control: what an element inside a keyed `Memo` or flyout
-decorator declares about motion starts after the outermost layer has written its modifiers.
-A wrapper's `.OnMount` still runs after the motion under it started, so what the callback writes replaces it. That's unmeasured, though. Every spike probe attached the transition before writing, and
+animate in. That's unmeasured, though. Every spike probe attached the transition before writing, and
 Reactor's mount writes first. Layer V adds a write-then-attach probe (in the same tick, before entering
 the tree) for both XAML on `main` and the compositor path. If they differ, it gets a §9 row before
 layer 2 lands. §12 tests removal and addition together with a value change in the same reconcile.
+(§5.7 has the result: the initial value jumps.)
+
+**Layers sharing a control.** A keyed `Memo` or flyout decorator writes its modifiers on the control its
+target already mounted. So on mount, and when an update replaces the target, what the target and the
+layers over it declare about motion waits until the outermost layer has written its modifiers, then
+starts innermost first. Flyout content is another control and doesn't wait. A wrapper's `.OnMount` is the
+exception: the motion under that wrapper starts just before the callback, so what the callback writes
+replaces it (#1682). When that wrapper isn't the outermost layer, the modifiers further out are written
+after that motion started and can still disturb it. The callback isn't delayed instead, because its
+writes would then override the outer modifiers.
 
 ## §7 Pooling elements whose visual was taken
 

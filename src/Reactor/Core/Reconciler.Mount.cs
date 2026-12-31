@@ -90,11 +90,12 @@ public sealed partial class Reconciler
         // A keyed Memo or flyout decorator mounts what it wraps one layer deeper on the same
         // control; anything else starts the elements it mounts at depth 0 (see FlyoutLayer).
         int sharedLayerDepth = _sharedLayerDepth;
-        bool wrapsSharedLayer = WrapsSharedLayer(element);
-        _sharedLayerDepth = wrapsSharedLayer ? sharedLayerDepth + 1 : 0;
-        // The outermost layer of a chain collects the motion of the layers it wraps.
+        _sharedLayerDepth = WrapsSharedLayer(element) ? sharedLayerDepth + 1 : 0;
+        // The outermost layer on a control collects the motion of the layers it wraps.
+        bool motionWaits = _motionWaits;
+        _motionWaits = false;
         var outerPendingMotion = _pendingMotion;
-        if (wrapsSharedLayer && sharedLayerDepth == 0) _pendingMotion = null;
+        if (!motionWaits) _pendingMotion = null;
         try
         {
         // The innermost element being mounted owns any virtualized-host context capture
@@ -272,10 +273,10 @@ public sealed partial class Reconciler
             && ReferenceEquals(wrappedMemo.DecoratorElement, element))
             wrappedMemo.MemoWrapsDecorator = false;
 
-        // Inside a keyed Memo or flyout decorator, the layers above still have modifiers to write on this
-        // control, so motion waits for them. A layer without motion joins a waiting chain too, and so does
-        // one whose .OnMount already started the chain, because it has to shift the claims made under it.
-        if (sharedLayerDepth > 0)
+        // The layers above a shared target still have modifiers to write on this control, so motion waits
+        // for them. A layer without motion joins a waiting chain too, and so does one whose .OnMount
+        // already started the chain, because it has to shift the claims made under it.
+        if (motionWaits)
         {
             if (control is not null && (DeclaresMotion(element) || _pendingMotion is { Count: > 0 }
                 || _lastClaimFrame > mountFrame))
@@ -283,7 +284,7 @@ public sealed partial class Reconciler
         }
         else
         {
-            if (wrapsSharedLayer) StartPendingMotion();
+            StartPendingMotion();
             if (control is not null)
                 StartMountMotion(new(control, element, mountFrame, staggerIdx, staggerDly));
         }
@@ -297,7 +298,7 @@ public sealed partial class Reconciler
         {
             _reconcilingElement = prevReconcilingElement;
             _sharedLayerDepth = sharedLayerDepth;
-            if (wrapsSharedLayer && sharedLayerDepth == 0) _pendingMotion = outerPendingMotion;
+            if (!motionWaits) _pendingMotion = outerPendingMotion;
             _rentContext = outerRent;
             visualLaneRental = _visualLaneRental;
             _visualLaneRental = outerVisualLaneRental;
@@ -326,11 +327,37 @@ public sealed partial class Reconciler
     }
 
     /// <summary>A mounted layer whose animations wait for the layers sharing its control.</summary>
-    private readonly record struct MountMotion(UIElement Control, Element Element, int Frame, int StaggerIndex, TimeSpan StaggerDelay);
+    /// <remarks>
+    /// <c>Replaced</c> marks a layer whose update got a new control from the layers it wraps.
+    /// <c>Frame</c> is then the last mount frame before that update.
+    /// </remarks>
+    private readonly record struct MountMotion(UIElement Control, Element Element, int Frame, int StaggerIndex,
+        TimeSpan StaggerDelay, bool Replaced = false);
 
-    // The motion of the layers inside the keyed Memo or flyout decorator being mounted or updated,
+    // The motion of the layers under the outermost layer of the control being mounted or updated,
     // innermost first. Null when none declared any.
     private List<MountMotion>? _pendingMotion;
+
+    // Set for the next Mount or Update, which consumes it: a layer above shares its control. Flyout
+    // content never sets it, so its motion starts with its own mount.
+    private bool _motionWaits;
+
+    /// <summary>
+    /// Mounts the element a keyed <c>Memo</c> or flyout decorator wraps. Its motion starts once the
+    /// outermost layer on the control has written its modifiers.
+    /// </summary>
+    internal UIElement? MountSharedTarget(Element target, Action requestRerender)
+    {
+        _motionWaits = true;
+        return Mount(target, requestRerender);
+    }
+
+    /// <summary>Updates the element a keyed <c>Memo</c> or flyout decorator wraps, see <see cref="MountSharedTarget"/>.</summary>
+    internal UIElement? UpdateSharedTarget(Element oldTarget, Element newTarget, UIElement control, Action requestRerender)
+    {
+        _motionWaits = true;
+        return Update(oldTarget, newTarget, control, requestRerender);
+    }
 
     private static bool DeclaresMotion(Element element) =>
         element.ImplicitTransitions is not null || element.ThemeTransitions is not null
@@ -347,35 +374,24 @@ public sealed partial class Reconciler
     }
 
     /// <summary>
-    /// Starts the waiting motion of the layers under a wrapper before the wrapper's <c>.OnMount</c>
-    /// runs, so what the callback writes replaces that motion (#1682). Other controls (a flyout's
-    /// content mounts while its target waits) keep waiting.
-    /// </summary>
-    private void StartPendingMotionBeforeCallback(UIElement control)
-    {
-        if (_pendingMotion is not { Count: > 0 } pending) return;
-        for (int i = 0; i < pending.Count;)
-        {
-            if (!ReferenceEquals(pending[i].Control, control)) { i++; continue; }
-            var motion = pending[i];
-            pending.RemoveAt(i);
-            StartMountMotion(motion);
-        }
-    }
-
-    /// <summary>
     /// Starts what a mounted element declares about motion. Runs once every layer sharing the control
     /// has written its modifiers. An implicit key published earlier would animate those writes, and a
     /// running enter transition would be stopped by them.
     /// </summary>
     private void StartMountMotion(in MountMotion motion)
     {
-        var (control, element, mountFrame, staggerIndex, staggerDelay) = motion;
+        var (control, element, mountFrame, staggerIndex, staggerDelay, replaced) = motion;
 
         // A transparent layer (a keyed Memo, a flyout over its target) mounts over the control its
         // inner element just claimed implicit keys on. Those claims move one slot inward, so the
         // outermost layer is slot 0, as Update counts it (spec 066 §6.1).
-        ShiftForwardedClaims(control, mountFrame, layer: element);
+        if (replaced)
+        {
+            int frame = ++_mountFrames;
+            ShiftForwardedClaims(control, mountFrame, layer: element, self: element, stampFrame: frame);
+            mountFrame = frame;
+        }
+        else ShiftForwardedClaims(control, mountFrame, layer: element);
 
         if (element.ImplicitTransitions is not null || element.ThemeTransitions is not null)
             ApplyTransitions(control, null, element.ImplicitTransitions, element.ThemeTransitions);
@@ -391,7 +407,8 @@ public sealed partial class Reconciler
             || element.AnimationConfig is not null)
             StampImplicitClaims(control, mountFrame, element);
 
-        if (element.ElementTransition is not null)
+        // An update never plays a layer's own enter.
+        if (element.ElementTransition is not null && !replaced)
             ApplyEnterTransition(control, element.ElementTransition, staggerIndex, staggerDelay, this);
 
         if (element.InteractionStates is not null)
@@ -411,7 +428,7 @@ public sealed partial class Reconciler
     private UIElement? MountKeyedMemo(KeyedMemoElement memo, Action requestRerender)
     {
         var inner = WithWrapperKey(memo.Factory() ?? EmptyElement.Instance, memo.Key);
-        var control = Mount(inner, requestRerender);
+        var control = MountSharedTarget(inner, requestRerender);
         if (control is not null) RecordModifierTarget(control, memo, inner);
         return control;
     }

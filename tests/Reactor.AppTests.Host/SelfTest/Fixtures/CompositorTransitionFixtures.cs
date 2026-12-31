@@ -608,6 +608,8 @@ internal static class CompositorTransitionFixtures
             ("Direct", static e => e),
             ("Flyout", static e => Flyout(e, TextBlock("content"))),
             ("FlyoutOnMount", static e => Flyout(e, TextBlock("content").OnMount(static _ => { })).OnMount(static _ => { })),
+            // The content holds a wrapper chain of its own, mounted while the target's motion waits.
+            ("FlyoutNestedContent", static e => Flyout(e, VStack(Memo("content", static () => TextBlock("content"))))),
             ("MenuFlyout", static e => MenuFlyout(e, MenuItem("item"))),
             ("Memo", static e => Memo("key", () => e)),
             ("FlyoutOverMemo", static e => Flyout(Memo("key", () => e), TextBlock("content"))),
@@ -624,14 +626,32 @@ internal static class CompositorTransitionFixtures
                 CheckNoMotion(name);
             }
 
-            // The flyout updates in place and remounts its target, whose type changed.
-            await Mount(Flyout(TextBlock("old"), TextBlock("content")).Scale(1.2f));
-            await Update(Flyout(Entering(), TextBlock("content")).Scale(1.2f));
-            CheckEnter("ReplacedTarget");
-            await Mount(Flyout(TextBlock("old"), TextBlock("content")).Scale(1.2f));
-            await Update(Flyout(Target().ScaleTransition(Vector(Long)), TextBlock("content")).Scale(1.2f));
-            CheckNoMotion("ReplacedTarget");
+            // The flyouts update in place and remount their target, whose type changed.
+            foreach (var (name, wrap) in Replacing)
+            {
+                await Mount(wrap(TextBlock("old")).Scale(1.2f));
+                await Update(wrap(Entering()).Scale(1.2f));
+                CheckEnter(name);
+                await Mount(wrap(TextBlock("old")).Scale(1.2f));
+                await Update(wrap(Target().ScaleTransition(Vector(Long))).Scale(1.2f));
+                CheckNoMotion(name);
+            }
+
+            // The middle layer's own motion waits for the outer one too.
+            static Element Middle(Element e) => Flyout(
+                Flyout(e, TextBlock("inner")).ScaleTransition(Vector(Long)), TextBlock("outer")).Scale(1.2f);
+            await Mount(Middle(TextBlock("old")));
+            await Update(Middle(Target()));
+            CheckNoMotion("NestedReplacedTargetMiddle");
+
         }
+
+        private static readonly (string Name, Func<Element, Element> Wrap)[] Replacing =
+        [
+            ("ReplacedTarget", static e => Flyout(e, TextBlock("content"))),
+            ("ReplacedTargetNestedContent", static e => Flyout(e, VStack(Memo("content", static () => TextBlock("content"))))),
+            ("NestedReplacedTarget", static e => Flyout(Flyout(e, TextBlock("inner")), TextBlock("outer"))),
+        ];
 
         private static Element Entering()
             => Target().Transition(Animation.Transition.Scale(0.5f), Animation.Curve.Linear(60000));
@@ -653,6 +673,37 @@ internal static class CompositorTransitionFixtures
             // The key must be there, or nothing could have animated.
             H.Check($"{Name}_{name}_MountDoesNotAnimate", !running && Near(visual.Scale.X, 1.2f) && Keys() == "Scale",
                 $"running={running} scale={visual.Scale.X:F3} keys={Keys()}");
+        }
+    }
+
+    /// <summary>
+    /// A wrapped child's enter waits for its wrapper, and keeps the delay its index in the parent's
+    /// <c>.Stagger()</c> gives it. Unwrapped children are the positive control.
+    /// </summary>
+    internal sealed class WrappedEnterStagger(Harness h) : TransitionFixture(h, "CompositorTransitions_WrappedEnterStagger")
+    {
+        protected override async Task Run()
+        {
+            if (!await SeekedMotionVisible()) return;
+            foreach (bool wrapped in new[] { false, true })
+            {
+                Element Child()
+                {
+                    var child = Target().Transition(Animation.Transition.Scale(0.5f), Animation.Curve.Linear(30));
+                    return wrapped ? Flyout(child, TextBlock("content")) : child;
+                }
+                await Mount(VStack(0, Child(), Child()).Stagger(TimeSpan.FromHours(1)));
+                // The first child reaches its full 100 px width while the second, 90 px below, still holds
+                // half its 40 px height. Without the delay the pair is 130 px tall.
+                double width = 0, height = 0;
+                for (int i = 0; i < 40 && width < 98; i++)
+                {
+                    await Task.Delay(50);
+                    if (await Box() is { } box) (width, height) = (box.X1 - box.X0, box.Y1 - box.Y0);
+                }
+                H.Check(Name + (wrapped ? "_Wrapped" : "_PositiveControl") + "_SecondWaits",
+                    width >= 98 && Math.Abs(height - 110) < 3, $"width={width:F0} height={height:F0}");
+            }
         }
     }
 

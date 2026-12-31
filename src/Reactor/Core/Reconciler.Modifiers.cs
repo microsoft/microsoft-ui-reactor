@@ -985,7 +985,8 @@ public sealed partial class Reconciler
         // filter returns false, so the exception is unchanged.
         if (m.OnMountAction is not null && oldM is null)
         {
-            StartPendingMotionBeforeCallback(fe);
+            // What the callback writes replaces the motion under this layer (#1682), so that starts first.
+            StartPendingMotion();
             var opacityProbe = new OpacityRestartProbe(fe);
             try { m.OnMountAction(fe); }
             catch (UnauthorizedAccessException) when (FacadeConflictDiagnostic.ReportRejectedSetter(fe, "'.OnMount(...)' callback")) { throw; }
