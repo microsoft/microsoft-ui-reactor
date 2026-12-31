@@ -1048,7 +1048,7 @@ internal static class ModifierEmitter
     private static string StorageField(string name) => "_" + char.ToLowerInvariant(name[0]) + name[1..];
 
     // A shared mask preserves every payload, including zero, NaN and undefined enum values.
-    private static void EmitInlineValues(StringBuilder sb, List<ModifierSlot> slots)
+    internal static void EmitInlineValues(StringBuilder sb, List<ModifierSlot> slots)
     {
         var inline = slots.Where(s => s.Bucket == ModifierBucket.Layout && ColdGroup(s) is null && s.ClrType != "bool").ToList();
         if (inline.Count == 0) return;

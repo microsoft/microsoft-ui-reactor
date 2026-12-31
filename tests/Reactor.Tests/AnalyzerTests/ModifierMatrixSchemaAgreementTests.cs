@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using Microsoft.UI.Reactor.Analyzers.Modifiers;
 using Microsoft.UI.Reactor.AppTests.Host.SelfTest.ModifierMatrix;
 using Microsoft.UI.Reactor.ModifierGen;
@@ -30,6 +31,21 @@ public class ModifierMatrixSchemaAgreementTests
             var current = global::System.IO.File.ReadAllText(path).ReplaceLineEndings("\n");
             Assert.True(current == content, $"{relativePath} is stale. Run: dotnet run --project tools/Reactor.ModifierGen");
         }
+    }
+
+    [Fact]
+    public void Layout_Presence_Mask_Uses_The_Last_Bit_And_Rejects_Overflow()
+    {
+        static ModifierSlot Size(int index) =>
+            new($"Size{index}", ModifierBucket.Layout, "double", ModifierFamily.Size, ApplyShape.Simple);
+        var slots = Enumerable.Range(0, 16).Select(Size).ToList();
+        var output = new StringBuilder();
+        ModifierEmitter.EmitInlineValues(output, slots);
+        Assert.Contains("Size15 = 1 << 15,", output.ToString(), StringComparison.Ordinal);
+
+        slots.Add(Size(16));
+        var ex = Assert.Throws<InvalidOperationException>(() => ModifierEmitter.EmitInlineValues(new(), slots));
+        Assert.Contains("Widen the LayoutModifiers presence mask", ex.Message, StringComparison.Ordinal);
     }
 
     [Theory]
