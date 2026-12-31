@@ -137,13 +137,11 @@ public class IntlEtwBridgeTests : IDisposable
         Assert.Equal(pattern, accessor.Message(key));
         accessor.RichMessage(key);
 
-        foreach (var operation in new[] { $"Message.Format[{key}]", $"RichMessage.Format[{key}]" })
-        {
-            var evt = Assert.Single(_listener.Events, e =>
-                e.EventName == nameof(ReactorEventSource.SwallowedError)
-                && (e.Payload?[1] as string) == operation);
-            Assert.Equal(nameof(LogCategory.Intl), evt.Payload?[0]);
-        }
+        string[] operations = [$"Message.Format[{key}]", $"RichMessage.Format[{key}]"];
+        var reported = operations.Select(operation => Assert.Single(_listener.Events, e =>
+            e.EventName == nameof(ReactorEventSource.SwallowedError)
+            && (e.Payload?[1] as string) == operation));
+        Assert.All(reported, evt => Assert.Equal(nameof(LogCategory.Intl), evt.Payload?[0]));
     }
 
     [Fact]
