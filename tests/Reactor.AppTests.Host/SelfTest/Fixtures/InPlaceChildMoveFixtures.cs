@@ -141,13 +141,15 @@ internal static class InPlaceChildMoveFixtures
                     panel.Children.All(c => !before.TryGetValue(KeyOf(c), out var old) || ReferenceEquals(old, c))
                     && panel.Children.All(c => ReferenceEquals(VisualTreeHelper.GetParent(c), panel)));
 
-                // Every child sits right below the one before it.
+                // Every child sits right below the one before it. Measured from that child's actual
+                // top, because layout rounding at fractional display scales adds up over the rows.
                 double expected = 0;
                 var laidOut = true;
                 foreach (var child in panel.Children)
                 {
-                    laidOut &= Math.Abs(Top(child, panel) - expected) < 1;
-                    expected += height(KeyOf(child));
+                    var top = Top(child, panel);
+                    laidOut &= Math.Abs(top - expected) < 1;
+                    expected = top + height(KeyOf(child));
                 }
                 H.Check($"InPlaceMove_{name}_{step}_LaidOutInOrder", laidOut,
                     string.Join(" ", panel.Children.Select(c => $"{KeyOf(c)}@{Top(c, panel):0.#}")));
