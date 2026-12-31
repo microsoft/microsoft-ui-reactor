@@ -21,7 +21,9 @@ Namespace: `Microsoft.UI.Reactor.Diagnostics`. Inherits from [`Attribute`](https
 
 ## Remarks [#remarks]
 
-**Requirements.** The generator has to be able to emit an interceptor that forwards to the annotated method, so it must be `static`, return an `Element`, and be reachable by name from a generated file in the same compilation — i.e. `public` or `internal` (never `private`), not declared in a `file`-local or generic type, and not a local function (C# interceptors cannot intercept those). An annotation the generator cannot honour is reported as `REACTOR_SOURCEMAP_001` rather than silently doing nothing, and attribution falls back to today's behaviour — the helper's own line — so a bad annotation never makes attribution worse than no annotation.
+**Requirements.** The generator has to be able to emit an interceptor that forwards to the annotated method, so it must be `static`, return an `Element`, and be reachable by name from a generated file in the same compilation — i.e. `public` or `internal` (never `private`), not declared in a `file`-local or generic type, and not a local function (C# interceptors cannot intercept those). An annotation the generator cannot honour is reported as `REACTOR_SOURCEMAP_001` rather than silently doing nothing, and attribution falls back to today's behaviour — the helper's own line — so a rejected annotation never makes attribution worse than no annotation.
+
+One case isn't reported, because it depends on the call. If the method has a type constraint its signature relies on (`Row<T>(Box<T> box)`, where `Box<T>` has the same one), a call whose type argument generated code can't name, such as a private type, gives an element with no location.
 
 **Where it takes effect.** Rule 1 (suppressing stamps inside the body) applies in the compilation that *declares* the method; rule 2 (stamping at the call site) applies in the compilation that *calls* it. Both need the source-map generator loaded, so annotating a method in a library whose consumer has not enabled `ReactorSourceMap` simply leaves those elements unstamped.
 

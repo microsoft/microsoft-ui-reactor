@@ -435,9 +435,11 @@ whoever called the helper.</p>
 </table></div>
 <p>An annotation that fails any of these is reported as <strong><code>REACTOR_SOURCEMAP_001</code></strong>
 (a warning) rather than silently doing nothing, and attribution falls back to the
-helper’s own line — so a bad annotation is never worse than no annotation. The
+helper’s own line — so a rejected annotation is never worse than no annotation. The
 usual <code>#pragma warning disable REACTOR_SOURCEMAP_001</code> suppresses it if you
-annotated a method deliberately knowing it cannot be honoured.</p>
+annotated a method deliberately knowing it cannot be honoured. A helper with a type
+constraint can pass all of these and still have calls that get no location; see
+<a href="#known-limitations">Known limitations</a>.</p>
 <p>The attribute also works across assemblies: it is read from metadata, so a
 library can annotate its own forwarders and consumers get the benefit.
 <code>Pending(fallback, child)</code> is annotated this way inside Reactor itself.</p>
@@ -531,15 +533,20 @@ would fail the build. Code that never touches a wrapper record is unaffected. Th
 wrapper generator only emits interceptors when <code>ReactorSourceMap</code> is true and the
 build lists <code>Microsoft.UI.Reactor.Generated</code> in <code>InterceptorsNamespaces</code>, which
 <code>Microsoft.UI.Reactor.targets</code> does for you.</li>
-<li><strong>Hot Reload can’t add some calls to a constrained <code>[ReactorSourceTransparent]</code> helper.</strong>
-If your helper has a type constraint (<code>Row&lt;T&gt;(T item) where T : IRow</code>) and you add a call
-whose type argument is private, file-local, or itself a type parameter, the app shows a
-<code>VerificationException</code> until you undo the edit or restart. This affects any build that
-generates interceptors, so every Debug build by default. Hot Reload loses type constraints
-on methods it adds (<a href="https://github.com/dotnet/roslyn/issues/73448">dotnet/roslyn#73448</a>).
-The generator avoids them by writing the type argument out, which it can’t do for a type it
-can’t name. For a private or file-local type, making it <code>internal</code> avoids the problem.
-Reactor’s own factories (<code>Component&lt;T&gt;()</code>, <code>ListView</code>, <code>LazyVStack</code>, …) aren’t affected.</li>
+<li><strong>Some calls to a constrained <code>[ReactorSourceTransparent]</code> helper have no location.</strong>
+This needs both of these: the type argument is one generated code can’t name (private,
+file-local, or itself a type parameter), and the helper’s signature uses the type parameter
+in a way that depends on the constraint. Examples are <code>Row&lt;T&gt;(Box&lt;T&gt; box) where T : IRow</code>,
+where <code>Box&lt;T&gt;</code> has the same constraint, and <code>Row&lt;T&gt;(T? value) where T : struct</code>. An
+interceptor would have to repeat the constraint, and Hot Reload loses type constraints on
+methods it adds (<a href="https://github.com/dotnet/roslyn/issues/73448">dotnet/roslyn#73448</a>), so
+the call is left alone and the element reports <code>null</code>. There is no
+<code>REACTOR_SOURCEMAP_001</code> for this, because other calls to the same helper work. For a
+private or file-local type, making it <code>internal</code> gives the element its location back.
+Otherwise, removing the attribute makes it report the helper’s own line. Calls
+with such a type argument also have no location when any overload of the constrained
+helper has a trimming annotation, such as <code>[RequiresUnreferencedCode]</code> or
+<code>[DynamicallyAccessedMembers]</code>.</li>
 <li><strong><code>dotnet watch</code> can crash on the edit after a save that changed nothing.</strong> In any build
 that generates interceptors, adding an element, saving again without changes, and then
 making another edit can end <code>dotnet watch</code> with a <code>NullReferenceException</code> in
