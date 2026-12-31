@@ -1786,7 +1786,7 @@ public sealed partial class Reconciler
             var mounted = Mount(newChild, requestRerender);
             if (mounted is not null) setControl(host, mounted);
         }
-        else if (newChild is null && getControl(host) is UIElement stale)
+        else if (getControl(host) is UIElement stale)
         {
             Unmount(stale);
             setControl(host, null);

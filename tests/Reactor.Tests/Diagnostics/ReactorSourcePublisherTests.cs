@@ -209,6 +209,19 @@ public sealed class ReactorSourcePublisherTests
         Assert.Equal("probe", Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.GetDeclaredName(site));
     }
 
+    [Theory]
+    [InlineData("MemoElement", "")]
+    [InlineData("ComponentElement", "|hooks=0:a@1")]
+    public void StaleFacts_AFileTwoAssembliesClaim_KeepsOnlyClassComponentHooks(string mounts, string hooks)
+    {
+        var site = new SourceLocation($"/_/ConflictProbe/{mounts}.cs", 4, 9);
+        foreach (var (assembly, fingerprint) in new[] { (typeof(ReactorSourcePublisherTests).Assembly, "a"), (typeof(Element).Assembly, "b") })
+            Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.RegisterStaticInfo(assembly, b => b.Source(site.FilePath, fingerprint));
+
+        Assert.Equal($"v=1|at=A.cs:1|mounts={mounts}{hooks}",
+            ReactorSourcePublisher.WithoutStaleFacts($"v=1|at=A.cs:1|mounts={mounts}|name=t|hooks=0:a@1", site));
+    }
+
     [Fact]
     public void WithRoot_ReplacesOrDropsHooksTheHostAddedEarlier()
     {

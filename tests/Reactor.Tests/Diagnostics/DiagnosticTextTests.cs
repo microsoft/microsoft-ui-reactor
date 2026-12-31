@@ -191,6 +191,25 @@ public class DiagnosticTextTests
             DiagnosticText.FormatPlain(new FormattableThrows()));
     }
 
+    private sealed class PrefersFormattable : IFormattable
+    {
+        public override string ToString() => "plain";
+        public string ToString(string? format, IFormatProvider? provider)
+            => format is null && ReferenceEquals(provider, global::System.Globalization.CultureInfo.InvariantCulture) ? "invariant" : "other";
+    }
+
+    private sealed class NullToString
+    {
+        public override string? ToString() => null;
+    }
+
+    [Fact]
+    public void FormatPlain_UsesTheInvariantFormatWhenThereIsOne_AndReadsANullAsEmpty()
+    {
+        Assert.Equal("invariant", DiagnosticText.FormatPlain(new PrefersFormattable()));
+        Assert.Equal("", DiagnosticText.FormatPlain(new NullToString()));
+    }
+
     [Fact]
     public void FormatPlain_DoesNotQuote()
     {

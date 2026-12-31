@@ -330,7 +330,10 @@ public class ReactorDiagnosticsComponentsTests
         r.Context.UseContext(ThemeName);
         r.Context.UseContext(other);
 
-        var contexts = ForContext(r.Context).Describe().Contexts;
+        var snapshot = ForContext(r.Context).Describe();
+        var contexts = snapshot.Contexts;
+        // Each state row takes its value from the context row with the same hook index.
+        Assert.Equal(new[] { "0", "\"dark\"", "4" }, snapshot.State.Select(s => s.Value));
 
         Assert.Equal(new[]
         {

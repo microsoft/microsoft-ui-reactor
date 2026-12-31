@@ -46,11 +46,13 @@ internal static partial class AppliedModifierMap
 
     internal static IReadOnlyList<AppliedModifier> Describe(ElementModifiers modifiers, Type controlType)
     {
-        var result = Entries
-            .Select(entry => new AppliedModifier(entry.Modifier, entry.Target(controlType) ?? "", entry.Get(modifiers)))
-            .Where(applied => applied.Value is not null && applied.Property.Length > 0)
-            .ToArray();
-        return result.Length == 0 ? global::System.Array.Empty<AppliedModifier>() : result;
+        List<AppliedModifier>? result = null;
+        foreach (var entry in Entries)
+        {
+            if (entry.Get(modifiers) is { } value && entry.Target(controlType) is { Length: > 0 } property)
+                (result ??= new()).Add(new AppliedModifier(entry.Modifier, property, value));
+        }
+        return result is null ? global::System.Array.Empty<AppliedModifier>() : result.ToArray();
     }
 
     /// <summary>Modifier name reported for the caption-derived default name.</summary>
@@ -86,8 +88,7 @@ internal static partial class AppliedModifierMap
                 // CenterPoint and TransformOrigin both feed Visual.CenterPoint (pivot = size × origin +
                 // offset, spec 066 §8.1), so neither replaces the other's contribution.
                 bool wholeValue = !IsEdgeOverlay(m.Modifier) && m.Modifier is not ("CenterPoint" or "TransformOrigin");
-                merged.RemoveAll(prior => prior.Modifier == m.Modifier
-                    || (wholeValue && string.Equals(prior.Property, m.Property, StringComparison.Ordinal)));
+                RemoveReplaced(merged, m, wholeValue);
             }
             merged.AddRange(levelRows);
         }
@@ -95,6 +96,17 @@ internal static partial class AppliedModifierMap
         if (effectiveName is not { Length: > 0 } && DescribeDefaultAutomationName(chain[^1], liveName) is { } defaultName)
             merged.Add(defaultName);
         return merged;
+    }
+
+    private static void RemoveReplaced(List<AppliedModifier> merged, AppliedModifier by, bool wholeValue)
+    {
+        for (int i = merged.Count - 1; i >= 0; i--)
+        {
+            var prior = merged[i];
+            if (prior.Modifier == by.Modifier
+                || (wholeValue && string.Equals(prior.Property, by.Property, StringComparison.Ordinal)))
+                merged.RemoveAt(i);
+        }
     }
 
     /// <summary>

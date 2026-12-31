@@ -6,17 +6,20 @@ using System.Reflection;
 using System.Reflection.Emit;
 using Microsoft.UI.Reactor.Controls;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Core.Diagnostics;
 using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 using Microsoft.UI.Reactor.Core.V1Protocol.Handlers;
 using Microsoft.UI.Reactor.Hooks;
+using Microsoft.UI.Reactor.Hosting;
 using Xunit;
 using DataGridState = Microsoft.UI.Reactor.Controls.DataGridState<object>;
 
 namespace Microsoft.UI.Reactor.Tests.Architecture;
 
 /// <summary>
-/// Methods that run on every render or update must not create a closure object.
+/// Methods that run on every render or update, and the diagnostics an inspector polls, must not
+/// create a closure object.
 /// </summary>
 /// <remarks>
 /// C# creates a closure where the captured variable's scope begins, not where the lambda is. A lambda
@@ -69,6 +72,13 @@ public class HotPathClosureTests
             "UseWindowPosition", "UseIsCovered", "UseDisplays",
         ]),
         (typeof(PendingComponent), ["Render"]),
+        (typeof(DiagnosticText), ["FormatPlain", "OwnText"]),
+        (typeof(AppliedModifierMap), ["Describe", "DescribeChain"]),
+        (typeof(ComponentHandle), ["TryResolve", "DescribeHooks"]),
+        (typeof(ReactorSourcePublisher), ["WithRoot", "WithoutStaleFacts"]),
+        (typeof(ReactorHostRegistry), ["Unregister", "Snapshot"]),
+        (typeof(ReactorHost), ["ResolveDiagnosticsRoot"]),
+        (typeof(ReactorHostControl), ["ResolveDiagnosticsRoot"]),
         (typeof(DataGridState), ["GetRowPointerHandler", "GetExpandHandler", "GetCellEditHandler"]),
         (typeof(DataGridComponent<>), ["RenderRow"]),
     ];
@@ -89,7 +99,7 @@ public class HotPathClosureTests
         }
 
         Assert.True(offenders.Count == 0,
-            "These run on every render or update and now create a closure each time, whether or not its " +
+            "These run repeatedly and now create a closure each time, whether or not its " +
             "callback is used. Pass the state as an argument, or create the callback in a helper that only " +
             "the path that needs it calls: " + string.Join(", ", offenders));
     }

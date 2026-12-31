@@ -326,8 +326,26 @@ internal static class ReactorHostRegistry
     {
         lock (s_gate)
         {
-            s_hosts?.RemoveAll(w => !w.TryGetTarget(out var target) || ReferenceEquals(target, host));
+            if (s_hosts is not null) Prune(s_hosts, removed: host, live: null);
         }
+    }
+
+    /// <summary>
+    /// Drops collected hosts and <paramref name="removed"/>, keeping the rest in order, and adds
+    /// each one kept to <paramref name="live"/>.
+    /// </summary>
+    private static void Prune(
+        List<WeakReference<IReactorDiagnosticHost>> hosts, IReactorDiagnosticHost? removed, List<IReactorDiagnosticHost>? live)
+    {
+        int kept = 0;
+        for (int i = 0; i < hosts.Count; i++)
+        {
+            var weak = hosts[i];
+            if (!weak.TryGetTarget(out var host) || ReferenceEquals(host, removed)) continue;
+            live?.Add(host);
+            hosts[kept++] = weak;
+        }
+        hosts.RemoveRange(kept, hosts.Count - kept);
     }
 
     /// <summary>
@@ -347,12 +365,7 @@ internal static class ReactorHostRegistry
         {
             if (s_hosts is null || s_hosts.Count == 0) return global::System.Array.Empty<IReactorDiagnosticHost>();
             var live = new List<IReactorDiagnosticHost>(s_hosts.Count);
-            s_hosts.RemoveAll(weak =>
-            {
-                if (!weak.TryGetTarget(out var host)) return true;
-                live.Add(host);
-                return false;
-            });
+            Prune(s_hosts, removed: null, live);
             return live.ToArray();
         }
     }
