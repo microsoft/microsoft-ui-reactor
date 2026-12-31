@@ -68,6 +68,35 @@ public sealed class ConstrainedTransparentHelperTests : IDisposable
     }
 
     [Fact]
+    public void ADynamicParameter_ReachesTheOverloadTheCallWasBoundTo()
+    {
+        // Passed on as dynamic, the value would select Loose(int), and calling a delegate whose
+        // type mentions a private Item would throw.
+        AssertBuilt("loose dynamic 1", Line(), NamedRows.Loose((object)1));
+        AssertBuilt("loose dynamic Item 1", Line(), NamedRows.Loose(new Item("a"), (object)1));
+        AssertBuilt("loose dynamic PublicItem 1", Line(), NamedRows.Loose(new PublicItem("a"), (object)1));
+    }
+
+    [Fact]
+    public void TheLookup_HappensOnce()
+    {
+        ReactorSourceMap.Enabled = false;
+        // Only the first call's type argument needs the lookup. Warmed up, both only find a delegate or make a call.
+        var found = Allocated(static () => NamedRows.Nothing(new Slot("a")));
+        var written = Allocated(static () => NamedRows.Nothing(new PublicSlot("a")));
+
+        Assert.Equal(written, found);
+
+        static long Allocated(Func<Element?> call)
+        {
+            for (var i = 0; i < 200; i++) call();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1000; i++) call();
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+    }
+
+    [Fact]
     public void AnException_ReachesTheCallerAsItWasThrown()
         => Assert.Equal("Item", Assert.Throws<InvalidOperationException>(() => NamedRows.Throws(new Item("a"))).Message);
 
@@ -92,6 +121,7 @@ public sealed class ConstrainedTransparentHelperTests : IDisposable
 
 public interface INamed { string Name { get; } }
 public sealed record PublicItem(string Name) : INamed;
+public record struct PublicSlot(string Name) : INamed;
 public sealed record NamedBox<T>(T Value) where T : INamed;
 
 public static class NamedRows
@@ -114,6 +144,23 @@ public static class NamedRows
     public static Element Row<T>(Func<T> make) where T : INamed => TextBlock($"func {typeof(T).Name} {make().Name}");
     [ReactorSourceTransparent]
     public static Element Row<T, TOther>(T item, TOther other) where T : INamed where TOther : INamed => TextBlock($"pair {typeof(T).Name} {typeof(TOther).Name}");
+
+    // Not called. The trim analyzer checks the lookups of Row against these too, and this project
+    // builds with its warnings as errors.
+    public static Element Row<T>(T item, long n) where T : INamed, new() => TextBlock("new");
+    public static Element Row<T>(T item, char c) where T : struct, INamed => TextBlock("struct");
+    public static Element Row<T, TOther, TThird>(T a, TOther b, TThird c) where TThird : new() => TextBlock("three");
+
+    [ReactorSourceTransparent]
+    public static Element Loose(dynamic any) => TextBlock($"loose dynamic {any}");
+    [ReactorSourceTransparent]
+    public static Element Loose(int any) => TextBlock($"loose int {any}");
+    [ReactorSourceTransparent]
+    public static Element Loose<T>(T item, dynamic any) where T : INamed => TextBlock($"loose dynamic {typeof(T).Name} {any}");
+    [ReactorSourceTransparent]
+    public static Element Loose<T>(T item, int any) where T : INamed => TextBlock($"loose int {typeof(T).Name} {any}");
+    [ReactorSourceTransparent]
+    public static Element? Nothing<T>(T item) where T : INamed => null;
 
     [ReactorSourceTransparent]
     public static Element None<T>() where T : INamed => TextBlock($"none {typeof(T).Name}");

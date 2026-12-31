@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Reactor.Core;
 using Component = Microsoft.UI.Reactor.Core.Component;
 
@@ -53,7 +54,8 @@ public static partial class ReactorSourceMap
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static TDelegate? FindForwarder<TDelegate, TTypeArguments>(Type owner, string method) where TDelegate : Delegate =>
-        Forwarders<TDelegate, TTypeArguments>.All.TryGetValue((owner, method), out var forwarder) ? forwarder : null;
+        Forwarders<TDelegate, TTypeArguments>.ByOwner.TryGetValue(owner, out var forwarders)
+            && forwarders.TryGetValue(method, out var forwarder) ? forwarder : null;
 
     /// <summary>
     /// Infrastructure for generated source-map interceptors; not intended to be called
@@ -61,7 +63,7 @@ public static partial class ReactorSourceMap
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static TDelegate AddForwarder<TDelegate, TTypeArguments>(Type owner, string method, TDelegate forwarder) where TDelegate : Delegate =>
-        Forwarders<TDelegate, TTypeArguments>.All.GetOrAdd((owner, method), forwarder);
+        Forwarders<TDelegate, TTypeArguments>.ByOwner.GetValue(owner, static _ => new()).GetOrAdd(method, forwarder);
 
     /// <summary>
     /// Infrastructure for generated source-map interceptors; not intended to be called
@@ -72,8 +74,10 @@ public static partial class ReactorSourceMap
     public static Type SignatureArray(Type element, int rank) =>
         rank == 1 ? element.MakeArrayType() : element.MakeArrayType(rank);
 
+    // Weak on the owner, because the type arguments may all be the host's: Number<int> in a
+    // collectible plug-in must not keep the plug-in from unloading.
     private static class Forwarders<TDelegate, TTypeArguments> where TDelegate : Delegate
     {
-        internal static readonly ConcurrentDictionary<(Type Owner, string Method), TDelegate> All = new();
+        internal static readonly ConditionalWeakTable<Type, ConcurrentDictionary<string, TDelegate>> ByOwner = new();
     }
 }

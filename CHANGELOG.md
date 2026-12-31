@@ -55,7 +55,7 @@ Conventions for contributors:
   the caller's own type parameter failed the same way. If the helper's signature itself needs the
   constraint, such as `Row<T>(Box<T> box)`, these calls no longer get a source location; see known
   limitations in the source-mapping guide. A `[ReactorSourceTransparent]` helper with a `dynamic`
-  parameter no longer breaks the build.
+  parameter no longer breaks the build when source mapping is on.
 - **Modifiers on a flyout or keyed `Memo` no longer disturb the wrapped element's animations on mount.**
   With `Flyout(child.Transition(...), ...).Scale(1.2f)` the enter transition was lost, and a child's
   `.ScaleTransition()` animated the wrapper's initial value in. The child's animations now start after

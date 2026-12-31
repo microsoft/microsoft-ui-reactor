@@ -70,8 +70,8 @@ public sealed class SourceMapVisibleWrapperFactoryTests
     {
         var generated = Run(@"obj\generated\GaugeElement.Wrapper.g.cs");
 
-        Assert.Equal(2, Count(generated, " __e = global::App.GaugeElement.Gauge(__a0);"));
-        Assert.Contains(" __e = global::Microsoft.UI.Reactor.Factories.VStack(__a0);", generated);
+        Assert.Equal(2, Count(generated, "var __e = global::App.GaugeElement.Gauge(__a0);"));
+        Assert.Contains("var __e = global::Microsoft.UI.Reactor.Factories.VStack(__a0);", generated);
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed class SourceMapVisibleWrapperFactoryTests
 
         var (_, generated) = SourceMapTransparentGeneratorTests.Run(user, surface: shape, librarySource: library);
 
-        Assert.Equal(1, Count(generated, " __e = global::App.GaugeElement.Gauge(__a0);"));
+        Assert.Equal(1, Count(generated, "var __e = global::App.GaugeElement.Gauge(__a0);"));
         Assert.DoesNotContain("global::App.GaugeElement.Make(", generated);
     }
 
@@ -181,7 +181,7 @@ public sealed class SourceMapVisibleWrapperFactoryTests
             extraFiles: new List<(string, string)> { ("Record.cs", record) },
             completeAfterGeneration: "namespace App { partial record GaugeElement { public static GaugeElement Gauge(double value = 0) => new GaugeElement(); } }");
 
-        Assert.Equal(2, Count(generated, " __e = global::Microsoft.UI.Reactor.Factories.VStack(__a0);"));
+        Assert.Equal(2, Count(generated, "var __e = global::Microsoft.UI.Reactor.Factories.VStack(__a0);"));
         Assert.Contains("@\"dial\");", generated);
     }
 

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using Microsoft.CodeAnalysis;
 
 namespace Microsoft.UI.Reactor.SourceMap.Generator;
@@ -30,6 +31,17 @@ public sealed partial class SourceMapInterceptorGenerator
         => compilation.GetTypeByMetadataName(ReactorSourceMapMetadataName)?.GetMembers("FindForwarder").IsEmpty == false;
 
     /// <summary>
+    /// The trimmer goes by name alone, so it checks the interceptor's type parameters against
+    /// every overload. What the right one needs is on them already (see
+    /// <see cref="LookupTypeParameter"/>), which leaves only what the others need to warn about.
+    /// </summary>
+    private static void AppendLookupSuppressions(StringBuilder sb)
+    {
+        foreach (var id in new[] { "IL2060", "IL2091" })
+            sb.AppendLine($"        [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"{id}\", Justification = \"Reported for overloads the lookup does not select.\")]");
+    }
+
+    /// <summary>
     /// Whether an interceptor can declare <paramref name="method"/>'s signature without its type
     /// constraints and reach it through a delegate.
     /// </summary>
@@ -37,7 +49,45 @@ public sealed partial class SourceMapInterceptorGenerator
         => method.Parameters.Length <= MaxDelegateArity
             && method.Arity <= MaxDelegateArity
             && !method.Parameters.Any(static p => NeedsConstraint(p.Type))
-            && !NeedsConstraint(method.ReturnType);
+            && !NeedsConstraint(method.ReturnType)
+            && !AnyOverloadHasTrimAnnotations(method);
+
+    /// <summary>
+    /// Whether finding <paramref name="method"/> by name would give the trimmer something to warn
+    /// about that calling it doesn't: an overload marked <c>[RequiresUnreferencedCode]</c>, or
+    /// one with <c>[DynamicallyAccessedMembers]</c>.
+    /// </summary>
+    private static bool AnyOverloadHasTrimAnnotations(IMethodSymbol method)
+    {
+        for (var type = method.ContainingType; type is not null; type = type.BaseType)
+        {
+            if (type.GetMembers(method.Name).OfType<IMethodSymbol>().Any(static m => m.GetAttributes()
+                .Concat(m.GetReturnTypeAttributes())
+                .Concat(m.Parameters.SelectMany(static p => p.GetAttributes()))
+                .Concat(m.TypeParameters.SelectMany(static t => t.GetAttributes()))
+                .Any(IsTrimAnnotation)))
+            {
+                return true;
+            }
+        }
+        return false;
+
+        static bool IsTrimAnnotation(AttributeData attribute) => attribute.AttributeClass?.ToDisplayString() is
+            "System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute"
+            or "System.Diagnostics.CodeAnalysis.RequiresDynamicCodeAttribute"
+            or "System.Diagnostics.CodeAnalysis.RequiresAssemblyFilesAttribute"
+            or "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute";
+    }
+
+    /// <summary>
+    /// A type parameter of an interceptor that drops <paramref name="parameter"/>'s constraint. A
+    /// <c>struct</c> constraint also makes the trimmer keep the constructor <c>new T()</c> runs,
+    /// so that part is said another way.
+    /// </summary>
+    private static string LookupTypeParameter(ITypeParameterSymbol parameter)
+        => parameter.HasValueTypeConstraint
+            ? "[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] " + parameter.Name
+            : parameter.Name;
 
     /// <summary>
     /// Whether <paramref name="type"/> is only valid because of a constraint the interceptor
@@ -55,7 +105,7 @@ public sealed partial class SourceMapInterceptorGenerator
             case INamedTypeSymbol named:
                 return TypeArgumentsOf(named).Any(static a =>
                     NeedsConstraint(a.Argument)
-                    || (MentionsTypeParameter(a.Argument)
+                    || (ContainsTypeParameter(a.Argument)
                         && (HasTypeConstraint(a.Parameter)
                             || (a.Argument is ITypeParameterSymbol t
                                 && ((a.Parameter.HasReferenceTypeConstraint && !t.HasReferenceTypeConstraint)
@@ -64,14 +114,6 @@ public sealed partial class SourceMapInterceptorGenerator
                 return false;
         }
     }
-
-    private static bool MentionsTypeParameter(ITypeSymbol type) => type switch
-    {
-        ITypeParameterSymbol => true,
-        IArrayTypeSymbol array => MentionsTypeParameter(array.ElementType),
-        INamedTypeSymbol named => TypeArgumentsOf(named).Any(static a => MentionsTypeParameter(a.Argument)),
-        _ => false,
-    };
 
     /// <summary>Every type argument of <paramref name="type"/>, those of the types it is nested in first.</summary>
     private static IEnumerable<(ITypeSymbol Argument, ITypeParameterSymbol Parameter)> TypeArgumentsOf(INamedTypeSymbol type)
@@ -116,9 +158,9 @@ public sealed partial class SourceMapInterceptorGenerator
                 return $"global::System.Type.MakeGenericMethodParameter({parameter.Ordinal})";
             case IDynamicTypeSymbol:
                 return "typeof(object)";
-            case IArrayTypeSymbol array when MentionsTypeParameter(array):
+            case IArrayTypeSymbol array when ContainsTypeParameter(array):
                 return $"global::{ReactorSourceMapMetadataName}.SignatureArray({LookupType(array.ElementType)}, {array.Rank})";
-            case INamedTypeSymbol named when MentionsTypeParameter(named):
+            case INamedTypeSymbol named when ContainsTypeParameter(named):
                 var definition = (named.TupleUnderlyingType ?? named).ConstructUnboundGenericType();
                 return $"global::System.Type.MakeGenericSignatureType(typeof({definition.ToDisplayString(s_typeofFormat)}), "
                     + string.Join(", ", TypeArgumentsOf(named).Select(static a => LookupType(a.Argument))) + ")";

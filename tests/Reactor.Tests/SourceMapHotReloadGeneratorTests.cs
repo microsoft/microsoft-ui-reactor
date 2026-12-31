@@ -45,6 +45,7 @@ public sealed class SourceMapHotReloadGeneratorTests
             public class Row : IRow { }
             public class Pair<T> : IRow { public class Inner<U> { } }
             public class Grid<T> where T : IRow { }
+            public class Pool<T> where T : new() { }
             public class @event : IRow { }
             [global::System.Obsolete] public class Old : IRow { }
             [global::System.Diagnostics.CodeAnalysis.Experimental("TEST001")] public class Trial : IRow { }
@@ -65,6 +66,13 @@ public sealed class SourceMapHotReloadGeneratorTests
                 [ReactorSourceTransparent] public static Element Grids<T>(global::System.Func<Grid<T>[]> grids, T row) where T : IRow => new EmptyElement();
                 [ReactorSourceTransparent] public static Element Maybe<T>(T? value) where T : struct => new EmptyElement();
                 [ReactorSourceTransparent] public static Element Weak<T>(global::System.WeakReference<T> row) where T : Row => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Pooled<T>(Pool<T> pool) where T : struct => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Sixteen<T>(T a, int b, int c, int d, int e, int f, int g, int h, int i, int j, int k, int l, int m, int n, int o, int p) where T : IRow => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Seventeen<T>(T a, int b, int c, int d, int e, int f, int g, int h, int i, int j, int k, int l, int m, int n, int o, int p, int q) where T : IRow => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Bound<T>(T row, dynamic any) where T : IRow => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Reflects<[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] T>(T value) where T : struct => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Neighbour<T>(T row) where T : IRow => new EmptyElement();
+                [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("test")] public static Element Neighbour(string row) => new EmptyElement();
             }
 
             public static class Screen
@@ -166,6 +174,9 @@ public sealed class SourceMapHotReloadGeneratorTests
     [InlineData("Helpers.Maybe<Secret>(null);")]
     // WeakReference<T> needs a class, which T is only known to be because of the constraint.
     [InlineData("Helpers.Weak(new global::System.WeakReference<HiddenRow>(new HiddenRow()));")]
+    [InlineData("Helpers.Pooled(new Pool<Secret>());")]
+    // No Func takes seventeen arguments.
+    [InlineData("Helpers.Seventeen(new Hidden(), 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17);")]
     public void ASignatureThatNeedsTheConstraint_IsNotIntercepted(string body)
         => Assert.Empty(Interceptors(body));
 
@@ -174,6 +185,25 @@ public sealed class SourceMapHotReloadGeneratorTests
     [InlineData("Helpers.Maybe<int>(null);")]
     public void ASignatureThatNeedsTheConstraint_IsStillInterceptedWithATypeThatCanBeWritten(string body)
         => Assert.Null(Assert.Single(Interceptors(body)).Value.TypeParameterList);
+
+    /// <summary>The trimmer would warn about the lookup, in a file where nobody can suppress it.</summary>
+    [Theory]
+    [InlineData("Helpers.Reflects(new Secret());")]
+    [InlineData("Helpers.Neighbour(new Hidden());")]
+    public void AnOverloadWithTrimAnnotations_IsNotLookedUp(string body)
+        => Assert.Empty(Interceptors(body));
+
+    [Fact]
+    public void AFuncTakesSixteenArguments()
+        => AssertLooksUp("GetMethod(@\"Sixteen\"", Interceptors("Helpers.Sixteen(new Hidden(), 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);").Values);
+
+    [Fact]
+    public void AForwardedStruct_KeepsItsConstructorWhenTrimmed()
+        => Assert.Contains("PublicParameterlessConstructor", Assert.Single(Interceptors("Helpers.Number(new Secret());")).Value.TypeParameterList!.ToString());
+
+    [Fact]
+    public void ADynamicParameter_DoesNotStopATypeArgumentFromBeingWritten()
+        => Assert.Contains("Bound<global::App.Row>(__a0, (object)__a1!)", Assert.Single(Interceptors("Helpers.Bound(new Row(), 1);")).Value.Body!.ToString());
 
     [Fact]
     public void ARootMountOfAPrivateType_KeepsItsConstraint()

@@ -1088,8 +1088,7 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             var callee = sig.Forwarder ?? $"{sig.OwnerType}.{sig.MethodName}{sig.TypeArgumentList}";
 
             sb.AppendLine($"        {site.Attribute}");
-            if (sig.DropsValueTypeConstraint)
-                sb.AppendLine("        [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2091\", Justification = \"The type argument is a value type, which needs no constructor.\")]");
+            if (sig.Forwarder is not null) AppendLookupSuppressions(sb);
             sb.AppendLine($"        public static {sig.ReturnType} {name}{sig.TypeParameterList}({sig.ParameterList})");
             foreach (var clause in sig.ConstraintClauses)
                 sb.AppendLine($"            {clause}");
@@ -1097,7 +1096,7 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
 
             if (stamps.IsEmpty)
             {
-                sb.AppendLine($"            {sig.ReturnType} __e = {callee}({sig.ArgumentList});");
+                sb.AppendLine($"            var __e = {callee}({sig.ArgumentList});");
                 sb.AppendLine("            if (!global::Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.Enabled) return __e;");
             }
             else
@@ -1121,7 +1120,7 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
                         $"                {target} = __ReactorStampArgument({target}, {Literal(stampPath)}, {stamp.Line}, {stamp.Column})!;");
                 }
                 sb.AppendLine("            }");
-                sb.AppendLine($"            {sig.ReturnType} __e = {callee}({sig.ArgumentList});");
+                sb.AppendLine($"            var __e = {callee}({sig.ArgumentList});");
                 sb.AppendLine("            if (!__on) return __e;");
             }
 
@@ -1458,10 +1457,9 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
         private Signature(string ownerType, string methodName, string interceptedName, string returnType, string parameterList, string argumentList, bool returnsNullable,
                           bool canReturnEmpty,
                           string typeParameterList, string typeArgumentList, ImmutableArray<string> constraintClauses,
-                          string? forwarder, bool dropsValueTypeConstraint)
+                          string? forwarder)
         {
             Forwarder = forwarder;
-            DropsValueTypeConstraint = dropsValueTypeConstraint;
             CanReturnEmpty = canReturnEmpty;
             OwnerType = ownerType;
             MethodName = methodName;
@@ -1523,9 +1521,6 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
         /// </summary>
         public string? Forwarder { get; }
 
-        /// <summary>True when <see cref="Forwarder"/> stands in for a <c>struct</c> or <c>unmanaged</c> constraint.</summary>
-        public bool DropsValueTypeConstraint { get; }
-
         /// <summary>
         /// The interceptor for a call to <paramref name="intercepted"/> that forwards to
         /// <paramref name="method"/>, which <c>EmittableForm</c> chose. With
@@ -1551,7 +1546,9 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
                 var type = p.Type.ToDisplayString(s_typeFormat);
                 var prefix = p.IsParams ? "params " : string.Empty;
                 parameters.Add($"{prefix}{type} {name}");
-                arguments.Add(name);
+                // A dynamic argument would pick the overload again at run time, by the value's own
+                // type, and from a file that may not see that type. The user's call is already bound.
+                arguments.Add(p.Type is IDynamicTypeSymbol ? $"(object){name}!" : name);
             }
 
             var typeParams = string.Empty;
@@ -1563,7 +1560,10 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
             }
             else if (method.IsGenericMethod)
             {
-                typeParams = typeArgs = "<" + string.Join(", ", method.TypeParameters.Select(tp => tp.Name)) + ">";
+                typeArgs = "<" + string.Join(", ", method.TypeParameters.Select(static tp => tp.Name)) + ">";
+                typeParams = byLookup
+                    ? "<" + string.Join(", ", method.TypeParameters.Select(LookupTypeParameter)) + ">"
+                    : typeArgs;
                 constraints = method.TypeParameters
                     .Select(tp => RenderConstraintClause(tp, flagsOnly: byLookup))
                     .Where(c => c is not null)
@@ -1598,17 +1598,17 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
                 typeParams,
                 typeArgs,
                 constraints,
-                byLookup ? ForwarderExpression(method, owner, method.Parameters.Select(static p => p.Type.ToDisplayString(s_typeFormat)), returns) : null,
-                byLookup && method.TypeParameters.Any(static tp => tp.HasValueTypeConstraint));
+                byLookup ? ForwarderExpression(method, owner, method.Parameters.Select(static p => p.Type.ToDisplayString(s_typeFormat)), returns) : null);
         }
 
         /// <summary>
         /// The call an interceptor closed over <paramref name="bound"/>'s type arguments makes,
-        /// with a <c>default</c> of the right type for each argument.
+        /// with a <c>default</c> of the right type for each argument. As in the interceptor,
+        /// <c>dynamic</c> is passed as <c>object</c>, so the call binds now.
         /// </summary>
         public static string ForwardingCall(IMethodSymbol bound)
             => $"{bound.ContainingType.ToDisplayString(s_typeFormat)}.{bound.Name}{TypeArguments(bound)}("
-                + string.Join(", ", bound.Parameters.Select(static p => $"default({p.Type.ToDisplayString(s_typeFormat)})!")) + ")";
+                + string.Join(", ", bound.Parameters.Select(static p => $"default({(p.Type is IDynamicTypeSymbol ? "object" : p.Type.ToDisplayString(s_typeFormat))})!")) + ")";
 
         private static string TypeArguments(IMethodSymbol bound)
             => "<" + string.Join(", ", bound.TypeArguments.Select(static a => a.ToDisplayString(s_typeFormat))) + ">";
@@ -1665,7 +1665,6 @@ public sealed partial class SourceMapInterceptorGenerator : IIncrementalGenerato
                && TypeParameterList == other.TypeParameterList
                && TypeArgumentList == other.TypeArgumentList
                && Forwarder == other.Forwarder
-               && DropsValueTypeConstraint == other.DropsValueTypeConstraint
                && ConstraintClauses.SequenceEqual(other.ConstraintClauses);
 
         public override bool Equals(object? obj) => Equals(obj as Signature);
