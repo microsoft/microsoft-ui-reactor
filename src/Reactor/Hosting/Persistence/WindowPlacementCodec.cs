@@ -118,6 +118,35 @@ internal static class WindowPlacementCodec
         }
     }
 
+    internal static bool MatchesMonitorLayout(global::System.IO.BinaryReader br, IReadOnlyList<MonitorRect> currentMonitors)
+    {
+        int monitorCount = br.ReadInt32();
+        if (monitorCount < 0 || monitorCount > 64)
+        {
+            if (ReactorEventSource.Log.IsEnabled(EventLevel.Warning, ReactorEventSource.Keywords.Persistence))
+                ReactorEventSource.Log.PersistenceRejected("placement", "implausible-monitor-count");
+            return false;
+        }
+        if (monitorCount != currentMonitors.Count)
+            return false;
+
+        // EnumDisplayMonitors can return the same layout in a different order after a reboot.
+        // Consume each rectangle once so duplicate bounds still have to match.
+        var remaining = currentMonitors.Select(m => (m.Left, m.Top, m.Right, m.Bottom)).ToList();
+        for (int i = 0; i < monitorCount; i++)
+        {
+            _ = br.ReadString(); // skip name — not part of fingerprint
+            double l = br.ReadDouble();
+            double t = br.ReadDouble();
+            double r = br.ReadDouble();
+            double b = br.ReadDouble();
+            if (!remaining.Remove((l, t, r, b)))
+                return false;
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// Restore placement onto <paramref name="hwnd"/> if the embedded
     /// fingerprint still matches the current monitor layout. Returns
@@ -131,27 +160,7 @@ internal static class WindowPlacementCodec
             using var ms = new global::System.IO.MemoryStream(data, writable: false);
             using var br = new global::System.IO.BinaryReader(ms);
 
-            int monitorCount = br.ReadInt32();
-            if (monitorCount < 0 || monitorCount > 64)
-            {
-                if (ReactorEventSource.Log.IsEnabled(EventLevel.Warning, ReactorEventSource.Keywords.Persistence))
-                    ReactorEventSource.Log.PersistenceRejected("placement", "implausible-monitor-count");
-                return false;
-            }
-            if (monitorCount != currentMonitors.Count)
-                return false;
-
-            for (int i = 0; i < monitorCount; i++)
-            {
-                _ = br.ReadString(); // skip name — not part of fingerprint
-                double l = br.ReadDouble();
-                double t = br.ReadDouble();
-                double r = br.ReadDouble();
-                double b = br.ReadDouble();
-                var cur = currentMonitors[i];
-                if (cur.Left != l || cur.Top != t || cur.Right != r || cur.Bottom != b)
-                    return false;
-            }
+            if (!MatchesMonitorLayout(br, currentMonitors)) return false;
 
             int structSize = Marshal.SizeOf<WINDOWPLACEMENT>();
             var bytes = br.ReadBytes(structSize);
