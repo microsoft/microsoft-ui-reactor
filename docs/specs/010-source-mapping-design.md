@@ -293,13 +293,16 @@ wrappers."*
 >   substituted parameter types alongside an open type-parameter list produces a
 >   non-binding interceptor whose symptom is a misleading `CS0122` accessibility error.
 >   The exception is a generic with a type constraint, which Hot Reload can't add
->   ([dotnet/roslyn#73448](https://github.com/dotnet/roslyn/issues/73448), issue #1999): its
->   interceptor is closed over the call's type arguments, parameter types included, when
->   generated code can name them all. `Component` goes through
->   `ReactorSourceMap.CreateComponent` instead, since components are often private.
-> - An interceptor's name must always mean the same signature. Hot Reload matches methods by
->   name, so numbering by position turned an inserted call into renamed and added methods.
->   Names carry a hash of the signature, and the number counts only calls that share it.
+>   ([dotnet/roslyn#73448](https://github.com/dotnet/roslyn/issues/73448), issue #1999).
+>   `Component` goes through `ReactorSourceMap.CreateComponent` and the `IReactorKeyed`
+>   factories through their `keySelector` overloads, neither of which has one. Any other
+>   gets a non-generic interceptor closed over the call's type arguments, once binding that
+>   exact call has shown it reaches the same method.
+> - An interceptor's name must keep meaning the same call while the app runs. Hot Reload
+>   matches methods by name and re-emits only the members that were edited, so numbering by
+>   position in the project moved unedited components' elements to the wrong line and deleted
+>   interceptors they still called. A name is a hash of the calling member and the signature,
+>   and the number counts only calls that share both.
 > - The generator must apply the compiler's `PathMap` itself, including separator
 >   normalization. `[CallerFilePath]` is rewritten under `DeterministicSourcePaths`
 >   (which this repo enables when `CI=true`, see `Directory.Build.props`); a

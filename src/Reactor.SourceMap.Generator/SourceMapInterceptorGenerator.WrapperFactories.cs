@@ -88,6 +88,7 @@ public sealed partial class SourceMapInterceptorGenerator
             line: lineSpan.StartLinePosition.Line + 1,
             column: CallSiteColumn(invocation, lineSpan, ct),
             declaredName: DeclaredNameOf(invocation, ctx.SemanticModel, elementSymbol, ct),
+            member: string.Empty, // Names an interceptor, and this site gets none here.
             signature: null,
             argumentStamps: ImmutableArray<ArgumentStamp>.Empty);
     }

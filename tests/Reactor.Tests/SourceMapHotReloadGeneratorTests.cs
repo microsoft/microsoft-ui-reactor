@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -10,14 +12,15 @@ namespace Microsoft.UI.Reactor.Tests;
 /// <summary>
 /// Issue #1999. Hot Reload adds an interceptor to the running app for every call added in an
 /// edit, and Roslyn loses an added type parameter's type constraints (dotnet/roslyn#73448), so
-/// a call through such an interceptor throws <c>VerificationException</c>. It also rejects an
-/// edit that gives an existing name a different signature. These tests run the generator on
-/// both sides of an edit and check what Hot Reload would have to add or change.
+/// a call through such an interceptor throws <c>VerificationException</c>. It also re-emits only
+/// the members that were edited, so the interceptors other members call have to survive. These
+/// tests run the generator on both sides of an edit and check what Hot Reload would have to add
+/// or change. <c>Run</c> fails if the generated code has an error or a warning.
 /// </summary>
 public sealed class SourceMapHotReloadGeneratorTests
 {
-    // Its own surface rather than SourceMapTransparentGeneratorTests': that one has no
-    // Component factories, and adding them there would change what its other tests bind to.
+    // Its own surface rather than SourceMapTransparentGeneratorTests': adding to that one would
+    // change what its other tests bind to.
     private const string Surface = """
 
         namespace Microsoft.UI.Reactor
@@ -32,6 +35,7 @@ public sealed class SourceMapHotReloadGeneratorTests
 
         namespace App
         {
+            using Microsoft.UI.Reactor;
             using Microsoft.UI.Reactor.Core;
             using Microsoft.UI.Reactor.Diagnostics;
 
@@ -42,6 +46,8 @@ public sealed class SourceMapHotReloadGeneratorTests
             public class Pair<T> : IRow { }
             public class @event : IRow { }
             [global::System.Obsolete] public class Old : IRow { }
+            [global::System.Diagnostics.CodeAnalysis.Experimental("TEST001")] public class Trial : IRow { }
+            file class Local : IRow { }
 
             public static class Helpers
             {
@@ -49,6 +55,8 @@ public sealed class SourceMapHotReloadGeneratorTests
                 [ReactorSourceTransparent] public static Element Show<T, TKey>(T row, TKey key) where T : IRow => new EmptyElement();
                 [ReactorSourceTransparent] public static Element Number<T>(T value) where T : struct => new EmptyElement();
                 [ReactorSourceTransparent] public static Element Flags<T>(T value) where T : class, new() => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Either<T>(T row, Row other) where T : IRow => new EmptyElement();
+                [ReactorSourceTransparent] public static Element Either<T>(Row alternate, T other) where T : IRow => new EmptyElement();
             }
 
             public static class Screen
@@ -57,16 +65,22 @@ public sealed class SourceMapHotReloadGeneratorTests
 
                 public static void Render<TOuter>(TOuter outer) where TOuter : IRow
                 {
+        #pragma warning disable CS0612, CS8631, TEST001
                     BODY
                 }
+
+                UNEDITED
             }
         }
         """;
 
-    /// <summary>The generated interceptors, by name. <c>Run</c> fails if they do not compile.</summary>
-    private static Dictionary<string, MethodDeclarationSyntax> Interceptors(string body)
+    /// <summary>The generated interceptors, by name.</summary>
+    private static Dictionary<string, MethodDeclarationSyntax> Interceptors(
+        string body, string unedited = "", MetadataReference[]? references = null, (string, string)[]? files = null)
     {
-        var (_, generated) = SourceMapTransparentGeneratorTests.Run(Surface.Replace("BODY", body, global::System.StringComparison.Ordinal));
+        var (_, generated) = SourceMapTransparentGeneratorTests.Run(
+            Surface.Replace("BODY", body, global::System.StringComparison.Ordinal).Replace("UNEDITED", unedited, global::System.StringComparison.Ordinal),
+            extraReferences: references, extraFiles: files);
         return CSharpSyntaxTree.ParseText(generated, cancellationToken: TestContext.Current.CancellationToken)
             .GetRoot(TestContext.Current.CancellationToken)
             .DescendantNodes().OfType<MethodDeclarationSyntax>()
@@ -74,10 +88,8 @@ public sealed class SourceMapHotReloadGeneratorTests
             .ToDictionary(static m => m.Identifier.ValueText);
     }
 
-    private static MethodDeclarationSyntax Interceptor(string body) => Assert.Single(Interceptors(body)).Value;
-
-    private static string Shape(MethodDeclarationSyntax m)
-        => $"{m.ReturnType} {m.TypeParameterList}{m.ParameterList} {string.Join(" ", m.ConstraintClauses)}";
+    private static string Constraint(IEnumerable<MethodDeclarationSyntax> interceptors)
+        => Assert.Single(Assert.Single(interceptors).ConstraintClauses).ToString().Trim();
 
     [Theory]
     [InlineData("Helpers.Show(new Row());", "Show<global::App.Row>(__a0)")]
@@ -85,10 +97,13 @@ public sealed class SourceMapHotReloadGeneratorTests
     [InlineData("Helpers.Number(1);", "Number<int>(__a0)")]
     [InlineData("Helpers.Show(new @event());", "Show<global::App.@event>(__a0)")]
     [InlineData("Microsoft.UI.Reactor.ReactorApp.Run<Main>(\"t\");", "Run<global::App.Main>(__a0)")]
+    // The written-out argument repeats CS8631, which the snippet suppresses at the call.
+    [InlineData("Helpers.Show(default(Row?));", "Show<global::App.Row?>(__a0)")]
     public void AConstrainedGeneric_IsInterceptedByANonGenericMethod(string body, string forwardsTo)
     {
-        var interceptor = Interceptors(body).Values.Single(m => m.Body!.ToString().Contains(forwardsTo, global::System.StringComparison.Ordinal));
+        var interceptor = Assert.Single(Interceptors(body)).Value;
 
+        Assert.Contains(forwardsTo, interceptor.Body!.ToString());
         Assert.Null(interceptor.TypeParameterList);
         Assert.Empty(interceptor.ConstraintClauses);
     }
@@ -97,42 +112,115 @@ public sealed class SourceMapHotReloadGeneratorTests
     [InlineData("Helpers.Show(new Hidden());")]
     [InlineData("Helpers.Show(outer);")]
     [InlineData("Helpers.Show(new Pair<Hidden>());")]
-    // Nameable, but naming it would report CS0612 in the generated file.
+    [InlineData("Helpers.Show(new Local());")]
+    // Nameable, but naming one reports a diagnostic the user can't suppress in a generated file.
     [InlineData("Helpers.Show(new Old());")]
-    public void ATypeGeneratedCodeCannotName_StaysGeneric(string body)
-    {
+    [InlineData("Helpers.Show(new Trial());")]
+    // Closed, both overloads take (Row, Row) and the forwarding call is CS0121.
+    [InlineData("Helpers.Either<Row>(row: new Row(), other: new Row());")]
+    public void ATypeArgumentGeneratedCodeCannotWrite_StaysGeneric(string body)
         // Still intercepted: a build works, and only adding the call under Hot Reload does not.
-        Assert.Equal("where T : global::App.IRow", Assert.Single(Interceptor(body).ConstraintClauses).ToString().Trim());
+        => Assert.Equal("where T : global::App.IRow", Constraint(Interceptors(body).Values));
+
+    [Fact]
+    public void ANameDeclaredByTwoReferences_StaysGeneric()
+        => Assert.Equal("where T : struct", Constraint(Interceptors(
+            "Helpers.Number(LibA.Make());", references: [Library("LibA"), Library("LibB")]).Values));
+
+    [Fact]
+    public void ATypeBehindAnExternAlias_StaysGeneric()
+        => Assert.Equal("where T : struct", Constraint(Interceptors(
+            "Helpers.Number(Bridge.Make());",
+            references: [Library("LibA").WithAliases(["Aliased"])],
+            files: [("Bridge.cs", "extern alias Aliased; public static class Bridge { public static Aliased::Model.Row Make() => default; }")]).Values));
+
+    [Fact]
+    public void AReferencedTypeWhoseNameIsNotCSharp_StaysGeneric()
+    {
+        // F# and IL can declare one, and C# can still pass a value of it by inference.
+        var assembly = new PersistedAssemblyBuilder(new AssemblyName("Odd"), typeof(object).Assembly);
+        var module = assembly.DefineDynamicModule("Odd");
+        var row = module.DefineType("Odd Row", global::System.Reflection.TypeAttributes.Public | global::System.Reflection.TypeAttributes.Sealed, typeof(global::System.ValueType));
+        row.DefineField("Value", typeof(int), global::System.Reflection.FieldAttributes.Public);
+        row.CreateType();
+        var factory = module.DefineType("OddLib", global::System.Reflection.TypeAttributes.Public);
+        factory.DefineField("Value", row, global::System.Reflection.FieldAttributes.Public | global::System.Reflection.FieldAttributes.Static);
+        factory.CreateType();
+        using var image = new global::System.IO.MemoryStream();
+        assembly.Save(image);
+
+        Assert.Equal("where T : struct", Constraint(Interceptors(
+            "Helpers.Number(OddLib.Value);", references: [MetadataReference.CreateFromImage(image.ToArray())]).Values));
+    }
+
+    private static PortableExecutableReference Library(string name)
+    {
+        var compilation = CSharpCompilation.Create(name,
+            [CSharpSyntaxTree.ParseText($"namespace Model {{ public struct Row {{ }} }} public static class {name} {{ public static Model.Row Make() => default; }}", cancellationToken: TestContext.Current.CancellationToken)],
+            [MetadataReference.CreateFromFile(((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(global::System.IO.Path.PathSeparator).First(static p => p.EndsWith("System.Private.CoreLib.dll", global::System.StringComparison.OrdinalIgnoreCase)))],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var image = new global::System.IO.MemoryStream();
+        Assert.True(compilation.Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success);
+        return MetadataReference.CreateFromImage(image.ToArray());
     }
 
     [Fact]
     public void ConstraintsThatAreOnlyFlags_StayGeneric()
-        => Assert.Equal("where T : class, new()", Assert.Single(Interceptor("Helpers.Flags(new Row());").ConstraintClauses).ToString().Trim());
+        => Assert.Equal("where T : class, new()", Constraint(Interceptors("Helpers.Flags(new Row());").Values));
 
-    [Fact]
-    public void AnInsertedCall_AddsOnlyItsOwnInterceptor()
+    /// <summary>
+    /// Hot Reload does not re-emit an unedited member, so it goes on calling the interceptors it
+    /// was compiled with. Each must still exist and stamp the line it did before.
+    /// </summary>
+    [Theory]
+    [InlineData("public static void Render() { Factories.TextBlock(\"b\"); Helpers.Show(new Hidden()); }")]
+    [InlineData("public static Element Prop => Factories.VStack(Factories.TextBlock(\"b\"), Helpers.Show(new Hidden()));")]
+    [InlineData("public static Element Field = Factories.VStack(Factories.TextBlock(\"b\"), Helpers.Show(new Hidden()));")]
+    [InlineData("static Screen() { Factories.TextBlock(\"b\"); Helpers.Show(new Hidden()); }")]
+    [InlineData("public static void Nested() { global::System.Action a = () => Factories.TextBlock(\"b\"); void L() => Helpers.Show(new Hidden()); a(); L(); }")]
+    public void AnEditInOneMember_LeavesTheInterceptorsOfOthersAlone(string unedited)
     {
-        const string Before = "Helpers.Show(new Hidden()); Helpers.Show(new Hidden(), 1); Helpers.Show(new Row());";
-        var before = Interceptors(Before);
-        var after = Interceptors("Microsoft.UI.Reactor.Factories.TextBlock(\"new\"); Helpers.Show(new Row(), 2); " + Before);
+        const string Before = "Factories.TextBlock(\"a\"); Helpers.Show(new Hidden()); Factories.TextBlock(\"c\");";
+        var before = Interceptors(Before, unedited);
+        var alone = Interceptors("", unedited);
+        Assert.True(alone.Count >= 2);
 
-        Assert.Equal(3, before.Count);
-        Assert.Equal(5, after.Count);
-        // Every old name is still there with the signature it had, so nothing is rejected and
-        // the constrained interceptors are updated, not added.
-        Assert.All(before, b => Assert.Equal(Shape(b.Value), Shape(after[b.Key])));
-        Assert.All(after.Where(a => !before.ContainsKey(a.Key)), a => Assert.Empty(a.Value.ConstraintClauses));
+        string[] edits =
+        [
+            "",
+            "Factories.TextBlock(\"c\");",
+            "Factories.TextBlock(\"new\"); Helpers.Show(new Hidden()); Helpers.Show(new Row()); " + Before,
+        ];
+        foreach (var edit in edits)
+        {
+            var after = Interceptors(edit, unedited);
+            Assert.All(alone, i =>
+            {
+                Assert.Equal(Text(i.Value), Text(before[i.Key]));
+                Assert.Equal(Text(i.Value), Text(after[i.Key]));
+            });
+        }
+
+        // Everything but [InterceptsLocation], whose data holds a checksum of the whole file.
+        static string Text(MethodDeclarationSyntax m)
+            => m.WithAttributeLists(default).NormalizeWhitespace().ToFullString();
     }
 
     [Fact]
-    public void AnInsertedCallOfTheSameName_NeverChangesWhatANameMeans()
+    public void WithinAMember_ANameNeverChangesItsSignature()
     {
-        // Overloads share a method name, so numbering by name alone would shift Show<T, TKey>
-        // onto the name Show<T> had.
+        // Overloads share a method name, so numbering by it alone would shift Show<T, TKey>
+        // onto the name Show<T> had, which Hot Reload rejects.
         var before = Interceptors("Helpers.Show(new Hidden()); Helpers.Show(new Hidden(), 1);");
         var after = Interceptors("Helpers.Show(new Hidden()); Helpers.Show(new Hidden()); Helpers.Show(new Hidden(), 1);");
 
         Assert.Equal(3, after.Count);
-        Assert.All(before, b => Assert.Equal(Shape(b.Value), Shape(after[b.Key])));
+        Assert.All(before, b => Assert.Equal(b.Value.ParameterList.ToString(), after[b.Key].ParameterList.ToString()));
     }
+
+    [Fact]
+    public void Names_AreTheSameInEveryProcess()
+        // The build and dotnet watch run the generator in different processes, so a name can't
+        // depend on string.GetHashCode, which is seeded per process.
+        => Assert.Equal("__Reactor_Number_9225a7bddb379e64_0", Assert.Single(Interceptors("Helpers.Number(1);")).Key);
 }

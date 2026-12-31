@@ -213,6 +213,9 @@ needs a restart, winapp rebuilds the app and attaches DevTools again. See
 - Keep `dotnet watch` running between edits. You don't need to restart it.
 - Read the terminal. If an edit does not compile, `dotnet watch` prints the
   error. Fix it and save again.
+- If an edit that compiles shows a `VerificationException`, or `dotnet watch`
+  stops with a `NullReferenceException`, see the
+  [source mapping limitations](source-mapping.md#known-limitations).
 - Keep components small. A small `Render()` is quick to run again and easy to
   check.
 - Keep the hook order stable while you iterate. Adding a hook resets that

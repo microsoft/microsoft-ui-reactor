@@ -4,11 +4,12 @@ using Component = Microsoft.UI.Reactor.Core.Component;
 
 namespace Microsoft.UI.Reactor.Diagnostics;
 
-// What a generated interceptor calls in place of Factories.Component<T>() and
-// Component<T, TProps>(props). A plain comment: an XML one here would replace the public
-// type's description in the reference docs.
+// What a generated interceptor uses in place of Factories.Component<T>(),
+// Component<T, TProps>(props) and the key selector ListView<T>, LazyVStack<T>, … supply when
+// T is IReactorKeyed. A plain comment: an XML one here would replace the public type's
+// description in the reference docs.
 //
-// An interceptor calling those factories has to restate `where T : Component`, and Hot Reload
+// An interceptor calling those factories has to restate their constraint on T, and Hot Reload
 // loses that constraint when it adds the interceptor to a running app: Roslyn writes it onto an
 // unrelated type parameter (dotnet/roslyn#73448), so the call throws VerificationException.
 // `new()` is a flag on the type parameter and survives. The intercepted call already satisfied
@@ -30,4 +31,11 @@ public static partial class ReactorSourceMap
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static ComponentElement<TProps> CreateComponent<T, TProps>(TProps props) where T : new() =>
         new(typeof(T), props) { _factory = static () => (Component)(object)new T()! };
+
+    /// <summary>
+    /// Infrastructure for generated source-map interceptors; not intended to be called
+    /// directly. The key selector the <c>where T : IReactorKeyed</c> factories use.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static Func<T, string> KeySelector<T>() => static item => ((IReactorKeyed)(object)item!).Key;
 }

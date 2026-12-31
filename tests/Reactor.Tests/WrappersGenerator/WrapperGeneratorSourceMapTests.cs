@@ -126,11 +126,33 @@ public sealed class WrapperGeneratorSourceMapTests
         Assert.NotNull(src);
         // Unqualified (using static), qualified, and a `var` local: three calls, three interceptors.
         Assert.Equal(3, src!.Split("[global::System.Runtime.CompilerServices.InterceptsLocationAttribute(1, ").Length - 1);
-        Assert.Contains("public static global::App.GaugeElement __ReactorWrapper_Gauge_0(", src);
+        Assert.Matches(@"public static global::App\.GaugeElement __ReactorWrapper_Gauge_[0-9a-f]{16}_0\(", src);
         Assert.Contains("var __e = global::App.GaugeElement.Gauge(", src);
         Assert.Contains("if (!global::Microsoft.UI.Reactor.Diagnostics.ReactorSourceMap.Enabled) return __e;", src);
         Assert.Contains("CallSite = new global::Microsoft.UI.Reactor.Core.SourceLocation(@\"C:\\proj\\Screen.cs\", ", src);
         Assert.Contains("namespace Microsoft.UI.Reactor.Generated", src);
+    }
+
+    [Fact]
+    public void AnEditInOneMember_LeavesTheInterceptorsOfOthersAlone()
+    {
+        // Hot Reload does not re-emit an unedited member, so it goes on calling the interceptors
+        // it was compiled with (issue #1999).
+        var before = ByName("public static object Edited() => Gauge();");
+        var inserted = ByName("public static object Edited() => new[] { Gauge(), Gauge() };");
+        var deleted = ByName("public static object Edited() => 0;");
+
+        Assert.Equal([3, 4, 5], [deleted.Count, before.Count, inserted.Count]);
+        Assert.All(deleted, d =>
+        {
+            Assert.Equal(d.Value, before[d.Key]);
+            Assert.Equal(d.Value, inserted[d.Key]);
+        });
+
+        static Dictionary<string, string> ByName(string edited)
+            => CSharpSyntaxTree.ParseText(Interceptors(Run(true, true, Source.Replace("// EXTRA", edited, StringComparison.Ordinal)))!, cancellationToken: TestContext.Current.CancellationToken)
+                .GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+                .ToDictionary(static m => m.Identifier.ValueText, static m => m.Body!.ToString());
     }
 
     [Fact]

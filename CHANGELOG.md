@@ -41,12 +41,15 @@ Conventions for contributors:
 
 ### Fixed
 
-- **Adding an element under Hot Reload no longer shows a `VerificationException`
-  (spec 010, issue #1999).** Adding anything before a `Component<T>()` call, or adding a
-  `Component<T>()` call, replaced the window with the error screen, and next to a
-  `Component<T, TProps>()` call it restarted the app. Hot Reload loses type constraints on methods
-  it adds ([dotnet/roslyn#73448](https://github.com/dotnet/roslyn/issues/73448)), so the generated
-  source-map interceptors no longer have them, and an edit no longer renames existing interceptors.
+- **Hot Reload edits that add or remove elements no longer break the app or its source mapping
+  (spec 010, issue #1999).** Adding anything before a `Component<T>()` call, or adding one,
+  replaced the window with a `VerificationException` error screen, and next to a
+  `Component<T, TProps>()` call it restarted the app. `ListView`, `LazyVStack` and the other
+  factories that take `IReactorKeyed` items failed the same way. An edit could also make
+  components it didn't touch report the wrong source line. Hot Reload loses type constraints on
+  methods it adds ([dotnet/roslyn#73448](https://github.com/dotnet/roslyn/issues/73448)), so the
+  generated interceptors avoid them, and an edit now leaves other members' interceptors alone.
+  One case remains, listed under known limitations in the source-mapping guide.
 - `ReactorTrayIcon.ShowFlyout` opens where the icon was tapped or activated with the keyboard, not at
   the mouse cursor, which those leave where it was (spec 036 §11.4, issue #1978).
 - **Closed `CommandBarFlyout` commands survive garbage collection (issue #1957).**
