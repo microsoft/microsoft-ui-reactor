@@ -4,7 +4,7 @@ Reactor lives at **[github.com/microsoft/microsoft-ui-reactor](https://github.co
 
 - **Report a bug or propose a feature:** [open an issue](https://github.com/microsoft/microsoft-ui-reactor/issues/new/choose)
 - **Ask a question or float an idea:** [start a discussion](https://github.com/microsoft/microsoft-ui-reactor/discussions)
-- **Submit a change:** open a PR against `main` — please link the issue it addresses, keep the change focused, and include tests
+- **Submit a change:** open a PR against `main` — please link the issue it addresses, keep the change focused, and include tests. Maintainers can turn on an [automatic PR review](docs/contributing/always-on-pr-review.md) that comments on pull requests; it never approves or blocks them
 
 When filing an issue, include the platform (`x64` / `ARM64`), .NET SDK version, and a minimal repro. For bugs that involve real WinUI controls, a selfhost fixture (see below) is the ideal repro format.
 

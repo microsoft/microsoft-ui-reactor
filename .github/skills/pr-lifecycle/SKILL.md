@@ -1,6 +1,6 @@
 ---
 name: pr-lifecycle
-description: Take a microsoft/microsoft-ui-reactor PR from "pushed" to "ready for review" without hand-holding. Activate for "get this PR ready", "take this PR through readiness", "run the PR lifecycle", "babysit this PR", "loop Copilot reviews until it's clean", or "prepare this PR for merge". Runs ONE pr-review pass and fixes its findings, then loops GitHub Copilot code review rounds — each round requiring green CI, a reply + resolve on every Copilot and github-code-quality thread, and a reply on every human thread — until no meaningful findings remain. Keeps fixes in the existing PR, tracks state with lifecycle labels, never merges or enables auto-merge.
+description: Take a microsoft/microsoft-ui-reactor PR from "pushed" to "ready for review" without hand-holding. Activate for "get this PR ready", "take this PR through readiness", "run the PR lifecycle", "babysit this PR", "loop Copilot reviews until it's clean", or "prepare this PR for merge". Runs ONE pr-review pass and fixes its findings, then loops GitHub Copilot code review rounds — each round requiring green CI, a reply + resolve on every Copilot, github-code-quality and always-on review thread, and a reply on every human thread — until no meaningful findings remain. Keeps fixes in the existing PR, tracks state with lifecycle labels, never merges or enables auto-merge.
 infer: true
 ---
 
@@ -25,7 +25,7 @@ claim that the hosted review used a particular model without service evidence.
 - "Get this PR ready" or "run the lifecycle" allows the following, **for this PR only**:
   in-scope code, test and doc fixes; commits and normal pushes to the PR's head branch;
   editing the PR body; requesting Copilot review; replying to review threads;
-  resolving **Copilot and `github-code-quality`** threads; re-running failed CI jobs;
+  resolving **Copilot, `github-code-quality` and always-on review** threads; re-running failed CI jobs;
   and setting the lifecycle labels below, plus `regression` on the PR and the bug it
   fixes (Phase 3). Human threads get a reply but are left for
   that reviewer to resolve.
@@ -108,6 +108,21 @@ clear any wakeup, and stop.
 
 ## Phase 2: One pr-review pass
 
+**Reuse the automatic review first.** When the always-on review is enabled
+([`docs/contributing/always-on-pr-review.md`](../../../docs/contributing/always-on-pr-review.md)),
+the `PR review (always-on)` workflow posts a `pr-review` pass for each eligible head as a COMMENT
+review from `github-actions[bot]`, pinned to that commit (`commit_id`), whose body ends with the
+marker line below. If one exists for the **current** head, it *is* this phase's pass: don't run `pr-review` locally. Take
+its findings from the inline threads and the review body, handle them as below, and treat its
+Coverage block like the local report's (a dimension it lists as skipped makes the pass
+`partial`). Record `pr-review: done@<sha> (always-on review <id>)`. Answer its threads the way
+Phase 4d does, after you push. If there's no such review for the current head, run `pr-review`
+locally as described below. Don't wait for the workflow.
+
+```powershell
+gh api --paginate "repos/$repo/pulls/$number/reviews" --jq '.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | contains("[gh-aw-workflow-call-id]: # \"microsoft%2Fmicrosoft-ui-reactor%2Fpr-review\""))) | {id, commit_id, submitted_at}'   # use one whose commit_id is the head
+```
+
 Run the [`pr-review`](../pr-review/SKILL.md) skill **once** on the PR's full diff
 against its base (scope `branch`). `pr-review` only reports; this skill then acts on
 the report:
@@ -131,7 +146,8 @@ dimension once; if its report still shows any dimension `✗ skipped`, record
 gap in the Phase 3 summary rather than presenting the PR as fully reviewed. A
 cross-family check reported as unavailable is a disclosed limitation, not a skip.
 **Don't run `pr-review` again in later
-rounds.** The Copilot loop reviews every later change. If the skill is invoked again
+rounds.** The Copilot loop reviews every later change, and so does the always-on review when
+it's enabled. If the skill is invoked again
 on a PR whose checkpoint shows `pr-review` done or partial, resume at Phase 3 (it's safe to repeat
 and makes sure the body is current), then continue to Phase 4. If there's no
 checkpoint but the PR already has a lifecycle label, ask the user whether to repeat
@@ -200,7 +216,9 @@ All of these must be true for the **current** `headRefOid`:
 - There's a review from `copilot-pull-request-reviewer[bot]` whose `commit_id` matches
   the head. A completed `copilot-pull-request-reviewer` check run alone isn't enough;
   the review (and its threads) is what you act on.
-- Every check run on the head is `completed`. That includes `Analyze (csharp)`.
+- Every check run on the head is `completed`. That includes `Analyze (csharp)`, and the jobs
+  of the `PR review (always-on)` workflow when it runs, which is what makes the round wait for
+  the automatic review.
 - **Settled:** comments can land after the check that produces them finishes (for
   example, `github-code-quality[bot]` posts its inline comments after `Analyze (csharp)`
   completes). So once the two signals above are true, wait about 2 minutes, then
@@ -257,6 +275,13 @@ When a check fails, read the logs first (`gh run view <run-id> --repo $repo --lo
   rerun once with `gh run rerun <run-id> --repo $repo --failed` and note why in the
   checkpoint. If it fails the same way a second time, treat it as deterministic.
 - Never call a failure "flaky" or "environmental" without evidence from the log.
+- A failed `PR review (always-on)` run is a failing check like any other: read its log first.
+  If the log shows the reviewer itself failed (AI credit cap, timeout, model or inference
+  outage), rerun it once. If it fails the same way again and the check isn't required by the
+  branch policy, record the reason in the checkpoint and don't let it block the gate; the head
+  simply has no automatic review. If threat detection blocked the review, don't rerun it to get
+  a different answer; tell the user. Anything else, such as a stale `pr-review.lock.yml`, is a
+  deterministic failure to fix.
 
 ### 4d. Thread gate: reply to every thread, resolve the bot ones
 
@@ -269,6 +294,7 @@ outdated ones:
 |------------------------|--------|----------|
 | `copilot-pull-request-reviewer` | Copilot code review | Fix or dispute, reply, then **resolve** |
 | `github-code-quality` | CodeQL code-quality rules | Fix or dispute, reply, then **resolve** |
+| `github-actions` | Always-on `pr-review` (threads of a review found by the Phase 2 query) | Fix or dispute, reply, then **resolve** |
 | anyone else | Humans and other bots | Fix or dispute, then **reply and leave the thread open** for that person to resolve (`reply_to_review_thread`). Never dismiss a human's changes-request review; re-request their review after you address it |
 
 Not all feedback lives in threads. Every round, also read:
@@ -282,7 +308,8 @@ Not all feedback lives in threads. Every round, also read:
   it like a human thread: fix it or answer it, as a top-level PR comment that quotes
   the point. Copilot's body holds its overview, its verdict, and any *"comments
   suppressed due to low confidence"*; fix the real ones and record what you decided
-  about the rest in the checkpoint.
+  about the rest in the checkpoint. The always-on review's body holds its low findings and
+  anything it couldn't place inline; handle those the same way.
 - **Every top-level PR comment** (`issues/<n>/comments`). Answer substantive human
   comments the same way. Comments from `github-actions[bot]` (coverage, perf and
   build-metrics reports) are reports: act if one shows a regression, but they don't need
@@ -301,8 +328,8 @@ Decide each thread on the evidence, not on the reviewer's authority:
 - **Dispute** a false positive, something out of scope, or something that conflicts
   with a repo convention. Cite the code, test, spec, or `AGENTS.md` rule that shows it.
 
-Always reply **before** resolving; never resolve a thread silently. For Copilot and
-code-quality threads use `reply_and_resolve_review_thread`, which needs the thread `id`
+Always reply **before** resolving; never resolve a thread silently. For Copilot,
+code-quality and always-on review threads use `reply_and_resolve_review_thread`, which needs the thread `id`
 and the root comment's `databaseId`; for human threads use `reply_to_review_thread`. The
 GraphQL fallback is in [Reference commands](#reference-commands). A human thread you've
 already answered, with no new comment since, doesn't need another reply. Keep each reply
@@ -325,7 +352,7 @@ in 4e. Don't reply "will fix".
   don't request another review. Go to [Exit conditions](#exit-conditions). Requesting
   another review on an unchanged head just produces the same comments.
 
-**No-progress guard:** if Copilot raises a point again that you already disputed with
+**No-progress guard:** if Copilot or the always-on review raises a point again that you already disputed with
 evidence, reply once pointing to your earlier answer, then resolve the thread. That
 isn't a reason to change code or start another round. If two rounds in a row produce
 only churn (each fix triggers a contradicting comment on the same lines), stop, set
@@ -337,8 +364,9 @@ Leave Phase 4 when all of these are true for the **current head**:
 
 1. The latest round is complete (see the round-complete signals above).
 2. The CI gate is green.
-3. There are no unresolved Copilot or code-quality threads; every human thread, human
-   review body and substantive human top-level comment is either fixed or answered.
+3. There are no unresolved Copilot, code-quality or always-on review threads; every human
+   thread, human review body and substantive human top-level comment is either fixed or
+   answered.
 4. Copilot's verdict is `🟢 Approval recommended`, **or** you've disputed every
    remaining point in its latest review with evidence, so no meaningful findings are left.
 5. The PR is mergeable with no conflicts against its base (`mergeable: MERGEABLE`).

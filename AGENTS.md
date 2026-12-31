@@ -450,3 +450,8 @@ then Copilot review rounds with green CI and every thread answered until the PR 
 `ready-for-review`; never merges), `perf-compare` (stress-harness delta
 vs `main`), `coverage-uplift` (non-vacuous coverage across tiers), `analyzer-dym`
 (did-you-mean / `mur check` authoring). Not shipped to end users.
+
+`pr-review` can also run by itself on PR pushes (off unless the `PR_REVIEW_MODE` repo variable is set):
+see [`docs/contributing/always-on-pr-review.md`](docs/contributing/always-on-pr-review.md). Its workflow
+is `.github/workflows/pr-review.md`. Never hand-edit `pr-review.lock.yml`; recompile it with
+`gh aw compile --strict` and commit both files.
