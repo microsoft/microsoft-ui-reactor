@@ -115,8 +115,12 @@ logical insets, transforms and border geometry. On x64, an empty
 presence flags stored separately so `0` and `null` remain distinct without
 padding every nullable value. Writing a grouped property copies its group,
 leaving earlier records untouched. `Merge` combines a whole group at once,
-but each write in a record initializer can still allocate a copy. If the
-values are fixed across cells, hoist one `static readonly ElementModifiers`
+but each write in a record initializer can still allocate a copy.
+
+When an element has no layout bucket yet, fluent `.Padding()` and `.Margin()`
+each reuse the last identical spacing bucket on the current thread. The cache
+holds no elements, callbacks or brushes. For more complex fixed combinations
+across cells, hoist one `static readonly ElementModifiers`
 instance (or just the shared bucket) out of the hot loop and share it
 across cells instead of rebuilding it for each cell.
 
