@@ -162,7 +162,7 @@ internal static class LayoutFootgunDetector
             if (AnyChildHasExplicitWidth(stackChildren)) return;
             Emit(
                 BuildDedupKey("HStack", row, col, locationKey),
-                BuildMessage("HStack", axisIsColumn: true, index: col, locationKey: locationKey));
+                "HStack", axisIsColumn: true, index: col, locationKey: locationKey);
         }
         else
         {
@@ -171,7 +171,7 @@ internal static class LayoutFootgunDetector
             if (AnyChildHasExplicitHeight(stackChildren)) return;
             Emit(
                 BuildDedupKey("VStack", row, col, locationKey),
-                BuildMessage("VStack", axisIsColumn: false, index: row, locationKey: locationKey));
+                "VStack", axisIsColumn: false, index: row, locationKey: locationKey);
         }
     }
 
@@ -229,7 +229,7 @@ internal static class LayoutFootgunDetector
             stackName, location, axis, index, sizeModifier, starTrack, minSizeModifier);
     }
 
-    private static void Emit(string dedupKey, string message)
+    private static void Emit(string dedupKey, string stackName, bool axisIsColumn, int index, string? locationKey)
     {
         lock (s_gate)
         {
@@ -237,6 +237,8 @@ internal static class LayoutFootgunDetector
                 return;
         }
 
+        // Built only for the first report: a repeat render of the same offender stops above.
+        var message = BuildMessage(stackName, axisIsColumn, index, locationKey);
         Sink?.Invoke(message);
         global::System.Diagnostics.Debug.WriteLine(message);
     }

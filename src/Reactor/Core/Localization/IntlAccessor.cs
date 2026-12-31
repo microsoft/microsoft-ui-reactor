@@ -69,7 +69,8 @@ public sealed class IntlAccessor
         {
             // SECURITY (TASK-050): one bad .resw row would otherwise tear
             // down the rendering page. Log and degrade to the raw pattern.
-            DiagnosticLog.SwallowedError(LogCategory.Intl, $"Message.Format[{key}]", ex);
+            if (DiagnosticLog.IsWarningEnabled)
+                DiagnosticLog.SwallowedError(LogCategory.Intl, $"Message.Format[{key}]", ex);
             result = pattern;
         }
 
@@ -138,7 +139,8 @@ public sealed class IntlAccessor
         }
         catch (Exception ex)
         {
-            DiagnosticLog.SwallowedError(LogCategory.Intl, $"RichMessage.Format[{key}]", ex);
+            if (DiagnosticLog.IsWarningEnabled)
+                DiagnosticLog.SwallowedError(LogCategory.Intl, $"RichMessage.Format[{key}]", ex);
             formatted = pattern;
         }
 

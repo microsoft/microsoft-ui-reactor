@@ -21,9 +21,6 @@ public sealed class ElementRef
     [ThreadStatic]
     private static int s_dispatchDepth;
 
-#if !DEBUG
-    private static int s_loggedReentrancy;
-#endif
     private bool _dispatching;
 
     internal FrameworkElement? _current;
@@ -96,6 +93,7 @@ public sealed class ElementRef
         }
     }
 
+    [Conditional("DEBUG")]
     private void ReportReentrantDispatchSuppressed(FrameworkElement? value)
     {
         var expected = ExpectedType?.Name ?? nameof(FrameworkElement);
@@ -107,14 +105,7 @@ public sealed class ElementRef
             "CurrentChanged subscribers must not call SetCurrent on the same cell " +
             "or create synchronous reference-edge cycles.";
 
-#if DEBUG
         Debug.Fail(message);
-#else
-        if (global::System.Threading.Interlocked.Exchange(ref s_loggedReentrancy, 1) == 0)
-        {
-            Debug.WriteLine(message);
-        }
-#endif
     }
 }
 

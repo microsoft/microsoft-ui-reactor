@@ -1,3 +1,4 @@
+using System.Diagnostics.Tracing;
 using Microsoft.UI.Reactor.Core.Diagnostics;
 
 namespace Microsoft.UI.Reactor.Navigation;
@@ -54,9 +55,14 @@ public static class NavigationDiagnostics
     private static string TemplateOf(object? route) =>
         route?.GetType().FullName ?? "(none)";
 
+    // Checked before a payload is built. The CLR events are raised either way.
+    private static bool IsTraceEnabled(EventLevel level) =>
+        ReactorEventSource.Log.IsEnabled(level, ReactorEventSource.Keywords.Navigation);
+
     internal static void OnNavigationRequested(object from, object to, NavigationMode mode)
     {
-        ReactorEventSource.Log.NavigationRequested(TemplateOf(to));
+        if (IsTraceEnabled(EventLevel.Informational))
+            ReactorEventSource.Log.NavigationRequested(TemplateOf(to));
         NavigationRequested?.Invoke(null, new(from, to, mode));
     }
 
@@ -64,44 +70,51 @@ public static class NavigationDiagnostics
     {
         // durationMs is not tracked at this layer yet; pass 0 so the
         // payload shape stays compatible with future timing instrumentation.
-        ReactorEventSource.Log.NavigationCompleted(TemplateOf(to), 0d);
+        if (IsTraceEnabled(EventLevel.Informational))
+            ReactorEventSource.Log.NavigationCompleted(TemplateOf(to), 0d);
         NavigationCompleted?.Invoke(null, new(from, to, mode));
     }
 
     internal static void OnNavigationCancelled(object from, object to, NavigationMode mode, string reason)
     {
-        ReactorEventSource.Log.NavigationCancelled(TemplateOf(to), reason ?? string.Empty);
+        if (IsTraceEnabled(EventLevel.Informational))
+            ReactorEventSource.Log.NavigationCancelled(TemplateOf(to), reason ?? string.Empty);
         NavigationCancelled?.Invoke(null, new(from, to, mode) { Reason = reason });
     }
 
     internal static void OnCacheHit(object route)
     {
-        ReactorEventSource.Log.NavigationCacheHit(TemplateOf(route));
+        if (IsTraceEnabled(EventLevel.Verbose))
+            ReactorEventSource.Log.NavigationCacheHit(TemplateOf(route));
         CacheHit?.Invoke(null, new(route));
     }
 
     internal static void OnCacheMiss(object route)
     {
-        ReactorEventSource.Log.NavigationCacheMiss(TemplateOf(route));
+        if (IsTraceEnabled(EventLevel.Verbose))
+            ReactorEventSource.Log.NavigationCacheMiss(TemplateOf(route));
         CacheMiss?.Invoke(null, new(route));
     }
 
     internal static void OnCacheEviction(object route)
     {
         // No structured reason at this call site; payload requires a string.
-        ReactorEventSource.Log.NavigationCacheEvict(TemplateOf(route), string.Empty);
+        if (IsTraceEnabled(EventLevel.Verbose))
+            ReactorEventSource.Log.NavigationCacheEvict(TemplateOf(route), string.Empty);
         CacheEviction?.Invoke(null, new(route));
     }
 
     internal static void OnTransitionStarted(NavigationTransition transition, NavigationMode mode)
     {
-        ReactorEventSource.Log.NavigationTransitionStarted(transition.GetType().Name, mode.ToString());
+        if (IsTraceEnabled(EventLevel.Verbose))
+            ReactorEventSource.Log.NavigationTransitionStarted(transition.GetType().Name, mode.ToString());
         TransitionStarted?.Invoke(null, new(transition, mode));
     }
 
     internal static void OnTransitionCompleted(NavigationTransition transition, NavigationMode mode)
     {
-        ReactorEventSource.Log.NavigationTransitionCompleted(transition.GetType().Name, mode.ToString());
+        if (IsTraceEnabled(EventLevel.Verbose))
+            ReactorEventSource.Log.NavigationTransitionCompleted(transition.GetType().Name, mode.ToString());
         TransitionCompleted?.Invoke(null, new(transition, mode));
     }
 

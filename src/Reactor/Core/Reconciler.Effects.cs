@@ -200,9 +200,8 @@ public sealed partial class Reconciler
         }
         catch (Exception ex)
         {
-            var name = Diagnostics.ComponentNames.For(node.Component, node.Element);
-            _logger?.LogError(ex, "Component effect threw: {ComponentName}", name);
-            EmitRenderError(name, ex);
+            _logger?.LogError(ex, "Component effect threw: {ComponentName}", Diagnostics.ComponentNames.For(node.Component, node.Element));
+            EmitRenderError(node.Component, node.Element, ex);
             _failedEffects.Add((queued, ExceptionDispatchInfo.Capture(ex)));
         }
     }

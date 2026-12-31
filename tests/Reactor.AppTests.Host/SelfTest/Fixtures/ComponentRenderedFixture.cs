@@ -192,6 +192,100 @@ internal class ComponentRendered_ReasonsAndIdsFollowTheReconciler(Harness h) : S
 /// <c>mount</c> then <c>state</c> under one id that resolves to its content, and a root
 /// whose Render() throws still reports the render (as a throwing child component does).
 /// </summary>
+/// <summary>
+/// Both hosts name their root only while the event is enabled, yet still count the renders that ran
+/// before anyone listened: the first traced render is a <c>state</c> one, not a <c>mount</c>.
+/// </summary>
+internal class ComponentRendered_RootNameIsBuiltOnlyWhenTraced(Harness h) : SelfTestFixtureBase(h)
+{
+    public override async Task RunAsync()
+    {
+        if (ComponentRenderTrace.IsEnabled)
+        {
+            H.Skip("ComponentRendered_DeferredRootName", "another listener has the event enabled");
+            return;
+        }
+
+        var windowRoot = new RenderedDeferredNameRoot<int>();
+        H.CreateHost().Mount(windowRoot);
+        await Harness.Render();
+        await Check("Window", windowRoot, "RenderedDeferredNameRoot<Int32>");
+
+        var hostControl = new ReactorHostControl();
+        var controlRoot = new RenderedDeferredNameRoot<long>();
+        hostControl.Mount(controlRoot);
+        H.SetContent(new Microsoft.UI.Xaml.Controls.Border { Child = hostControl });
+        await Check("HostControl", controlRoot, "RenderedDeferredNameRoot<Int64>");
+        hostControl.Dispose();
+        H.SetContent(null);
+    }
+
+    private async Task Check<T>(string host, RenderedDeferredNameRoot<T> root, string expectedName)
+    {
+        H.Check($"ComponentRendered_{host}_RendersWithTracingOff",
+            await Harness.WaitFor(() => root.Renders > 0, maxPasses: 32, perPassMs: 10));
+        root.Bump?.Invoke();
+        H.Check($"ComponentRendered_{host}_UpdatesWithTracingOff",
+            await Harness.WaitFor(() => root.Renders > 1, maxPasses: 32, perPassMs: 10));
+        H.Check($"ComponentRendered_{host}_NameNotBuiltWithTracingOff",
+            !ComponentNames.s_genericNames.TryGetValue(root.GetType(), out _));
+
+        var events = new List<ReactorEvent>();
+        using var subscription = ReactorTrace.Subscribe(
+            e => { if (e.EventName == nameof(ReactorEventSource.ComponentRendered)) lock (events) events.Add(e); },
+            EventLevel.Verbose,
+            ReactorEventSource.Keywords.RenderDetail);
+        if (!ComponentRenderTrace.IsEnabled)
+        {
+            H.Skip($"ComponentRendered_{host}_TracedNameAndReason", "EventSource disabled (NativeAOT)");
+            return;
+        }
+
+        root.Bump?.Invoke();
+        H.Check($"ComponentRendered_{host}_TracedNameAndReason", await Harness.WaitFor(
+            () =>
+            {
+                lock (events)
+                    return events.Any(e => (string)e.Payload[0]! == expectedName
+                        && (string)e.Payload[2]! == ComponentRenderTrace.Reasons.State);
+            },
+            maxPasses: 32, perPassMs: 10));
+    }
+}
+
+/// <summary>Attaching a routed-event trampoline reports the event and the control's type.</summary>
+internal class EventTrampoline_AttachedReportsEventAndControl(Harness h) : SelfTestFixtureBase(h)
+{
+    public override async Task RunAsync()
+    {
+        var attached = new List<(string Event, string Control)>();
+        using var subscription = ReactorTrace.Subscribe(
+            e =>
+            {
+                if (e.EventName == nameof(ReactorEventSource.EventTrampolineAttached))
+                    lock (attached) attached.Add(((string)e.Payload[0]!, (string)e.Payload[1]!));
+            },
+            EventLevel.Verbose,
+            ReactorEventSource.Keywords.EventDispatch);
+        if (!ReactorEventSource.Log.IsEnabled(EventLevel.Verbose, ReactorEventSource.Keywords.EventDispatch))
+        {
+            H.Skip("EventTrampoline_Attached", "EventSource disabled (NativeAOT)");
+            return;
+        }
+
+        H.CreateHost().Mount(_ => Border(TextBlock("trampoline"))
+            .OnPointerMoved((_, _) => { })
+            .OnKeyDown((_, _) => { }));
+        await Harness.Render();
+
+        lock (attached)
+        {
+            H.Check("EventTrampoline_Attached_PointerMoved", attached.Count(a => a == ("PointerMoved", "Border")) == 1);
+            H.Check("EventTrampoline_Attached_KeyDown", attached.Count(a => a == ("KeyDown", "Border")) == 1);
+        }
+    }
+}
+
 internal class ComponentRendered_HostControlRootAndThrowingRoot(Harness h) : SelfTestFixtureBase(h)
 {
     public override async Task RunAsync()
@@ -1745,6 +1839,20 @@ internal sealed class RenderedPassFailureRoot : Component
 
     public override Element Render() =>
         TextBlock("pass failure root").Set(_ => throw new InvalidOperationException(Message));
+}
+
+internal sealed class RenderedDeferredNameRoot<T> : Component
+{
+    public Action? Bump;
+    public int Renders;
+
+    public override Element Render()
+    {
+        var (n, setN) = UseState(0);
+        Bump = () => setN(n + 1);
+        Renders++;
+        return TextBlock($"deferred name root {n}");
+    }
 }
 
 internal sealed class RenderedHostControlRoot : Component

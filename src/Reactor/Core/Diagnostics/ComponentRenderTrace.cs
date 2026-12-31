@@ -280,13 +280,24 @@ internal static class ComponentRenderControls
         ref long rootId, ref bool rootRendered, string componentName,
         bool hotReloadRender, bool forcePending, double elapsedMilliseconds, RenderContext? context = null,
         bool escalated = false)
+        => TraceRootRendered(ref rootId, ref rootRendered, root: null, componentName,
+            hotReloadRender, forcePending, elapsedMilliseconds, context, escalated);
+
+    /// <summary>
+    /// As the other overload, but names <paramref name="root"/> (null for a render-function root)
+    /// only when the event is enabled. A non-null <paramref name="componentName"/> overrides it.
+    /// </summary>
+    internal static bool TraceRootRendered(
+        ref long rootId, ref bool rootRendered, Component? root, string? componentName,
+        bool hotReloadRender, bool forcePending, double elapsedMilliseconds, RenderContext? context,
+        bool escalated)
     {
         bool firstRender = !rootRendered;
         rootRendered = true;
         if (!ComponentRenderTrace.IsEnabled) return false;
         if (rootId == 0) rootId = context?.EnsureDiagnosticId() ?? ComponentRenderTrace.NextId();
         ReactorEventSource.Log.ComponentRendered(
-            componentName,
+            componentName ?? ComponentNames.ForRoot(root),
             rootId,
             ComponentRenderTrace.ClassifyRoot(firstRender, hotReloadRender, forcePending, escalated),
             (long)(elapsedMilliseconds * 1000.0));
@@ -339,11 +350,23 @@ internal sealed class RootRenderDiagnostics
     /// <summary>See <see cref="ComponentRenderControls.TraceRootRendered"/>. Returns whether the event is enabled.</summary>
     public bool TraceRendered(string componentName, bool hotReloadRender, bool forcePending, double elapsedMilliseconds,
         RenderContext? context = null, bool escalated = false)
+        => TraceRendered(root: null, componentName, hotReloadRender, forcePending, elapsedMilliseconds, context, escalated);
+
+    /// <summary>
+    /// Reports a render of <paramref name="root"/> (null for a render-function root), whose name is
+    /// resolved only when the event is enabled. Returns whether it is.
+    /// </summary>
+    public bool TraceRendered(Component? root, bool hotReloadRender, bool forcePending, double elapsedMilliseconds,
+        RenderContext? context, bool escalated)
+        => TraceRendered(root, componentName: null, hotReloadRender, forcePending, elapsedMilliseconds, context, escalated);
+
+    private bool TraceRendered(Component? root, string? componentName, bool hotReloadRender, bool forcePending,
+        double elapsedMilliseconds, RenderContext? context, bool escalated)
     {
         bool hotReload = hotReloadRender || _hotReloadRetry;
         _hotReloadRetry = false;
         return ComponentRenderControls.TraceRootRendered(
-            ref _id, ref _rendered, componentName, hotReload, forcePending, elapsedMilliseconds, context, escalated);
+            ref _id, ref _rendered, root, componentName, hotReload, forcePending, elapsedMilliseconds, context, escalated);
     }
 
     /// <summary>

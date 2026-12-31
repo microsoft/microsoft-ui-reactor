@@ -229,6 +229,16 @@ internal static class ModifierEvents
         }
     }
 
+    // Reads the control's type name only when the event is enabled.
+    private static void TraceTrampolineAttached(string eventName, FrameworkElement fe)
+    {
+        if (Diagnostics.ReactorEventSource.Log.IsEnabled(
+                global::System.Diagnostics.Tracing.EventLevel.Verbose, Diagnostics.ReactorEventSource.Keywords.EventDispatch))
+        {
+            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached(eventName, fe.GetType().Name);
+        }
+    }
+
     // ── Trampoline Ensure* helpers ──────────────────────────────────────
     // Each helper:
     //   1. Updates state.Current<Event> to the new user handler (may be null).
@@ -249,7 +259,7 @@ internal static class ModifierEvents
                 state.CurrentSizeChanged?.Invoke(s!, e);
             };
             fe.SizeChanged += state.SizeChangedTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("SizeChanged", fe.GetType().Name);
+            TraceTrampolineAttached("SizeChanged", fe);
         }
     }
     // </snippet:event-trampoline>
@@ -265,7 +275,7 @@ internal static class ModifierEvents
                 state.CurrentPointerPressed?.Invoke(s!, e);
             };
             fe.PointerPressed += state.PointerPressedTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("PointerPressed", fe.GetType().Name);
+            TraceTrampolineAttached("PointerPressed", fe);
         }
     }
 
@@ -280,7 +290,7 @@ internal static class ModifierEvents
                 state.CurrentPointerMoved?.Invoke(s!, e);
             };
             fe.PointerMoved += state.PointerMovedTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("PointerMoved", fe.GetType().Name);
+            TraceTrampolineAttached("PointerMoved", fe);
         }
     }
 
@@ -295,7 +305,7 @@ internal static class ModifierEvents
                 state.CurrentPointerReleased?.Invoke(s!, e);
             };
             fe.PointerReleased += state.PointerReleasedTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("PointerReleased", fe.GetType().Name);
+            TraceTrampolineAttached("PointerReleased", fe);
         }
     }
 
@@ -310,7 +320,7 @@ internal static class ModifierEvents
                 state.CurrentPointerEntered?.Invoke(s!, e);
             };
             fe.PointerEntered += state.PointerEnteredTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("PointerEntered", fe.GetType().Name);
+            TraceTrampolineAttached("PointerEntered", fe);
         }
     }
 
@@ -325,7 +335,7 @@ internal static class ModifierEvents
                 state.CurrentPointerExited?.Invoke(s!, e);
             };
             fe.PointerExited += state.PointerExitedTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("PointerExited", fe.GetType().Name);
+            TraceTrampolineAttached("PointerExited", fe);
         }
     }
 
@@ -340,7 +350,7 @@ internal static class ModifierEvents
                 state.CurrentPointerCanceled?.Invoke(s!, e);
             };
             fe.PointerCanceled += state.PointerCanceledTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("PointerCanceled", fe.GetType().Name);
+            TraceTrampolineAttached("PointerCanceled", fe);
         }
     }
 
@@ -355,7 +365,7 @@ internal static class ModifierEvents
                 state.CurrentPointerCaptureLost?.Invoke(s!, e);
             };
             fe.PointerCaptureLost += state.PointerCaptureLostTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("PointerCaptureLost", fe.GetType().Name);
+            TraceTrampolineAttached("PointerCaptureLost", fe);
         }
     }
 
@@ -370,7 +380,7 @@ internal static class ModifierEvents
                 state.CurrentPointerWheelChanged?.Invoke(s!, e);
             };
             fe.PointerWheelChanged += state.PointerWheelChangedTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("PointerWheelChanged", fe.GetType().Name);
+            TraceTrampolineAttached("PointerWheelChanged", fe);
         }
     }
 
@@ -385,7 +395,7 @@ internal static class ModifierEvents
                 state.CurrentTapped?.Invoke(s!, e);
             };
             fe.Tapped += state.TappedTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("Tapped", fe.GetType().Name);
+            TraceTrampolineAttached("Tapped", fe);
         }
         if (handler is not null)
         {
@@ -411,7 +421,7 @@ internal static class ModifierEvents
                 state.CurrentDoubleTapped?.Invoke(s!, e);
             };
             fe.DoubleTapped += state.DoubleTappedTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("DoubleTapped", fe.GetType().Name);
+            TraceTrampolineAttached("DoubleTapped", fe);
         }
         if (handler is not null) fe.IsDoubleTapEnabled = true;
         else if (oldHandler is not null) fe.IsDoubleTapEnabled = false;
@@ -428,7 +438,7 @@ internal static class ModifierEvents
                 state.CurrentRightTapped?.Invoke(s!, e);
             };
             fe.RightTapped += state.RightTappedTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("RightTapped", fe.GetType().Name);
+            TraceTrampolineAttached("RightTapped", fe);
         }
         if (handler is not null) fe.IsRightTapEnabled = true;
         else if (oldHandler is not null) fe.IsRightTapEnabled = false;
@@ -445,7 +455,7 @@ internal static class ModifierEvents
                 state.CurrentHolding?.Invoke(s!, e);
             };
             fe.Holding += state.HoldingTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("Holding", fe.GetType().Name);
+            TraceTrampolineAttached("Holding", fe);
         }
         if (handler is not null) fe.IsHoldingEnabled = true;
         else if (oldHandler is not null) fe.IsHoldingEnabled = false;
@@ -462,7 +472,7 @@ internal static class ModifierEvents
                 state.CurrentKeyDown?.Invoke(s!, e);
             };
             fe.KeyDown += state.KeyDownTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("KeyDown", fe.GetType().Name);
+            TraceTrampolineAttached("KeyDown", fe);
         }
     }
 
@@ -477,7 +487,7 @@ internal static class ModifierEvents
                 state.CurrentKeyUp?.Invoke(s!, e);
             };
             fe.KeyUp += state.KeyUpTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("KeyUp", fe.GetType().Name);
+            TraceTrampolineAttached("KeyUp", fe);
         }
     }
 
@@ -492,7 +502,7 @@ internal static class ModifierEvents
                 state.CurrentPreviewKeyDown?.Invoke(s!, e);
             };
             fe.PreviewKeyDown += state.PreviewKeyDownTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("PreviewKeyDown", fe.GetType().Name);
+            TraceTrampolineAttached("PreviewKeyDown", fe);
         }
     }
 
@@ -507,7 +517,7 @@ internal static class ModifierEvents
                 state.CurrentPreviewKeyUp?.Invoke(s!, e);
             };
             fe.PreviewKeyUp += state.PreviewKeyUpTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("PreviewKeyUp", fe.GetType().Name);
+            TraceTrampolineAttached("PreviewKeyUp", fe);
         }
     }
 
@@ -522,7 +532,7 @@ internal static class ModifierEvents
                 state.CurrentCharacterReceived?.Invoke(s, e);
             };
             fe.CharacterReceived += state.CharacterReceivedTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("CharacterReceived", fe.GetType().Name);
+            TraceTrampolineAttached("CharacterReceived", fe);
         }
     }
 
@@ -537,7 +547,7 @@ internal static class ModifierEvents
                 state.CurrentGotFocus?.Invoke(s!, e);
             };
             fe.GotFocus += state.GotFocusTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("GotFocus", fe.GetType().Name);
+            TraceTrampolineAttached("GotFocus", fe);
         }
     }
 
@@ -552,7 +562,7 @@ internal static class ModifierEvents
                 state.CurrentLostFocus?.Invoke(s!, e);
             };
             fe.LostFocus += state.LostFocusTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("LostFocus", fe.GetType().Name);
+            TraceTrampolineAttached("LostFocus", fe);
         }
     }
 
@@ -567,7 +577,7 @@ internal static class ModifierEvents
                 state.CurrentAccessKeyDisplayRequested?.Invoke(s!, e);
             };
             fe.AccessKeyDisplayRequested += state.AccessKeyDisplayRequestedTrampoline;
-            Diagnostics.ReactorEventSource.Log.EventTrampolineAttached("AccessKeyDisplayRequested", fe.GetType().Name);
+            TraceTrampolineAttached("AccessKeyDisplayRequested", fe);
         }
     }
 }

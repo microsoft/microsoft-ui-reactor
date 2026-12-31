@@ -88,11 +88,16 @@ internal static class ReactorHotReloadCopier
                 // Field type changed incompatibly: drop the value (default
                 // stays) and trace at Debug. Never throw — a blank slate for
                 // one field must not abort the whole reload.
-                ReactorEventSource.Log.HotReloadFieldDropped(
-                    destType.FullName ?? destType.Name,
-                    destField.Name,
-                    srcValueType.FullName ?? srcValueType.Name,
-                    destFieldType.FullName ?? destFieldType.Name);
+                if (ReactorEventSource.Log.IsEnabled(
+                        global::System.Diagnostics.Tracing.EventLevel.Verbose,
+                        ReactorEventSource.Keywords.HotReload))
+                {
+                    ReactorEventSource.Log.HotReloadFieldDropped(
+                        destType.FullName ?? destType.Name,
+                        destField.Name,
+                        srcValueType.FullName ?? srcValueType.Name,
+                        destFieldType.FullName ?? destFieldType.Name);
+                }
             }
         }
 
