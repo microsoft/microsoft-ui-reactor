@@ -527,11 +527,8 @@ public class PersistenceEtwBridgeTests : IDisposable
         var monitors = new[] { new MonitorRect(null, 0, 0, 1920, 1080) };
         Assert.False(WindowPlacementCodec.Restore(hwnd: 0, ms.ToArray(), monitors));
 
-        // Discriminated on the REASON (payload[1]), not the storeKind (payload[0]), deliberately:
-        // WindowPlacementCodec emits "placement" for three distinct rejections
-        // (implausible-monitor-count, implausible-rect, truncated), so storeKind matches any of
-        // the three while each reason matches exactly one. The storeKind is asserted separately
-        // below, so both fields are still checked — only the lookup key differs.
+        // All placement rejections share the same store kind. Find the event by its
+        // specific reason (payload[1]), then assert the store kind (payload[0]) separately.
         //
         // ReactorEventSourcePhaseBTests discriminates PersistenceRejected on payload[0] and pairs
         // it with Assert.Single, but that test emits its OWN namespaced storeKind directly to the
@@ -544,6 +541,21 @@ public class PersistenceEtwBridgeTests : IDisposable
             nameof(ReactorEventSource.PersistenceRejected),
             1,
             "implausible-monitor-count");
+        Assert.Equal("placement", evt.Payload?[0]);
+    }
+
+    [Fact]
+    public void WindowPlacementCodec_invalid_monitor_name_length_emits_PersistenceRejected()
+    {
+        // One monitor followed by an invalid 7-bit encoded string length.
+        byte[] payload = [1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff];
+        Assert.False(WindowPlacementCodec.Restore(0, payload, [new MonitorRect(null, 0, 0, 1920, 1080)]));
+
+        var evt = AssertEvent(
+            _listener.Events,
+            nameof(ReactorEventSource.PersistenceRejected),
+            1,
+            "invalid-monitor-name-length");
         Assert.Equal("placement", evt.Payload?[0]);
     }
 

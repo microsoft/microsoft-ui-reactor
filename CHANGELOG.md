@@ -61,6 +61,9 @@ Conventions for contributors:
   `.ScaleTransition()` animated the wrapper's initial value in. The child's animations now start after
   the wrapper's modifiers are written (spec 066 §6.3).
 
+- Reactor restores saved window sizes and positions when Windows lists the same monitors in a
+  different order. If the saved length of a monitor name is corrupt, Reactor uses the configured
+  fallback (spec 036 §8, issue #2018).
 - `ReactorTrayIcon.ShowFlyout` opens where the icon was tapped or activated with the keyboard, not at
   the mouse cursor, which those leave where it was (spec 036 §11.4, issue #1978).
 - **Closed `CommandBarFlyout` commands survive garbage collection (issue #1957).**

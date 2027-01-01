@@ -207,6 +207,13 @@ internal static class WindowPlacementCodec
                 Marshal.FreeHGlobal(buffer);
             }
         }
+        catch (FormatException)
+        {
+            // BinaryReader.ReadString rejects an invalid 7-bit length before reading the monitor name.
+            if (ReactorEventSource.Log.IsEnabled(EventLevel.Warning, ReactorEventSource.Keywords.Persistence))
+                ReactorEventSource.Log.PersistenceRejected("placement", "invalid-monitor-name-length");
+            return false;
+        }
         catch (global::System.IO.EndOfStreamException)
         {
             // Tampered payload truncated mid-record. Treat as schema mismatch
