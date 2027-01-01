@@ -164,6 +164,44 @@ internal static class Phase3WindowingFixtures
         }
     }
 
+    internal class PersistPlacementMonitorOrder(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            EnsureUIDispatcher();
+            var win = await OpenAndSettle(new WindowSpec
+            {
+                Title = "Persist monitor order", Width = 260, Height = 180,
+                StartPosition = WindowStartPosition.Manual, ManualPosition = (100, 100),
+            });
+            try
+            {
+                // Only the fingerprint is synthetic. Capture and restore use the real HWND.
+                var a = new MonitorRect("DISPLAY1", 0, 0, 1920, 1080);
+                var b = new MonitorRect("DISPLAY2", 0, -1080, 1920, 0);
+                var c = b with { Top = -1200 };
+                var payload = WindowPlacementCodec.Capture(win.Hwnd, [a, b])
+                    ?? throw new InvalidOperationException("Could not capture window placement.");
+
+                win.SetPosition(220, 160);
+                win.SetSize(360, 240);
+                bool AtMovedBounds() => Near(win.Position, 220, 160) && SizeNear(win, 360, 240);
+                H.Check("PersistPlacement_MonitorOrder_Moved", await Harness.WaitFor(AtMovedBounds));
+
+                H.Check("PersistPlacement_MonitorOrder_RejectChanged",
+                    !WindowPlacementCodec.Restore(win.Hwnd, payload, [a, c]));
+                await Harness.Render();
+                H.Check("PersistPlacement_MonitorOrder_Unchanged", AtMovedBounds());
+
+                H.Check("PersistPlacement_MonitorOrder_AcceptReordered",
+                    WindowPlacementCodec.Restore(win.Hwnd, payload, [b, a]));
+                H.Check("PersistPlacement_MonitorOrder_Restored", await Harness.WaitFor(() =>
+                    Near(win.Position, 100, 100) && SizeNear(win, 260, 180)));
+            }
+            finally { await CloseAndSettle(win); }
+        }
+    }
+
     internal class PersistPlacementFallbackWhenEmpty(Harness h) : SelfTestFixtureBase(h)
     {
         public override async Task RunAsync()

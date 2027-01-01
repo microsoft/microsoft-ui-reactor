@@ -2102,6 +2102,7 @@ internal static class SelfTestFixtureRegistry
         ("ShowInTaskbarMatrix", static harness => new Phase3WindowingFixtures.ShowInTaskbarMatrix(harness)),
         ("ShowInTaskbar_RuntimeFlip", static harness => new Phase3WindowingFixtures.ShowInTaskbarRuntimeFlip(harness)),
         ("PersistPlacement_RoundTrip", static harness => new Phase3WindowingFixtures.PersistPlacementRoundTrip(harness)),
+        ("PersistPlacement_MonitorOrder", static harness => new Phase3WindowingFixtures.PersistPlacementMonitorOrder(harness)),
         ("PersistPlacement_FallbackWhenEmpty", static harness => new Phase3WindowingFixtures.PersistPlacementFallbackWhenEmpty(harness)),
         ("PersistPlacement_NoIdThrows", static harness => new Phase3WindowingFixtures.PersistPlacementNoIdThrows(harness)),
         ("PersistPlacement_FalseDoesNotSaveOrRestore", static harness => new Phase3WindowingFixtures.PersistPlacementFalseDoesNotSaveOrRestore(harness)),
