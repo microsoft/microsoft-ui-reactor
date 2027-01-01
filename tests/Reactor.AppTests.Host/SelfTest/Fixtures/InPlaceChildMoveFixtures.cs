@@ -4,6 +4,7 @@ using Microsoft.UI.Reactor.Layout;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using static Microsoft.UI.Reactor.Factories;
@@ -386,6 +387,50 @@ internal static class InPlaceChildMoveFixtures
                     && ReferenceEquals(panel.Children[1], later)
                     && lifecycle is { Loaded: 1, Unloaded: 1 },
                     $"done={done} count={panel.Children.Count} {lifecycle}");
+            }
+            finally
+            {
+                H.SetContent(null);
+                reconciler.UnmountChild(panel);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A replaced child that animates its layout glides from where it was to its place behind the
+    /// replacement. Detaching it would lose the old position, so it would jump there instead.
+    /// </summary>
+    internal class ReplacedChildWithExitGlides(Harness h) : SelfTestFixtureBase(h)
+    {
+        private static readonly TimeSpan Long = TimeSpan.FromSeconds(5);
+
+        public override async Task RunAsync()
+        {
+            await RunAsync("LayoutAnimation", static e => e.LayoutAnimation(Long));
+            await RunAsync("Animate", static e => e.Animate(Curve.Linear((int)Long.TotalMilliseconds)));
+        }
+
+        private async Task RunAsync(string name, Func<BorderElement, BorderElement> animate)
+        {
+            using var reconciler = new Reconciler();
+            var initial = VStack(animate(Border(TextBlock("old")).Height(RowHeight))
+                .Transition(Animation.Transition.Fade, Curve.Ease(5000)));
+            var panel = (StackPanel)reconciler.Mount(initial, () => { })!;
+            var old = panel.Children[0];
+            H.SetContent(panel);
+            try
+            {
+                await TransformsMatrixRecorder.Settle();
+                var visual = ElementCompositionPreview.GetElementVisual(old);
+                var before = TransformsMatrixRecorder.Controller(visual, "Offset") is not null;
+
+                reconciler.Update(initial, VStack(Button("new").Height(RowHeight)), panel, () => { });
+                await TransformsMatrixRecorder.Settle(ms: 0);
+                var during = TransformsMatrixRecorder.Controller(visual, "Offset") is not null;
+                var exiting = reconciler.IsExiting(old);
+                H.Check($"InPlaceExit_{name}_GlidesBehindReplacement",
+                    !before && during && exiting && ReferenceEquals(panel.Children[1], old),
+                    $"before={before} during={during} exiting={exiting}");
             }
             finally
             {

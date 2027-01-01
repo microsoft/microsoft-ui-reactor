@@ -2711,6 +2711,7 @@ internal static class SelfTestFixtureRegistry
         ("InPlaceMove_FocusAndReadingOrder", static harness => new InPlaceChildMoveFixtures.FocusAndReadingOrder(harness)),
         ("InPlaceMove_NestedFlexPanel", static harness => new InPlaceChildMoveFixtures.NestedFlexPanel(harness)),
         ("InPlaceExit_ReplacedChildStaysAttached", static harness => new InPlaceChildMoveFixtures.ReplacedChildWithExitStaysAttached(harness)),
+        ("InPlaceExit_ReplacedChildGlides", static harness => new InPlaceChildMoveFixtures.ReplacedChildWithExitGlides(harness)),
         ("FlyoutTarget_FlyoutCallbacksAcrossUpdates", static harness => new FlyoutTargetCallbacksFixtures.CallbacksAcrossUpdates(harness, 0)),
         ("FlyoutTarget_MenuFlyoutCallbacksAcrossUpdates", static harness => new FlyoutTargetCallbacksFixtures.CallbacksAcrossUpdates(harness, 1)),
         ("FlyoutTarget_CommandBarFlyoutCallbacksAcrossUpdates", static harness => new FlyoutTargetCallbacksFixtures.CallbacksAcrossUpdates(harness, 2)),
