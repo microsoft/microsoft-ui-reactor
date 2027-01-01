@@ -696,6 +696,7 @@ internal static class SelfTestFixtureRegistry
         ("Win2D_VirtualCanvas_Mount", static harness => new Win2DCanvasFixtures.VirtualCanvasMount(harness)),
         ("Win2D_AnimatedCanvas_InitialPausedResumes", static harness => new Win2DCanvasFixtures.AnimatedCanvasInitialPausedResumes(harness)),
         ("Win2D_Canvas_SameRedrawKeyNoExtraDraws", static harness => new Win2DCanvasFixtures.CanvasSameRedrawKeyNoExtraDraws(harness)),
+        ("Win2D_Canvas_ClearColorUpdates", static harness => new Win2DCanvasFixtures.CanvasClearColorUpdates(harness)),
         ("Win2D_AnimatedCanvas_SharedDeviceResourceDraws", static harness => new Win2DCanvasFixtures.AnimatedCanvasSharedDeviceResourceDraws(harness)),
         ("Win2D_Canvas_ReplacedByOtherTypeKeepsSiblings", static harness => new Win2DCanvasFixtures.CanvasReplacedByOtherTypeKeepsSiblings(harness)),
         // PR #324 review fixes — heterogeneous rows, RefreshRealizedItems
@@ -758,6 +759,7 @@ internal static class SelfTestFixtureRegistry
         ("ConnectedNav_ReducedNativeDurationCompletion", static harness => new ConnectedNavigationCompletionFixtures.CompletionOrder(harness, false, shortNative: true)),
         ("ConnectedNav_CancelPreparedSnapshot", static harness => new ConnectedNavigationCompletionFixtures.CancelPreparedSnapshot(harness)),
         ("ConnectedNav_InterruptedLifecycle", static harness => new ConnectedNavigationCompletionFixtures.InterruptedLifecycle(harness)),
+        ("ConnectedNav_HandleReplacedMidTransition", static harness => new ConnectedNavigationCompletionFixtures.HandleReplacedMidTransition(harness)),
         ("ConnectedNav_CachedLifecycleState", static harness => new ConnectedNavigationCompletionFixtures.CachedLifecycleState(harness)),
         ("ConnectedNav_NestedLifecycleIsolation", static harness => new ConnectedNavigationCompletionFixtures.NestedLifecycleIsolation(harness)),
         ("Navigation_NavHostContentSwap", static harness => new NavigationFixtures.NavHostContentSwap(harness)),

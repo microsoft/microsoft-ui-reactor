@@ -563,7 +563,8 @@ public sealed partial class Reconciler
         CancelOpacityRestart(state);
         // The fade already took the visual, so this has no handoff side effects.
         var visual = ElementCompositionPreview.GetElementVisual(uie);
-        WithoutImplicitAnimations(visual, () => visual.Opacity = (float)uie.Opacity);
+        using (SuspendImplicitAnimations(visual))
+            visual.Opacity = (float)uie.Opacity;
     }
 
     internal static void CancelOpacityRestart(UIElement uie)

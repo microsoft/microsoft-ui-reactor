@@ -248,7 +248,7 @@ internal sealed class ComponentHandle
         if (Reconciler.TryFindComponentNode(element, out var owner, out var node)
             && (node.Component is not null || node.Context is not null))
         {
-            handle = FromNode(node, () => owner.IsLiveComponentNode(element, node));
+            handle = FromNode(node, NodeLiveness(owner, element, node));
             return true;
         }
         if (Reconciler.TryFindRootComponent(element, out var root))
@@ -259,6 +259,10 @@ internal sealed class ComponentHandle
         handle = null!;
         return false;
     }
+
+    // Separate so TryResolve creates no closure when the element is not a component.
+    private static Func<bool> NodeLiveness(Reconciler owner, UIElement element, Reconciler.ComponentNode node)
+        => () => owner.IsLiveComponentNode(element, node);
 
     internal static ComponentHandle FromNode(Reconciler.ComponentNode node, Func<bool> isAlive)
     {
@@ -332,7 +336,7 @@ internal sealed class ComponentHandle
             var cell = _context.DiagnosticHookAt(i);
             var valueType = cell.DiagnosticValueType;
             string text = "";
-            if (cell.DiagnosticKind == HookKind.Context && contexts?.FirstOrDefault(c => c.Index == i) is { } contextRow)
+            if (cell.DiagnosticKind == HookKind.Context && FindRow(contexts, i) is { } contextRow)
             {
                 // Already formatted for Contexts: reuse it, so one snapshot runs app formatting
                 // code once and both rows agree.
@@ -348,6 +352,16 @@ internal sealed class ComponentHandle
                 cell.Migrated);
         }
         return values;
+    }
+
+    private static DiagnosticValue? FindRow(IReadOnlyList<DiagnosticValue>? rows, int index)
+    {
+        if (rows is null) return null;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (rows[i].Index == index) return rows[i];
+        }
+        return null;
     }
 
     internal IReadOnlyList<DiagnosticValue> DescribeContexts()

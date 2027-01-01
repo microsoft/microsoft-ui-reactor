@@ -228,7 +228,7 @@ internal static class ReactorSourcePublisher
         if (hadRoot && !string.IsNullOrEmpty(previousHostHooks))
         {
             var stale = "hooks=" + ReactorSourceFormat.Escape(previousHostHooks);
-            fields.RemoveAll(f => string.Equals(f, stale, StringComparison.Ordinal));
+            while (fields.Remove(stale)) { }
         }
 
         int insertAt = 1;
@@ -288,8 +288,8 @@ internal static class ReactorSourcePublisher
         var mounts = Field(value, "mounts");
         bool dropHooks = hotReloaded || mounts is "FuncElement" or "MemoElement";
         var fields = new List<string>(value.Split('|'));
-        int removed = fields.RemoveAll(f => f.StartsWith("name=", StringComparison.Ordinal)
-            || (dropHooks && f.StartsWith("hooks=", StringComparison.Ordinal)));
+        int removed = fields.RemoveAll(static f => f.StartsWith("name=", StringComparison.Ordinal));
+        if (dropHooks) removed += fields.RemoveAll(static f => f.StartsWith("hooks=", StringComparison.Ordinal));
         return removed == 0 ? null : string.Join('|', fields);
     }
 

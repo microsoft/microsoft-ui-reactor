@@ -32,8 +32,9 @@ internal sealed class LocaleProviderComponent : Component<LocaleProviderElement>
         var resourceProvider = Props.ResourceProvider ?? new ReswResourceProvider(defaultLocale);
 
         // Create the IntlAccessor for this locale
-        var accessor = Context.UseMemo(() =>
-            new IntlAccessor(locale, resourceProvider, SharedMessageCache, defaultLocale, pseudoLocalize),
+        var accessor = Context.UseMemoWith(
+            (locale, resourceProvider, defaultLocale, pseudoLocalize),
+            static s => new IntlAccessor(s.locale, s.resourceProvider, SharedMessageCache, s.defaultLocale, s.pseudoLocalize),
             locale, defaultLocale, pseudoLocalize);
 
         // Drop cached formatters on mount and on every locale switch.

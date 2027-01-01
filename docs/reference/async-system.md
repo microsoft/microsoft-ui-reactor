@@ -247,8 +247,8 @@ install one per tenant the same way.
    or null.
 5. `UseContext(AppContexts.FocusRevalidation)` — the service the hook will
    enroll its cache key with if `RefetchOnWindowFocus` is set.
-6. `UseRenderEffect(() => () => state.Dispose())` — a one-shot cleanup registered
-   at mount. It is `UseEffect` with one difference: it runs right after the
+6. `UseRenderEffectWith(state, static state => state.Dispose)` — a one-shot cleanup
+   registered at mount. It is `UseEffect` with one difference: it runs right after the
    component renders instead of after the commit, so the state this render
    subscribed is released even if an `ErrorBoundary` discards the render. The
    cleanup fires when the component unmounts (`RenderContext.RunCleanups`).
@@ -875,7 +875,7 @@ could be replaced with a running counter, but that's premature today.
 1. `UseRef<PendingScope?>` — the per-instance scope. Never shared, so
    disposing a `Pending` cleans up its own scope.
 2. `UseReducer(0, threadSafe: true)` — rerender tick.
-3. `UseRenderEffect` to subscribe/unsubscribe `scope.Changed`, right after this
+3. `UseRenderEffectWith` to subscribe/unsubscribe `scope.Changed`, right after this
    render and before the children mount, so their `Register` calls are heard.
 4. Emits a 1×1 `Grid` with both child and fallback mounted, with
    `IsVisible(!showFallback)` / `IsVisible(showFallback)` on the two branches,

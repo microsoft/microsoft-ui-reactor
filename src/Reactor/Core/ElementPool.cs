@@ -518,7 +518,11 @@ public sealed partial class ElementPool : IDisposable
     internal static void SyncOpacityWhenLoaded(FrameworkElement fe)
     {
         var state = Reconciler.GetOrCreateCompositionState(fe);
-        if (state.OpacitySyncLayoutHandler is not null) return;
+        if (state.OpacitySyncLayoutHandler is null) AttachOpacitySync(fe, state);
+    }
+
+    private static void AttachOpacitySync(FrameworkElement fe, Reconciler.CompositionState state)
+    {
         EventHandler<object> onLayout = (_, _) =>
         {
             if (IsInLiveTree(fe)) SyncRenterOpacity(fe);
@@ -582,7 +586,8 @@ public sealed partial class ElementPool : IDisposable
         if (state.PoolResetOffset is { } resetOffset && visual.Offset == resetOffset && resetOffset != layoutOffset
             && visual.TryGetAnimationController("Offset") is null)
         {
-            WriteWithoutImplicitKey(visual, "Offset", () => visual.Offset = layoutOffset);
+            using (new HeldImplicitKey(visual, "Offset"))
+                visual.Offset = layoutOffset;
             OffsetSyncWritesForTests++;
         }
         state.PoolResetOffset = null;
@@ -595,24 +600,36 @@ public sealed partial class ElementPool : IDisposable
         if (opacity == 1f) return;
         // XAML would have shown this value without a transition, so a renter's implicit Opacity key
         // (.Animate()) must not fade to it.
-        WriteWithoutImplicitKey(visual, "Opacity", () => visual.Opacity = opacity);
+        using (new HeldImplicitKey(visual, "Opacity"))
+            visual.Opacity = opacity;
         OpacitySyncWritesForTests++;
     }
 
     /// <summary>
-    /// Runs a visual write with the implicit animation for <paramref name="key"/> held back. The same
-    /// animation goes back afterwards, so its claim (spec 066 §6) holds.
+    /// Holds back the implicit animation for one key while the scope is open. The same animation goes
+    /// back afterwards, so its claim (spec 066 §6) holds.
     /// </summary>
-    private static void WriteWithoutImplicitKey(Visual visual, string key, Action write)
+    private readonly ref struct HeldImplicitKey
     {
-        ICompositionAnimationBase? held = null;
-        if (visual.ImplicitAnimations is { } implicits && implicits.TryGetValue(key, out var animation))
+        private readonly Visual _visual;
+        private readonly string _key;
+        private readonly ICompositionAnimationBase? _held;
+
+        internal HeldImplicitKey(Visual visual, string key)
         {
-            held = animation;
-            implicits.Remove(key);
+            _visual = visual;
+            _key = key;
+            if (visual.ImplicitAnimations is { } implicits && implicits.TryGetValue(key, out var animation))
+            {
+                _held = animation;
+                implicits.Remove(key);
+            }
         }
-        try { write(); }
-        finally { if (held is not null) visual.ImplicitAnimations![key] = held; }
+
+        public void Dispose()
+        {
+            if (_held is not null) _visual.ImplicitAnimations![_key] = _held;
+        }
     }
 
     // Test-only seam (InternalsVisibleTo Reactor.AppTests.Host): counts the opacity writes the

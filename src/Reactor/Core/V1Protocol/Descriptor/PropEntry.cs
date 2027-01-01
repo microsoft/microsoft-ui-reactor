@@ -288,6 +288,7 @@ internal sealed class ControlledPropEntry<TElement, TControl, TValue, TArgs> : P
     private readonly Action<FrameworkElement, EventHandler<TArgs>> _subscribe;
     private readonly Action<FrameworkElement, EventHandler<TArgs>> _unsubscribe;
     private readonly Func<TElement, Action<TValue>?> _getCallback;
+    private readonly Func<TElement, bool>? _hasCallback;
     private readonly Func<TControl, TValue> _readBack;
     private readonly IEqualityComparer<TValue> _comparer;
 
@@ -355,16 +356,26 @@ internal sealed class ControlledPropEntry<TElement, TControl, TValue, TArgs> : P
         Action<FrameworkElement, EventHandler<TArgs>> unsubscribe,
         Func<TElement, Action<TValue>?> getCallback,
         Func<TControl, TValue> readBack,
-        IEqualityComparer<TValue>? comparer = null)
+        IEqualityComparer<TValue>? comparer = null,
+        Func<TElement, bool>? hasCallback = null)
     {
         _get = get;
         _set = set;
         _subscribe = subscribe;
         _unsubscribe = unsubscribe;
         _getCallback = getCallback;
+        _hasCallback = hasCallback;
         _readBack = readBack;
         _comparer = comparer ?? EqualityComparer<TValue>.Default;
     }
+
+    // Mount and Update only need to know whether there is a callback. A selector that builds a
+    // delegate supplies hasCallback, so that question doesn't allocate one on every render.
+    private bool HasCallback(TElement el) =>
+        _hasCallback is not null ? _hasCallback(el) : _getCallback(el) is not null;
+
+    internal Func<TElement, Action<TValue>?> GetCallback => _getCallback;
+    internal Func<TElement, bool>? HasCallbackSelector => _hasCallback;
 
     public override void Mount(TControl ctrl, TElement el)
     {
@@ -411,7 +422,7 @@ internal sealed class ControlledPropEntry<TElement, TControl, TValue, TArgs> : P
         // present (otherwise no echo can fire) and a payload exists (it does iff
         // EnsureSubscribed wired the trampoline for this control's lifetime); if
         // it does not, there is no subscription, hence no echo to suppress.
-        if (_getCallback(newEl) is not null)
+        if (HasCallback(newEl))
         {
             var payload = ModifierEvents.TryGetControlEventPayload<
                 DescriptorControlledPayload<TElement, TControl, TValue, TArgs>>(ctrl);
@@ -434,7 +445,7 @@ internal sealed class ControlledPropEntry<TElement, TControl, TValue, TArgs> : P
         // Lazy-wire on callback presence — mirrors the hand-coded handlers'
         // `el.OnXxx is null` early exit so callback-less controls pay zero
         // subscription cost (M4/M5 dispatch suites).
-        if (_getCallback(el) is null) return;
+        if (!HasCallback(el)) return;
 
         var payload = ModifierEvents.GetOrCreateControlEventPayload<
             DescriptorControlledPayload<TElement, TControl, TValue, TArgs>>(ctrl);
@@ -464,6 +475,7 @@ internal sealed class ReferencePropEntry<TElement, TControl, TTarget> : PropEntr
 {
     private readonly Func<TElement, Microsoft.UI.Reactor.Input.ElementRef<TTarget>?> _get;
     private readonly Action<TControl, TTarget?> _set;
+    private readonly Action<FrameworkElement, FrameworkElement?> _apply;
     private readonly int _slot;
 
     public ReferencePropEntry(
@@ -473,6 +485,7 @@ internal sealed class ReferencePropEntry<TElement, TControl, TTarget> : PropEntr
     {
         _get = get;
         _set = set;
+        _apply = (c, target) => _set((TControl)c, target as TTarget);
         _slot = slot;
     }
 
@@ -497,7 +510,7 @@ internal sealed class ReferencePropEntry<TElement, TControl, TTarget> : PropEntr
             ctrl,
             _slot,
             cell,
-            (c, target) => _set((TControl)c, target as TTarget));
+            _apply);
     }
 }
 
@@ -514,6 +527,7 @@ internal sealed class UntypedReferencePropEntry<TElement, TControl> : PropEntry<
 {
     private readonly Func<TElement, Microsoft.UI.Reactor.Input.ElementRef?> _get;
     private readonly Action<TControl, FrameworkElement?> _set;
+    private readonly Action<FrameworkElement, FrameworkElement?> _apply;
     private readonly int _slot;
 
     public UntypedReferencePropEntry(
@@ -523,6 +537,7 @@ internal sealed class UntypedReferencePropEntry<TElement, TControl> : PropEntry<
     {
         _get = get;
         _set = set;
+        _apply = (c, target) => _set((TControl)c, target);
         _slot = slot;
     }
 
@@ -546,7 +561,7 @@ internal sealed class UntypedReferencePropEntry<TElement, TControl> : PropEntry<
             ctrl,
             _slot,
             _get(el),
-            (c, target) => _set((TControl)c, target));
+            _apply);
     }
 }
 
@@ -564,6 +579,7 @@ internal sealed class ReferenceListPropEntry<TElement, TControl, TTarget> : Prop
 {
     private readonly Func<TElement, IReadOnlyList<Microsoft.UI.Reactor.Input.ElementRef<TTarget>>?> _get;
     private readonly Action<TControl, IReadOnlyList<TTarget>> _apply;
+    private readonly Action<FrameworkElement> _clear;
     private readonly int _slot;
 
     public ReferenceListPropEntry(
@@ -573,6 +589,7 @@ internal sealed class ReferenceListPropEntry<TElement, TControl, TTarget> : Prop
     {
         _get = get;
         _apply = apply;
+        _clear = c => _apply((TControl)c, Array.Empty<TTarget>());
         _slot = slot;
     }
 
@@ -606,7 +623,7 @@ internal sealed class ReferenceListPropEntry<TElement, TControl, TTarget> : Prop
             _slot,
             cells,
             c => ApplyResolved((TControl)c, el),
-            clearTarget: c => _apply((TControl)c, Array.Empty<TTarget>()));
+            clearTarget: _clear);
     }
 
     private void ApplyResolved(TControl ctrl, TElement el)
@@ -796,7 +813,7 @@ internal sealed class HandCodedControlledPropEntry<TElement, TControl, TPayload,
         if (_valueDiffEcho)
             WriteArmed(ctrl, newEl, nv);
         else
-            ReactorBinding.WriteSuppressed(ctrl, () => _set(ctrl, nv));
+            ReactorBinding.WriteSuppressed(ctrl, _set, nv);
     }
 
     // §8 value-diff write. The hand-written trampoline consumes the arm on the
@@ -935,7 +952,7 @@ internal sealed class CoercingOneWayPropEntry<TElement, TControl, TValue> : Prop
         if (_comparer.Equals(_get(oldEl), nv)) return;
 
         if (_coercesController(ctrl, nv))
-            ReactorBinding.WriteSuppressed(ctrl, () => _set(ctrl, nv));
+            ReactorBinding.WriteSuppressed(ctrl, _set, nv);
         else
             _set(ctrl, nv);
     }

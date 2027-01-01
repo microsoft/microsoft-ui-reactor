@@ -269,27 +269,29 @@ public sealed partial class Reconciler
         // extend the same pin instead of piling up a fresh handler each time — every
         // stacked handler would otherwise wake the next frame only to find it superseded.
         pin.FramesRemaining = 2;
-        if (pin.RenderingHandler is null)
-        {
-            EventHandler<object> onRendering = null!;
-            onRendering = (_, _) =>
-            {
-                if (--pin.FramesRemaining > 0) return;
+        if (pin.RenderingHandler is null) SchedulePinRelease(rtb, pin);
+    }
 
-                CompositionTarget.Rendering -= onRendering;
-                pin.RenderingHandler = null;
-                // Content is full again. Restore the original MinHeight only if the floor
-                // we raised is still in place — if the author changed MinHeight during the
-                // pin window (their setter runs after UpdateRichTextBlocks in the same
-                // reconcile, or on a later render), leave their value untouched.
-                if (IsFloorStillPinned(rtb, pin))
-                    RestorePinnedMinHeight(rtb, pin);
-                pin.HasOriginal = false;
-                pin.PinnedFloor = double.NaN;
-            };
-            pin.RenderingHandler = onRendering;
-            CompositionTarget.Rendering += onRendering;
-        }
+    private static void SchedulePinRelease(WinUI.RichTextBlock rtb, InlineUiExtentPin pin)
+    {
+        EventHandler<object> onRendering = null!;
+        onRendering = (_, _) =>
+        {
+            if (--pin.FramesRemaining > 0) return;
+
+            CompositionTarget.Rendering -= onRendering;
+            pin.RenderingHandler = null;
+            // Content is full again. Restore the original MinHeight only if the floor
+            // we raised is still in place — if the author changed MinHeight during the
+            // pin window (their setter runs after UpdateRichTextBlocks in the same
+            // reconcile, or on a later render), leave their value untouched.
+            if (IsFloorStillPinned(rtb, pin))
+                RestorePinnedMinHeight(rtb, pin);
+            pin.HasOriginal = false;
+            pin.PinnedFloor = double.NaN;
+        };
+        pin.RenderingHandler = onRendering;
+        CompositionTarget.Rendering += onRendering;
     }
 
     // Cancels any in-flight inline-UI extent pin for a RichTextBlock that is being
@@ -488,6 +490,17 @@ public sealed partial class Reconciler
 
         st.RestorePending = true;
         st.RestoreAttempts++;
+        EnqueueRestore(st, generation, read, dispatcher, applyOffset);
+    }
+
+    // Separate from EvaluateRestore, which runs on every layout pass and rarely gets this far.
+    private static void EnqueueRestore(
+        RichTextScrollAnchorState st,
+        long generation,
+        Func<(double offset, double scrollableHeight)> read,
+        DispatcherQueue dispatcher,
+        Action<double> applyOffset)
+    {
         if (!dispatcher.TryEnqueue(() =>
             {
                 // Check before touching any flags: a new arm can already have its
@@ -521,28 +534,30 @@ public sealed partial class Reconciler
         var st = GetAnchorState(sv);
         if (!st.Wired)
         {
-            // Mechanism #3 — capture the user's last *committed* offset
-            // (IsIntermediate == false) so mid-drag intermediate frames never
-            // pollute the intent we restore to.
-            sv.ViewChanged += static (s, e) =>
-            {
-                if (s is not WinUI.ScrollViewer host) return;
-                if (e.IsIntermediate) return;
-                RecordCommittedOffset(GetAnchorState(host), host.VerticalOffset, host.ScrollableHeight);
-            };
-            sv.LayoutUpdated += (_, _) =>
-            {
-                var s2 = GetAnchorState(sv);
-                EvaluateRestore(
-                    s2, () => (sv.VerticalOffset, sv.ScrollableHeight), sv.DispatcherQueue,
-                    target => sv.ChangeView(null, target, null, disableAnimation: true));
-            };
+            WireScrollAnchor(sv);
             st.Wired = true;
         }
 
         // Called after the document mutation, before yielding for re-measure.
         // Fresh arms snapshot the current view; overlapping arms retain filtered intent.
         ArmScrollAnchor(st, sv.VerticalOffset, sv.ScrollableHeight);
+    }
+
+    private static void WireScrollAnchor(WinUI.ScrollViewer sv)
+    {
+        // Mechanism #3 — capture the user's last *committed* offset
+        // (IsIntermediate == false) so mid-drag intermediate frames never
+        // pollute the intent we restore to.
+        sv.ViewChanged += static (s, e) =>
+        {
+            if (s is not WinUI.ScrollViewer host) return;
+            if (e.IsIntermediate) return;
+            RecordCommittedOffset(GetAnchorState(host), host.VerticalOffset, host.ScrollableHeight);
+        };
+        // Created once here, because LayoutUpdated is raised for every layout pass in the window.
+        Func<(double, double)> read = () => (sv.VerticalOffset, sv.ScrollableHeight);
+        Action<double> applyOffset = target => sv.ChangeView(null, target, null, disableAnimation: true);
+        sv.LayoutUpdated += (_, _) => EvaluateRestore(GetAnchorState(sv), read, sv.DispatcherQueue, applyOffset);
     }
 
     // ── ScrollView (modern, InteractionTracker-backed) ───────────────────────
@@ -552,26 +567,27 @@ public sealed partial class Reconciler
         var st = GetAnchorState(sv);
         if (!st.Wired)
         {
-            // ScrollView's ViewChanged carries no intermediate flag; the
-            // clamp-signature filter still protects the recorded intent.
-            sv.ViewChanged += (s, _) =>
-            {
-                if (s is not WinUI.ScrollView host) return;
-                RecordCommittedOffset(GetAnchorState(host), host.VerticalOffset, host.ScrollableHeight);
-            };
-            sv.LayoutUpdated += (_, _) =>
-            {
-                var s2 = GetAnchorState(sv);
-                EvaluateRestore(
-                    s2, () => (sv.VerticalOffset, sv.ScrollableHeight), sv.DispatcherQueue,
-                    target => sv.ScrollTo(
-                        sv.HorizontalOffset, target,
-                        new WinUI.ScrollingScrollOptions(WinUI.ScrollingAnimationMode.Disabled)));
-            };
+            WireScrollAnchor(sv);
             st.Wired = true;
         }
 
         ArmScrollAnchor(st, sv.VerticalOffset, sv.ScrollableHeight);
+    }
+
+    private static void WireScrollAnchor(WinUI.ScrollView sv)
+    {
+        // ScrollView's ViewChanged carries no intermediate flag; the
+        // clamp-signature filter still protects the recorded intent.
+        sv.ViewChanged += static (s, _) =>
+        {
+            if (s is not WinUI.ScrollView host) return;
+            RecordCommittedOffset(GetAnchorState(host), host.VerticalOffset, host.ScrollableHeight);
+        };
+        Func<(double, double)> read = () => (sv.VerticalOffset, sv.ScrollableHeight);
+        Action<double> applyOffset = target => sv.ScrollTo(
+            sv.HorizontalOffset, target,
+            new WinUI.ScrollingScrollOptions(WinUI.ScrollingAnimationMode.Disabled));
+        sv.LayoutUpdated += (_, _) => EvaluateRestore(GetAnchorState(sv), read, sv.DispatcherQueue, applyOffset);
     }
 
     // corr-c / #487-H1: invoked from ElementPool.CleanElement when a pooled scroll

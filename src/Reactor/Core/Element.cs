@@ -3886,7 +3886,7 @@ public partial record CheckBoxElement(
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CheckBoxElement, WinUI.CheckBox> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CheckBoxElement, WinUI.CheckBox> d)
         => d
-            .Controlled<bool?, global::Microsoft.UI.Xaml.RoutedEventArgs>(
+            .ControlledWithCallbackGate<bool?, global::Microsoft.UI.Xaml.RoutedEventArgs>(
             get:         static e => e.IsChecked,
             set:         static (c, v) => c.IsChecked = v,
             subscribe:   static (fe, h) =>
@@ -3898,6 +3898,7 @@ public partial record CheckBoxElement(
             },
             unsubscribe: static (fe, h) => { /* trampolines live for control lifetime — see CWT gate in PropEntry */ },
             callback:    static e => GetCheckedCallback(e),
+            hasCallback: static e => e.HasCallbacks,
             readBack:    static c => c.IsChecked);
 
     private static Action<bool?>? GetCheckedCallback(CheckBoxElement element)
@@ -3906,12 +3907,15 @@ public partial record CheckBoxElement(
             return element.OnCheckedStateChanged;
         if (element.OnIsCheckedChanged is null)
             return null;
-        return value =>
-        {
-            if (value.HasValue)
-                element.OnIsCheckedChanged(value.Value);
-        };
+        return ToCheckedStateCallback(element.OnIsCheckedChanged);
     }
+
+    // Separate so GetCheckedCallback creates no closure when it has nothing to adapt.
+    private static Action<bool?> ToCheckedStateCallback(Action<bool> onIsCheckedChanged) => value =>
+    {
+        if (value.HasValue)
+            onIsCheckedChanged(value.Value);
+    };
 }
 
 /// <summary>Radio button element. <c>IsChecked</c> defaults to <see cref="Optional{T}.Unset"/> so the control owns its checked state until explicitly set.</summary>
@@ -6206,8 +6210,11 @@ public partial record TeachingTipElement(
             var payload = global::Microsoft.UI.Reactor.Core.ModifierEvents
                 .GetOrCreateControlEventPayload<global::Microsoft.UI.Reactor.Core.V1Protocol.TeachingTipEventPayload>(tip);
             payload.MountOpenWanted = true;
-            if (payload.MountOpenLoadedHandler is not null) return;
+            if (payload.MountOpenLoadedHandler is null) OpenOnceLoaded(tip, payload);
+        }
 
+        private static void OpenOnceLoaded(WinUI.TeachingTip tip, global::Microsoft.UI.Reactor.Core.V1Protocol.TeachingTipEventPayload payload)
+        {
             RoutedEventHandler handler = null!;
             handler = (sender, _) =>
             {

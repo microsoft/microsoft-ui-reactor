@@ -548,15 +548,22 @@ public sealed partial class Reconciler
             if (!node.SelfTriggered) return path.Contains(control);
             if (anchor is not null) node.OverlayAnchor = anchor;
         }
+        return ChildrenLeadToDirtyPath(control, visited, anchor);
+    }
 
+    // Separate so that a control LeadsToDirtyPath answers without looking below allocates no closure.
+    private bool ChildrenLeadToDirtyPath(UIElement control, HashSet<UIElement> visited, UIElement? anchor)
+    {
+        var path = _dirtyAncestorPath!;
         // Overlay content is not a child of its control, so it adds no edge.
         bool leads = false;
+        Action<UIElement> visitChild = VisitChild;
         if (_overlayAnchors.TryGetValue(control, out var overlays))
         {
             if (anchor is not null) (_outerAnchors ??= new())[control] = anchor;
             leads = OverlaysLeadToDirtyPath((FrameworkElement)control, overlays, visited, anchor);
         }
-        try { VisitMountedChildControls(control, VisitChild); }
+        try { VisitMountedChildControls(control, visitChild); }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {
             // Runs a custom handler's child accessors, outside any ErrorBoundary around the control.
@@ -566,7 +573,7 @@ public sealed partial class Reconciler
         switch (control)
         {
             case WinUI.RichTextBlock richText:
-                VisitInlineUIChildren(richText, VisitChild);
+                VisitInlineUIChildren(richText, visitChild);
                 break;
             case WinUI.TabView tabs:
                 foreach (var tab in tabs.TabItems.OfType<UIElement>()) VisitChild(tab);

@@ -76,6 +76,22 @@ public sealed class ReactorHostDiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public void Unregister_FromTheMiddle_KeepsTheOthersInRegistrationOrder()
+    {
+        FakeHost[] hosts = [new("a"), new("b"), new("c"), new("d")];
+        foreach (var host in hosts) ReactorHostRegistry.Register(host);
+        try
+        {
+            ReactorHostRegistry.Unregister(hosts[1]);
+            Assert.Equal(new[] { "a", "c", "d" }, InfosFor(hosts).Select(LabelOf));
+        }
+        finally
+        {
+            foreach (var host in hosts) ReactorHostRegistry.Unregister(host);
+        }
+    }
+
+    [Fact]
     public void GetHosts_OmitsUnregisteredAndDisposedHosts()
     {
         var kept = new FakeHost("kept");

@@ -30,6 +30,8 @@ public static class Editors
         int? maxLength = null)
         => (value, onChange) =>
         {
+            // Passing onChange directly would put an Action<object> in the public OnChanged, which
+            // throws when a caller combines it with another Action<string>.
             var el = TextBox((string?)value ?? string.Empty, s => onChange(s), placeholderText: placeholderText);
             return maxLength is { } max
                 ? el.Set(tb => tb.MaxLength = max)

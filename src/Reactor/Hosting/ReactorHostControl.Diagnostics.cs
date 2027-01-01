@@ -34,6 +34,10 @@ public sealed partial class ReactorHostControl
             rendered.RenderFunc,
             control,
             _currentTree,
-            () => !_disposed && _renderedRoot.SameRootAs(rendered));
+            RootLiveness(rendered));
     }
+
+    // Separate so ResolveDiagnosticsRoot creates no closure when the element is not the root.
+    private Func<bool> RootLiveness(RenderedRoot rendered)
+        => () => !_disposed && _renderedRoot.SameRootAs(rendered);
 }

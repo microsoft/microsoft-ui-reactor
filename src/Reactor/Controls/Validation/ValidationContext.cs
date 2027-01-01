@@ -217,7 +217,8 @@ public sealed class ValidationContext
     private string MessageSnapshotLocked()
     {
         var fields = new List<string>(_messages.Keys);
-        fields.AddRange(_externalMessages.Keys.Where(field => !_messages.ContainsKey(field)));
+        foreach (var field in _externalMessages.Keys)
+            if (!_messages.ContainsKey(field)) fields.Add(field);
         fields.Sort(StringComparer.Ordinal);
 
         var sb = new global::System.Text.StringBuilder();
@@ -1251,8 +1252,9 @@ public sealed class ValidationContext
 
             if (_ruleSetMembership.TryGetValue(setId, out var previous))
             {
-                foreach (var entry in previous.Where(entry => !applied.Contains(entry)))
+                foreach (var entry in previous)
                 {
+                    if (applied.Contains(entry)) continue;
                     if (_asyncGeneration.TryGetValue(entry.Field, out var byProducer))
                     {
                         byProducer.Remove(entry.Producer);
@@ -1293,14 +1295,24 @@ public sealed class ValidationContext
         if (_ruleSetTickets.Count == 0) return;
 
         // Materialized because the loop below writes back into the dictionary.
-        var affected = _ruleSetTickets.Keys
-            .Where(setId => field is null
+        var affected = new List<string>(_ruleSetTickets.Count);
+        foreach (var setId in _ruleSetTickets.Keys)
+        {
+            if (field is null
                 || !_ruleSetMembership.TryGetValue(setId, out var members)
-                || members.Any(m => string.Equals(m.Field, field, StringComparison.Ordinal)))
-            .ToList();
+                || HasField(members, field))
+                affected.Add(setId);
+        }
 
         foreach (var setId in affected)
             _ruleSetTickets[setId] = unchecked(_ruleSetTickets[setId] + 1);
+
+        static bool HasField(List<(string Field, string Producer)> members, string field)
+        {
+            foreach (var member in members)
+                if (string.Equals(member.Field, field, StringComparison.Ordinal)) return true;
+            return false;
+        }
     }
 
     /// <summary>

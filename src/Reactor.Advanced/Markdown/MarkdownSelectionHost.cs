@@ -1196,13 +1196,14 @@ internal sealed partial class MarkdownSelectionHost : ContentControl
         if (!_segments.TryGetValue(marker, out var segments))
         {
             int offset = 0;
-            _segments[marker] = segments = ReadSegments(marker).Where(segment => segment.Text.Length > 0)
-                .Select(segment =>
-                {
-                    var indexed = segment with { LocalStart = offset };
-                    offset += segment.Text.Length;
-                    return indexed;
-                }).ToArray();
+            var indexed = new List<TextSegment>();
+            foreach (var segment in ReadSegments(marker))
+            {
+                if (segment.Text.Length == 0) continue;
+                indexed.Add(segment with { LocalStart = offset });
+                offset += segment.Text.Length;
+            }
+            _segments[marker] = segments = indexed.ToArray();
         }
 
         return segments;
@@ -1458,19 +1459,31 @@ internal static class MarkdownSelectionClickAway
 
         internal bool SetActive(MarkdownSelectionHost host, bool active)
         {
-            bool contains = _hosts.Any(reference =>
-                reference.TryGetTarget(out var existing) && ReferenceEquals(existing, host));
+            bool contains = Contains(host);
             if (active && !contains)
             {
                 if (_hosts.Count == 0) _content?.AddHandler(UIElement.PointerPressedEvent, _pressed, true);
                 _hosts.Add(new(host));
             }
             else if (!active && contains)
-                _hosts.RemoveAll(reference =>
-                    !reference.TryGetTarget(out var existing) || ReferenceEquals(existing, host));
+                RemoveHostAndCollected(host);
             if (_hosts.Count > 0) return true;
             _content?.RemoveHandler(UIElement.PointerPressedEvent, _pressed);
             return false;
+        }
+
+        private bool Contains(MarkdownSelectionHost host)
+        {
+            foreach (var reference in _hosts)
+                if (reference.TryGetTarget(out var existing) && ReferenceEquals(existing, host)) return true;
+            return false;
+        }
+
+        private void RemoveHostAndCollected(MarkdownSelectionHost host)
+        {
+            for (int i = _hosts.Count - 1; i >= 0; i--)
+                if (!_hosts[i].TryGetTarget(out var existing) || ReferenceEquals(existing, host))
+                    _hosts.RemoveAt(i);
         }
 
         private void OnPressed(object sender, PointerRoutedEventArgs e)

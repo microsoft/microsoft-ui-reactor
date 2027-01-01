@@ -475,7 +475,7 @@ internal sealed class DockFloatingWindowComponent : Component<DockFloatingWindow
         // the process starts / ends. The session is global so we can't
         // depend on prop-equality; UseEffect attaches once and the
         // tick reducer triggers re-renders without inflating state.
-        UseEffect(() =>
+        Context.UseEffectWith(bumpTick, static bumpTick =>
         {
             Action onChanged = () => bumpTick(t => t + 1);
             DockDragSession.SessionChanged += onChanged;

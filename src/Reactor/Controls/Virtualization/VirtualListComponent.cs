@@ -16,7 +16,7 @@ public class VirtualListComponent : Component<VirtualListElement>
     {
         var el = Props;
 
-        var indices = UseMemo(() => new VirtualListIndices(el.ItemCount), el.ItemCount);
+        var indices = Context.UseMemoWith(el.ItemCount, static count => new VirtualListIndices(count), el.ItemCount);
 
         // Key selector: use provided GetItemKey or default to index string
         var keySelector = el.GetItemKey ?? VirtualListIndices.DefaultKeySelector;
@@ -50,7 +50,7 @@ public class VirtualListComponent : Component<VirtualListElement>
         var rangeRef = UseRef<VisibleRangeSubscription?>(null);
         var range = rangeRef.Current ??= new VisibleRangeSubscription();
         range.Current = (el.OnVisibleRangeChanged, el.ItemHeight, el.EstimatedItemHeight, el.Spacing);
-        Context.UseRenderEffect(() => range.Dispose, []);
+        Context.UseRenderEffectWith(range, static range => range.Dispose);
         var elRef = el.Ref;
         var elOnRange = el.OnVisibleRangeChanged;
         var elHeight = el.ItemHeight;

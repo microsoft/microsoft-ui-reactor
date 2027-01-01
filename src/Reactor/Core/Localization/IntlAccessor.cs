@@ -223,13 +223,12 @@ public sealed class IntlAccessor
         {
             var effectiveMin = Math.Min(min, max);
             var effectiveMax = Math.Max(min, max);
-            ApplyFractionDigits(nfi, style,
-                d => Math.Clamp(d, effectiveMin, effectiveMax));
+            ApplyFractionDigits(nfi, style, effectiveMin, effectiveMax);
         }
         else if (options?.MinimumFractionDigits is int minOnly)
-            ApplyFractionDigits(nfi, style, d => Math.Max(d, minOnly));
+            ApplyFractionDigits(nfi, style, minOnly, int.MaxValue);
         else if (options?.MaximumFractionDigits is int maxOnly)
-            ApplyFractionDigits(nfi, style, d => Math.Min(d, maxOnly));
+            ApplyFractionDigits(nfi, style, int.MinValue, maxOnly);
 
         return style switch
         {
@@ -240,18 +239,18 @@ public sealed class IntlAccessor
     }
 
     private static void ApplyFractionDigits(
-        NumberFormatInfo nfi, NumberStyle style, Func<int, int> transform)
+        NumberFormatInfo nfi, NumberStyle style, int min, int max)
     {
         switch (style)
         {
             case NumberStyle.Percent:
-                nfi.PercentDecimalDigits = transform(nfi.PercentDecimalDigits);
+                nfi.PercentDecimalDigits = Math.Clamp(nfi.PercentDecimalDigits, min, max);
                 break;
             case NumberStyle.Currency:
-                nfi.CurrencyDecimalDigits = transform(nfi.CurrencyDecimalDigits);
+                nfi.CurrencyDecimalDigits = Math.Clamp(nfi.CurrencyDecimalDigits, min, max);
                 break;
             default:
-                nfi.NumberDecimalDigits = transform(nfi.NumberDecimalDigits);
+                nfi.NumberDecimalDigits = Math.Clamp(nfi.NumberDecimalDigits, min, max);
                 break;
         }
     }

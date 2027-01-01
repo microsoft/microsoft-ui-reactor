@@ -229,8 +229,9 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
         // when a drag begins in another window (e.g. the floating
         // window's tab dragged back here). bumpTick forces a re-render
         // that re-evaluates `dragActuallyActive` below.
-        UseEffect(() =>
+        Context.UseEffectWith((bumpTick, model), static state =>
         {
+            var (bumpTick, model) = state;
             Action onSessionChanged = () => bumpTick(t => t + 1);
             DockDragSession.SessionChanged += onSessionChanged;
             return () =>

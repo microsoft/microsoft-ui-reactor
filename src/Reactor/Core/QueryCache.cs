@@ -327,10 +327,14 @@ public sealed class QueryCache : IDisposable
         }
         else
         {
-            // Captured handler reference — protect against concurrent unsubscribe.
-            post(() => handler(key));
+            PostEntryChanged(post, handler, key);
         }
     }
+
+    // Out of line so a synchronous or unobserved change doesn't allocate the closure.
+    // Captured handler reference — protect against concurrent unsubscribe.
+    private static void PostEntryChanged(Action<Action> post, Action<string> handler, string key)
+        => post(() => handler(key));
 
     // Untyped slot wrapper — the generic payload lives in Entry (boxed CacheEntry<T>).
     private sealed class Slot

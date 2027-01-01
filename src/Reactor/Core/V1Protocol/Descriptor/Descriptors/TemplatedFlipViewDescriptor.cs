@@ -55,6 +55,8 @@ internal static class TemplatedFlipViewDescriptor
         (state.Element as TemplatedFlipViewElementBase)?.InvokeSelectionChanged(f.SelectedIndex);
     };
 
+    private static readonly global::System.Action<int> CallbackPresent = static _ => { };
+
     public static readonly ControlDescriptor<TemplatedFlipViewElementBase, WinUI.FlipView> Descriptor =
         new ControlDescriptor<TemplatedFlipViewElementBase, WinUI.FlipView>
         {
@@ -62,7 +64,7 @@ internal static class TemplatedFlipViewDescriptor
                 GetSource:     static el => (IItemViewSource)el,
                 GetCollection: static c => c.Items),
             GetSetters = static el => el.HasSetters
-                ? new global::System.Action<WinUI.FlipView>[] { ctrl => el.ApplyControlSetters(ctrl) }
+                ? new global::System.Action<WinUI.FlipView>[] { el.ApplyControlSetters }
                 : global::System.Array.Empty<global::System.Action<WinUI.FlipView>>(),
         }
         .HandCodedControlled<FlipViewEventPayload, int,
@@ -76,12 +78,12 @@ internal static class TemplatedFlipViewDescriptor
             readBack:    static ctrl => ctrl.SelectedIndex,
             subscribe:   static (ctrl, h) => ctrl.SelectionChanged += h,
             // HasCallbacks gates whether the engine subscribes — return a
-            // non-null synthetic delegate when the leaf has a callback so
+            // shared non-null delegate when the leaf has a callback so
             // the engine wires the trampoline. The trampoline ignores the
             // returned delegate; it re-reads the element via Tag and
             // invokes the base virtual InvokeSelectionChanged directly.
             callback:    static el => el.HasCallbacks
-                            ? (global::System.Action<int>)el.InvokeSelectionChanged
+                            ? CallbackPresent
                             : null,
             trampoline:  SelectionChangedTrampoline,
             slotIsNull:  static p => p.SelectionChangedTrampoline is null,

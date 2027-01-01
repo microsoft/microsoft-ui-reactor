@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core.Diagnostics;
 using Microsoft.UI.Reactor.Hooks;
@@ -661,6 +662,46 @@ public sealed partial class RenderContext
         return hook.Value;
     }
 
+    /// <summary>One-dependency <c>UseMemo</c> whose factory gets <paramref name="state"/> instead of capturing it.</summary>
+    internal T UseMemoWith<T, TState, T1>(TState state, Func<TState, T> factory, T1 d1)
+    {
+        AssertSingleDep(d1);
+        var hook = AcquireMemoSlot<T>();
+        if (!DepsEqual1(hook.Dependencies, d1))
+        {
+            hook.Value = factory(state);
+            hook.Dependencies = PackDeps(d1);
+        }
+        return hook.Value;
+    }
+
+    /// <summary>Three-dependency <c>UseMemo</c> whose factory gets <paramref name="state"/> instead of capturing it.</summary>
+    internal T UseMemoWith<T, TState, T1, T2, T3>(TState state, Func<TState, T> factory, T1 d1, T2 d2, T3 d3)
+    {
+        var hook = AcquireMemoSlot<T>();
+        if (!DepsEqual3(hook.Dependencies, d1, d2, d3))
+        {
+            hook.Value = factory(state);
+            hook.Dependencies = PackDeps(d1, d2, d3);
+        }
+        return hook.Value;
+    }
+
+    /// <summary>
+    /// Dependency-array <c>UseMemo</c> whose factory gets <paramref name="state"/> instead of capturing it.
+    /// Named apart from <c>UseMemoWith</c> so an array is never mistaken for a single dependency.
+    /// </summary>
+    internal T UseMemoWithDeps<T, TState>(TState state, Func<TState, T> factory, object[] dependencies)
+    {
+        var hook = AcquireMemoSlot<T>();
+        if (hook.Dependencies is null || !DepsEqual(hook.Dependencies, dependencies))
+        {
+            hook.Value = factory(state);
+            hook.Dependencies = SnapshotDeps(dependencies);
+        }
+        return hook.Value;
+    }
+
     /// <summary>
     /// Returns a stable callback reference that doesn't change between renders.
     /// </summary>
@@ -830,6 +871,104 @@ public sealed partial class RenderContext
         UseEffect(effectWithCleanup, d1, d2);
         MarkRenderEffect();
     }
+
+    // Built-in hooks pass their state to a static effect body through these overloads. The
+    // delegate that binds the two is created only when the effect is scheduled, so a render
+    // whose dependencies didn't change allocates no closure.
+
+    /// <summary>Mount-once <c>UseEffect</c> whose body gets <paramref name="state"/> instead of capturing it.</summary>
+    internal void UseEffectWith<TState>(TState state, Func<TState, Action> effectWithCleanup)
+    {
+        var hook = AcquireEffectSlot();
+        if (hook.Dependencies is not { Length: 0 })
+            ScheduleEffect(hook, null, BindEffect(state, effectWithCleanup), Array.Empty<object>());
+    }
+
+    /// <summary><c>UseEffect</c> whose body gets <paramref name="state"/> instead of capturing it.
+    /// Re-runs when a dependency changes. <paramref name="state"/> is not a dependency.</summary>
+    internal void UseEffectWith<TState, T1>(TState state, Func<TState, Action> effectWithCleanup, T1 d1)
+    {
+        AssertSingleDep(d1);
+        var hook = AcquireEffectSlot();
+        if (!DepsEqual1(hook.Dependencies, d1))
+            ScheduleEffect(hook, null, BindEffect(state, effectWithCleanup), PackDeps(d1));
+    }
+
+    /// <summary><c>UseEffect</c> whose body gets <paramref name="state"/> instead of capturing it.
+    /// Re-runs when a dependency changes. <paramref name="state"/> is not a dependency.</summary>
+    internal void UseEffectWith<TState, T1, T2>(TState state, Func<TState, Action> effectWithCleanup, T1 d1, T2 d2)
+    {
+        var hook = AcquireEffectSlot();
+        if (!DepsEqual2(hook.Dependencies, d1, d2))
+            ScheduleEffect(hook, null, BindEffect(state, effectWithCleanup), PackDeps(d1, d2));
+    }
+
+    /// <summary><c>UseEffect</c> whose body gets <paramref name="state"/> instead of capturing it.
+    /// Re-runs when a dependency changes. <paramref name="state"/> is not a dependency.</summary>
+    internal void UseEffectWith<TState, T1>(TState state, Action<TState> effect, T1 d1)
+    {
+        AssertSingleDep(d1);
+        var hook = AcquireEffectSlot();
+        if (!DepsEqual1(hook.Dependencies, d1))
+            ScheduleEffect(hook, BindEffect(state, effect), null, PackDeps(d1));
+    }
+
+    /// <summary><c>UseEffect</c> whose body gets <paramref name="state"/> instead of capturing it.
+    /// Re-runs when a dependency changes. <paramref name="state"/> is not a dependency.</summary>
+    internal void UseEffectWith<TState, T1, T2>(TState state, Action<TState> effect, T1 d1, T2 d2)
+    {
+        var hook = AcquireEffectSlot();
+        if (!DepsEqual2(hook.Dependencies, d1, d2))
+            ScheduleEffect(hook, BindEffect(state, effect), null, PackDeps(d1, d2));
+    }
+
+    /// <summary>Mount-once <see cref="UseRenderEffect(Func{Action}, object[])"/> whose body gets
+    /// <paramref name="state"/> instead of capturing it.</summary>
+    internal void UseRenderEffectWith<TState>(TState state, Func<TState, Action> effectWithCleanup)
+    {
+        UseEffectWith(state, effectWithCleanup);
+        MarkRenderEffect();
+    }
+
+    /// <summary><see cref="UseRenderEffect(Func{Action}, object[])"/> whose body gets
+    /// <paramref name="state"/> instead of capturing it. Re-runs when a dependency changes.
+    /// <paramref name="state"/> is not a dependency.</summary>
+    internal void UseRenderEffectWith<TState, T1>(TState state, Func<TState, Action> effectWithCleanup, T1 d1)
+    {
+        UseEffectWith(state, effectWithCleanup, d1);
+        MarkRenderEffect();
+    }
+
+    /// <summary><see cref="UseRenderEffect(Func{Action}, object[])"/> whose body gets
+    /// <paramref name="state"/> instead of capturing it. Re-runs when a dependency changes.
+    /// <paramref name="state"/> is not a dependency.</summary>
+    internal void UseRenderEffectWith<TState, T1, T2>(TState state, Func<TState, Action> effectWithCleanup, T1 d1, T2 d2)
+    {
+        UseEffectWith(state, effectWithCleanup, d1, d2);
+        MarkRenderEffect();
+    }
+
+    /// <summary>
+    /// Dependency-array <c>UseRenderEffectWith</c>. Named apart so an array is never mistaken for a
+    /// single dependency.
+    /// </summary>
+    internal void UseRenderEffectWithDeps<TState>(TState state, Func<TState, Action> effectWithCleanup, object[] dependencies)
+    {
+        var hook = AcquireEffectSlot();
+        if (hook.Dependencies is null || !DepsEqual(hook.Dependencies, dependencies))
+            ScheduleEffect(hook, null, BindEffect(state, effectWithCleanup), SnapshotDeps(dependencies));
+        MarkRenderEffect();
+    }
+
+    // The public one-dependency overloads unpack a params array that landed on T1. These compare it
+    // as one value, so a caller with an array has to use the ...WithDeps form.
+    [Conditional("DEBUG")]
+    private static void AssertSingleDep<T1>(T1 d1) =>
+        Debug.Assert(AsParamsArrayDep(d1) is null, "Pass a dependency array to the ...WithDeps overload.");
+
+    private static Func<Action> BindEffect<TState>(TState state, Func<TState, Action> effect) => () => effect(state);
+
+    private static Action BindEffect<TState>(TState state, Action<TState> effect) => () => effect(state);
 
     private void MarkRenderEffect()
     {
@@ -1063,11 +1202,11 @@ public sealed partial class RenderContext
         var (_, forceRender) = UseReducer(false);
         var trackerRef = UseRef<ObservableTreeTracker?>(null);
 
-        UseRenderEffect(() =>
+        UseRenderEffectWith((source, forceRender, trackerRef), static s =>
         {
-            var tracker = new ObservableTreeTracker(() => forceRender(v => !v));
-            trackerRef.Current = tracker;
-            tracker.SyncSubscriptions(source);
+            var tracker = new ObservableTreeTracker(() => s.forceRender(v => !v));
+            s.trackerRef.Current = tracker;
+            tracker.SyncSubscriptions(s.source);
             return () => tracker.Dispose();
         }, source);
 
@@ -1081,12 +1220,12 @@ public sealed partial class RenderContext
     public T UseObservable<T>(T source) where T : global::System.ComponentModel.INotifyPropertyChanged
     {
         var (_, forceRender) = UseReducer(false);
-        UseRenderEffect(() =>
+        UseRenderEffectWith((source, forceRender), static s =>
         {
-            void handler(object? s, global::System.ComponentModel.PropertyChangedEventArgs e)
-                => forceRender(v => !v);
-            source.PropertyChanged += handler;
-            return () => source.PropertyChanged -= handler;
+            void handler(object? sender, global::System.ComponentModel.PropertyChangedEventArgs e)
+                => s.forceRender(v => !v);
+            s.source.PropertyChanged += handler;
+            return () => s.source.PropertyChanged -= handler;
         }, source);
         return source;
     }
@@ -1136,24 +1275,25 @@ public sealed partial class RenderContext
             state.Current.Comparer = effectiveComparer;
         }
 
-        UseRenderEffect(() =>
+        UseRenderEffectWith((subscribe, state, forceRender), static s =>
         {
             void OnChanged()
             {
+                var store = s.state.Current!;
                 bool changed;
-                lock (state.Current.Gate)
+                lock (store.Gate)
                 {
-                    var nextSnapshot = state.Current.GetSnapshot();
-                    changed = !state.Current.Comparer.Equals(state.Current.Snapshot, nextSnapshot);
+                    var nextSnapshot = store.GetSnapshot();
+                    changed = !store.Comparer.Equals(store.Snapshot, nextSnapshot);
                     if (changed)
-                        state.Current.Snapshot = nextSnapshot;
+                        store.Snapshot = nextSnapshot;
                 }
 
                 if (changed)
-                    forceRender(revision => revision + 1);
+                    s.forceRender(revision => revision + 1);
             }
 
-            var unsubscribe = subscribe(OnChanged);
+            var unsubscribe = s.subscribe(OnChanged);
 
             // Close the render-to-subscribe race: if the store changed after the
             // render-time snapshot read but before the subscription became active,
@@ -1174,15 +1314,15 @@ public sealed partial class RenderContext
         where T : global::System.ComponentModel.INotifyPropertyChanged
     {
         var (_, forceRender) = UseReducer(false);
-        UseRenderEffect(() =>
+        UseRenderEffectWith((source, propertyName, forceRender), static s =>
         {
-            void handler(object? s, global::System.ComponentModel.PropertyChangedEventArgs e)
+            void handler(object? sender, global::System.ComponentModel.PropertyChangedEventArgs e)
             {
-                if (e.PropertyName == propertyName || string.IsNullOrEmpty(e.PropertyName))
-                    forceRender(v => !v);
+                if (e.PropertyName == s.propertyName || string.IsNullOrEmpty(e.PropertyName))
+                    s.forceRender(v => !v);
             }
-            source.PropertyChanged += handler;
-            return () => source.PropertyChanged -= handler;
+            s.source.PropertyChanged += handler;
+            return () => s.source.PropertyChanged -= handler;
         }, source, propertyName);
         return selector(source);
     }
@@ -1194,12 +1334,12 @@ public sealed partial class RenderContext
     public IReadOnlyList<T> UseCollection<T>(global::System.Collections.ObjectModel.ObservableCollection<T> collection)
     {
         var (_, forceRender) = UseReducer(false);
-        UseRenderEffect(() =>
+        UseRenderEffectWith((collection, forceRender), static s =>
         {
-            void handler(object? s, global::System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
-                => forceRender(v => !v);
-            collection.CollectionChanged += handler;
-            return () => collection.CollectionChanged -= handler;
+            void handler(object? sender, global::System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+                => s.forceRender(v => !v);
+            s.collection.CollectionChanged += handler;
+            return () => s.collection.CollectionChanged -= handler;
         }, collection);
         return collection;
     }
@@ -1260,7 +1400,7 @@ public sealed partial class RenderContext
         Navigation.NavigationHandle<TRoute> nav,
         Microsoft.UI.Xaml.Window window) where TRoute : notnull
     {
-        UseEffect(() =>
+        UseEffectWith((nav, window), static s =>
         {
             void handler(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
             {
@@ -1269,15 +1409,15 @@ public sealed partial class RenderContext
                      Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Menu)
                          .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down)))
                 {
-                    if (nav.CanGoBack)
+                    if (s.nav.CanGoBack)
                     {
-                        nav.GoBack();
+                        s.nav.GoBack();
                         e.Handled = true;
                     }
                 }
             }
 
-            if (window.Content is Microsoft.UI.Xaml.UIElement rootElement)
+            if (s.window.Content is Microsoft.UI.Xaml.UIElement rootElement)
             {
                 rootElement.KeyDown += handler;
                 return () => rootElement.KeyDown -= handler;
@@ -1551,8 +1691,9 @@ public sealed partial class RenderContext
         // (0x80070490) in WinUI 3 desktop apps because it requires a CoreWindow.
         // Instead, use UISettings.ColorValuesChanged which fires reliably for
         // system theme changes including high contrast toggles.
-        UseEffect(() =>
+        UseEffectWith((self: this, state), static s =>
         {
+            var state = s.state;
             try
             {
                 state.A11ySettings ??= new global::Windows.UI.ViewManagement.AccessibilitySettings();
@@ -1566,7 +1707,7 @@ public sealed partial class RenderContext
             if (state.A11ySettings is not { } a11ySettings || state.UiSettings is not { } uiSettings)
                 return () => { };
 
-            var rerender = _requestRerender;
+            var rerender = s.self._requestRerender;
 
             void OnColorValuesChanged(global::Windows.UI.ViewManagement.UISettings sender, object args)
             {
@@ -1665,8 +1806,9 @@ public sealed partial class RenderContext
             state.Seeded = true;
         }
 
-        UseEffect(() =>
+        UseEffectWith((self: this, state), static s =>
         {
+            var state = s.state;
             try { state.Settings ??= new global::Windows.UI.ViewManagement.UISettings(); }
             catch (global::System.Exception) { state.Settings = null; }
 
@@ -1675,7 +1817,7 @@ public sealed partial class RenderContext
             // in try/finally and would propagate.
             if (state.Settings is not { } settings) return () => { };
 
-            var rerender = _requestRerender;
+            var rerender = s.self._requestRerender;
             void OnChanged(global::Windows.UI.ViewManagement.UISettings sender, object args)
             {
                 var value = !sender.AnimationsEnabled;
@@ -1782,8 +1924,10 @@ public sealed partial class RenderContext
         var syncAction = command.Execute;
         int debounceMs = command.DebounceMs;
 
-        var wrappedExecute = UseMemo<Action>(() => () =>
-            DispatchCommand(asyncAction, syncAction, debounceMs, guardRef, debounceRef, setIsExecuting, setIsDebouncing),
+        var wrappedExecute = UseMemoWith(
+            (self: this, asyncAction, syncAction, debounceMs, guardRef, debounceRef, setIsExecuting, setIsDebouncing),
+            static s => (Action)(() => s.self.DispatchCommand(
+                s.asyncAction, s.syncAction, s.debounceMs, s.guardRef, s.debounceRef, s.setIsExecuting, s.setIsDebouncing)),
             (object?)command.ExecuteAsync ?? NullDep, (object?)command.Execute ?? NullDep, debounceMs);
 
         // Branch on VALUES, never on hook calls: a pure sync, non-debounced, not-yet-wrapped
@@ -1815,11 +1959,12 @@ public sealed partial class RenderContext
         var syncAction = command.Execute;
         int debounceMs = command.DebounceMs;
 
-        var wrappedExecute = UseMemo<Action<T>>(() => (arg) =>
-            DispatchCommand(
-                asyncAction is null ? null : () => asyncAction(arg),
-                syncAction is null ? null : () => syncAction(arg),
-                debounceMs, guardRef, debounceRef, setIsExecuting, setIsDebouncing),
+        var wrappedExecute = UseMemoWith(
+            (self: this, asyncAction, syncAction, debounceMs, guardRef, debounceRef, setIsExecuting, setIsDebouncing),
+            static s => (Action<T>)(arg => s.self.DispatchCommand(
+                s.asyncAction is null ? null : () => s.asyncAction(arg),
+                s.syncAction is null ? null : () => s.syncAction(arg),
+                s.debounceMs, s.guardRef, s.debounceRef, s.setIsExecuting, s.setIsDebouncing)),
             (object?)command.ExecuteAsync ?? NullDep, (object?)command.Execute ?? NullDep, debounceMs);
 
         if (!CommandNeedsWrapping(command.ExecuteAsync, command.DebounceMs, command.DebounceHandled))
@@ -1860,9 +2005,9 @@ public sealed partial class RenderContext
         // Mount-once effect: on unmount, dispose the live re-enable timer (if any) so a pending
         // window can't fire its callback against a context that no longer exists. A child can run the
         // command while it mounts, so the disposal is in place before the commit.
-        UseRenderEffect(() => () =>
+        UseRenderEffectWith(debounceRef, static debounce => () =>
         {
-            var slot = debounceRef.Current;
+            var slot = debounce.Current;
             if (slot is null) return;
             global::System.Threading.ITimer? timer;
             lock (slot.Gate)
@@ -2056,14 +2201,14 @@ public sealed partial class RenderContext
     {
         var (size, setSize) = UseState((window.Bounds.Width, window.Bounds.Height));
 
-        UseRenderEffect(() =>
+        UseRenderEffectWith((window, setSize), static s =>
         {
             void handler(object sender, Microsoft.UI.Xaml.WindowSizeChangedEventArgs args)
             {
-                setSize((args.Size.Width, args.Size.Height));
+                s.setSize((args.Size.Width, args.Size.Height));
             }
-            window.SizeChanged += handler;
-            return () => window.SizeChanged -= handler;
+            s.window.SizeChanged += handler;
+            return () => s.window.SizeChanged -= handler;
         }, window);
 
         return size;
@@ -2117,12 +2262,12 @@ public sealed partial class RenderContext
         }
 
         var (position, setPosition) = UseState(win.Position);
-        UseRenderEffect(() =>
+        UseRenderEffectWith((win, setPosition), static s =>
         {
             void handler(object? sender, Microsoft.UI.Reactor.WindowDipPositionChangedEventArgs args)
-                => setPosition(args.Position);
-            win.PositionChanged += handler;
-            return () => win.PositionChanged -= handler;
+                => s.setPosition(args.Position);
+            s.win.PositionChanged += handler;
+            return () => s.win.PositionChanged -= handler;
         }, win);
         return position;
     }
@@ -2142,15 +2287,15 @@ public sealed partial class RenderContext
         }
 
         var (isCovered, setIsCovered) = UseState(false);
-        UseRenderEffect(() =>
+        UseRenderEffectWith((win, setIsCovered), static s =>
         {
             void handler(object? sender, Microsoft.UI.Reactor.WindowZOrderChangedEventArgs args)
             {
-                if (args.MovedToTop) setIsCovered(false);
-                else if (args.IsCovered) setIsCovered(true);
+                if (args.MovedToTop) s.setIsCovered(false);
+                else if (args.IsCovered) s.setIsCovered(true);
             }
-            win.ZOrderChanged += handler;
-            return () => win.ZOrderChanged -= handler;
+            s.win.ZOrderChanged += handler;
+            return () => s.win.ZOrderChanged -= handler;
         }, win);
         return isCovered;
     }
@@ -2161,7 +2306,7 @@ public sealed partial class RenderContext
     public IReadOnlyList<Microsoft.UI.Reactor.DisplayInfo> UseDisplays()
     {
         var (displays, setDisplays) = UseState(Microsoft.UI.Reactor.ReactorDisplay.Displays);
-        UseRenderEffect(() =>
+        UseRenderEffectWith(setDisplays, static setDisplays =>
         {
             void handler(object? sender, EventArgs args)
                 => setDisplays(Microsoft.UI.Reactor.ReactorDisplay.Displays);
@@ -2178,10 +2323,10 @@ public sealed partial class RenderContext
     public void UseWindowAspectRatio(double? widthOverHeight)
     {
         var win = OwningReactorWindow;
-        UseEffect(() =>
+        UseEffectWith((win, widthOverHeight), static s =>
         {
-            if (win is null) return () => { };
-            var token = win.RegisterAspectRatioOverride(widthOverHeight);
+            if (s.win is null) return () => { };
+            var token = s.win.RegisterAspectRatioOverride(s.widthOverHeight);
             return () => token.Dispose();
         }, win!, widthOverHeight ?? double.NaN);
     }
@@ -2202,7 +2347,8 @@ public sealed partial class RenderContext
     public Action UseWindowDragMove()
     {
         var win = OwningReactorWindow;
-        return UseMemo<Action>(() => win is null ? static () => { } : win.BeginDragMove, win!);
+        return UseMemoWith<Action, Microsoft.UI.Reactor.ReactorWindow?, Microsoft.UI.Reactor.ReactorWindow>(
+            win, static w => w is null ? static () => { } : w.BeginDragMove, win!);
     }
 
     internal static IPickerService PickerService { get; set; } = new DefaultPickerService();
@@ -2304,11 +2450,11 @@ public sealed partial class RenderContext
             return Microsoft.UI.Reactor.WindowState.Normal;
         }
         var (state, setState) = UseState(win.State);
-        UseRenderEffect(() =>
+        UseRenderEffectWith((win, setState), static s =>
         {
-            void handler(object? sender, Microsoft.UI.Reactor.WindowState newState) => setState(newState);
-            win.StateChanged += handler;
-            return () => win.StateChanged -= handler;
+            void handler(object? sender, Microsoft.UI.Reactor.WindowState newState) => s.setState(newState);
+            s.win.StateChanged += handler;
+            return () => s.win.StateChanged -= handler;
         }, win);
         return state;
     }
@@ -2328,16 +2474,16 @@ public sealed partial class RenderContext
             return true;
         }
         var (active, setActive) = UseState(win.IsActive);
-        UseRenderEffect(() =>
+        UseRenderEffectWith((win, setActive), static s =>
         {
-            void onAct(object? s, EventArgs e) => setActive(true);
-            void onDeact(object? s, EventArgs e) => setActive(false);
-            win.Activated += onAct;
-            win.Deactivated += onDeact;
+            void onAct(object? sender, EventArgs e) => s.setActive(true);
+            void onDeact(object? sender, EventArgs e) => s.setActive(false);
+            s.win.Activated += onAct;
+            s.win.Deactivated += onDeact;
             return () =>
             {
-                win.Activated -= onAct;
-                win.Deactivated -= onDeact;
+                s.win.Activated -= onAct;
+                s.win.Deactivated -= onDeact;
             };
         }, win);
         return active;
@@ -2355,9 +2501,9 @@ public sealed partial class RenderContext
         ArgumentNullException.ThrowIfNull(canClose);
         var win = OwningReactorWindow;
         if (win is null) { UseEffect(() => { /* no-op */ }, canClose); return; }
-        UseEffect(() =>
+        UseEffectWith((win, canClose), static s =>
         {
-            var token = win.RegisterClosingGuard(canClose);
+            var token = s.win.RegisterClosingGuard(s.canClose);
             return () => token.Dispose();
         }, win, canClose);
     }
@@ -2379,11 +2525,11 @@ public sealed partial class RenderContext
 
         var (dpi, setDpi) = UseState(win.Dpi);
 
-        UseRenderEffect(() =>
+        UseRenderEffectWith((win, setDpi), static s =>
         {
-            void handler(object? sender, uint newDpi) => setDpi(newDpi);
-            win.DpiChanged += handler;
-            return () => win.DpiChanged -= handler;
+            void handler(object? sender, uint newDpi) => s.setDpi(newDpi);
+            s.win.DpiChanged += handler;
+            return () => s.win.DpiChanged -= handler;
         }, win);
 
         return dpi == 0 ? win.Dpi : dpi;
@@ -2496,9 +2642,9 @@ public sealed partial class RenderContext
         var win = handleRef.Current;
         if (win is not null)
         {
-            UseEffect(() =>
+            UseEffectWith((win, spec, key), static s =>
             {
-                try { win.Update(spec.Key is null ? spec with { Key = key } : spec); }
+                try { s.win.Update(s.spec.Key is null ? s.spec with { Key = s.key } : s.spec); }
                 catch { /* best effort — disposed windows / threading races */ }
             }, win, spec);
         }
@@ -2563,9 +2709,9 @@ public sealed partial class RenderContext
         // signature changes. Effect dependency carries the spec record.
         if (icon is not null)
         {
-            UseEffect(() =>
+            UseEffectWith((icon, spec), static s =>
             {
-                try { icon.Update(spec); }
+                try { s.icon.Update(s.spec); }
                 catch { /* best effort */ }
             }, icon, spec);
         }
@@ -2580,12 +2726,9 @@ public sealed partial class RenderContext
         // empty deps runs once. Read the icon via handleRef inside the
         // cleanup so a late-bound icon (e.g. UIDispatcher captured after the
         // first render) still gets closed.
-        UseRenderEffect(() =>
+        UseRenderEffectWith(handleRef, static handle => () =>
         {
-            return () =>
-            {
-                try { handleRef.Current?.Close(); } catch { /* best effort */ }
-            };
+            try { handle.Current?.Close(); } catch { /* best effort */ }
         });
 
         return icon;

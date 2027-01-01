@@ -129,6 +129,7 @@ public class TypeRegistry
             metadata = new TypeMetadata
             {
                 Editor = (value, onChange) =>
+                    // Not onChange itself: OnChanged has to be a real Action<string> so callers can combine it.
                     TextBox((string)(value ?? ""), s => onChange(s))
             };
             return true;

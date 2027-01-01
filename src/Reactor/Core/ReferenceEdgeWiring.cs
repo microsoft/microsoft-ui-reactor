@@ -76,9 +76,26 @@ internal static class ReferenceEdgeWiring
             edge.Cell.CurrentChanged -= edge.Handler;
 
         edge.Cell = cell;
-        edge.Handler = target => apply(ctrl, target);
+        edge.Handler = CreateEdgeHandler(ctrl, apply);
         cell.CurrentChanged += edge.Handler;
         apply(ctrl, cell.Current);
+    }
+
+    // Out of line, like CreateListEdgeHandler: a lambda over these parameters in the wiring method
+    // would allocate its closure on every update, including the ones that keep the subscription.
+    private static Action<FrameworkElement?> CreateEdgeHandler(
+        FrameworkElement ctrl, Action<FrameworkElement, FrameworkElement?> apply)
+        => target => apply(ctrl, target);
+
+    private static Action<FrameworkElement?> CreateListEdgeHandler(FrameworkElement ctrl, ReferenceListEdge edge)
+        => _ => edge.Recompute?.Invoke(ctrl);
+
+    private static bool ContainsCell(
+        List<Microsoft.UI.Reactor.Input.ElementRef> cells, Microsoft.UI.Reactor.Input.ElementRef cell)
+    {
+        foreach (var existing in cells)
+            if (ReferenceEquals(existing, cell)) return true;
+        return false;
     }
 
     internal static void WireReferenceListEdge(
@@ -92,7 +109,7 @@ internal static class ReferenceEdgeWiring
         edge.Recompute = recompute;
         edge.Clear = clearTarget; // retained so teardown can empty the target list (CR-002)
         edge.Authored = cells;
-        edge.Handler ??= _ => edge.Recompute?.Invoke(ctrl);
+        edge.Handler ??= CreateListEdgeHandler(ctrl, edge);
 
         var next = new List<Microsoft.UI.Reactor.Input.ElementRef>();
         if (cells is not null)
@@ -100,7 +117,7 @@ internal static class ReferenceEdgeWiring
             foreach (var cell in cells)
             {
                 if (cell is null) continue;
-                if (!next.Any(existing => ReferenceEquals(existing, cell)))
+                if (!ContainsCell(next, cell))
                     next.Add(cell);
             }
         }
@@ -108,14 +125,14 @@ internal static class ReferenceEdgeWiring
         for (int i = edge.Cells.Count - 1; i >= 0; i--)
         {
             var existing = edge.Cells[i];
-            if (next.Any(cell => ReferenceEquals(cell, existing))) continue;
+            if (ContainsCell(next, existing)) continue;
             existing.CurrentChanged -= edge.Handler;
             edge.Cells.RemoveAt(i);
         }
 
         foreach (var cell in next)
         {
-            if (edge.Cells.Any(existing => ReferenceEquals(existing, cell))) continue;
+            if (ContainsCell(edge.Cells, cell)) continue;
             edge.Cells.Add(cell);
             cell.CurrentChanged += edge.Handler;
         }

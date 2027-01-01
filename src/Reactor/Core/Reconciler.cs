@@ -1639,20 +1639,9 @@ public sealed partial class Reconciler : IDisposable
             && HasConsumedContextChangedInSlots((FrameworkElement)control))
             return true;
 
-        bool found = false;
-        ForEachReactorChildControl(control, child =>
-        {
-            if (_slotChildrenWalked.Count > 0 && _slotChildrenWalked.Contains(child)) return true;
-            if (HasConsumedContextChangedInSubtree(child))
-            {
-                found = true;
-                return false;
-            }
-
-            return true;
-        });
-
-        return found;
+        return !ForEachReactorChildControl(control, this, static (child, self) =>
+            (self._slotChildrenWalked.Count > 0 && self._slotChildrenWalked.Contains(child))
+            || !self.HasConsumedContextChangedInSubtree(child));
     }
 
     // The control types that have recorded slot children. The walk asks about every control below a
@@ -1661,7 +1650,7 @@ public sealed partial class Reconciler : IDisposable
 
     /// <summary>
     /// Records how to visit the children <paramref name="control"/> holds in slots that
-    /// <see cref="ForEachReactorChildControl(UIElement, Func{UIElement, bool})"/> doesn't know, such as
+    /// <see cref="ForEachReactorChildControl{TState}(UIElement, TState, Func{UIElement, TState, bool})"/> doesn't know, such as
     /// a NavigationView header or a tab's content, so the context walk reaches them (issue #1965).
     /// Unmount and pooling don't use it: tearing those children down is up to the control's handler.
     /// </summary>

@@ -457,7 +457,8 @@ internal static class AnimationHelper
 
         if (reactorState.DeclaredOpacity.Value is { } value)
         {
-            Reconciler.WithoutImplicitAnimations(visual, () => SetScalarDirect(element, "Opacity", value));
+            using (Reconciler.SuspendImplicitAnimations(visual))
+                SetScalarDirect(element, "Opacity", value);
         }
         else if (applyDeferredReset && (state.DeferredModifierResets & AnimateProperty.Opacity) != 0)
         {
@@ -714,8 +715,8 @@ internal static class AnimationHelper
             // one. The reconciler walks the whole shared-target chain of an update; a mount, which
             // has no chain yet, searches from the writing layer.
             config = chainLookup?.Invoke(element, channel);
-            config ??= Reconciler.FindMountedElementValue(element,
-                el => el.AnimationConfig is { } c && (c.Properties & channel) != 0 ? c : null, source);
+            config ??= Reconciler.FindMountedElementValue(element, channel,
+                static (el, channel) => el.AnimationConfig is { } c && (c.Properties & channel) != 0 ? c : null, source);
         }
         TransitionTiming? translation = null;
         if (ambient is null && property == "Translation"

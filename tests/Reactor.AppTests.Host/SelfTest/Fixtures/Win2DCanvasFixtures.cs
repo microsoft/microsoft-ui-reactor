@@ -204,6 +204,41 @@ internal static class Win2DCanvasFixtures
         }
     }
 
+    /// <summary>A re-render with a new <c>ClearColor</c> changes the live control and doesn't remount it.</summary>
+    internal class CanvasClearColorUpdates(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            var host = H.CreateHost();
+            host.Mount(ctx =>
+            {
+                var (changed, setChanged) = ctx.UseState(false);
+                return VStack(8,
+                    Button("Change clear color", () => setChanged(true)),
+                    (Win2DCanvas((_, _) => { }, redrawKey: 0) with
+                    {
+                        ClearColor = changed ? Colors.SteelBlue : Colors.Tomato
+                    })
+                        .Width(240)
+                        .Height(120));
+            });
+            await Harness.Render();
+
+            var control = H.FindControl<CanvasControl>(_ => true);
+            H.Check("Win2D_Canvas_ClearColor_AppliedAtMount", control?.ClearColor == Colors.Tomato);
+
+            H.ClickButton("Change clear color");
+            await Harness.Render();
+
+            H.Check("Win2D_Canvas_ClearColor_UpdatesLiveControl", control?.ClearColor == Colors.SteelBlue);
+            H.Check("Win2D_Canvas_ClearColor_KeepsControl",
+                control is not null && ReferenceEquals(control, H.FindControl<CanvasControl>(_ => true)));
+
+            host.Mount(_ => TextBlock("Win2D clear color unmounted"));
+            await Harness.Render();
+        }
+    }
+
     /// <summary>
     /// Spec 053 review #3: verifies that re-rendering Win2DCanvas with the same
     /// RedrawKey value (boxed differently across renders) does NOT trigger

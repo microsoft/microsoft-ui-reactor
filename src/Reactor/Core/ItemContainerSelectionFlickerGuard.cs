@@ -97,13 +97,18 @@ internal static class ItemContainerSelectionFlickerGuard
         if (!holder.LoadedHooked)
         {
             holder.LoadedHooked = true;
-            holder.OnLoaded = (s, _) =>
-            {
-                if (s is ItemContainer ic && TryNeutralize(ic, holder))
-                    DetachLoaded(ic, holder);
-            };
-            container.Loaded += holder.OnLoaded;
+            AttachLoaded(container, holder);
         }
+    }
+
+    private static void AttachLoaded(ItemContainer container, Holder holder)
+    {
+        holder.OnLoaded = (s, _) =>
+        {
+            if (s is ItemContainer ic && TryNeutralize(ic, holder))
+                DetachLoaded(ic, holder);
+        };
+        container.Loaded += holder.OnLoaded;
     }
 
     private static void DetachLoaded(ItemContainer container, Holder holder)

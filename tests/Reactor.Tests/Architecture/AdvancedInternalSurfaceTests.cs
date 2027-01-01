@@ -129,11 +129,19 @@ public class AdvancedInternalSurfaceTests
         // The DataGrid and Win2D hooks acquire while rendering (cached pages, draw state) or subscribe
         // to a source outside the tree, so their cleanup and subscription can't wait for the commit
         // like UseEffect's (issue #1918). App code has no equivalent; UseEffect covers its needs.
-        "member: Microsoft.UI.Reactor.Core.RenderContext::UseRenderEffect",
+        // The …With form also belongs to the performance hooks below.
+        "member: Microsoft.UI.Reactor.Core.RenderContext::UseRenderEffectWith",
 
         // ── Performance hooks ─────────────────────────────────────────────────
         "member: Microsoft.UI.Reactor.Core.ElementFactory`1::ShouldSkipRefresh",
         "override: Microsoft.UI.Reactor.Core.Element::get_HasCallbacks",
+        // The same hooks and echo suppression as the public UseEffect, UseMemo and
+        // ReactorBinding<T>.WriteSuppressed, except that the callback's state is an argument. The
+        // public forms take a capturing lambda, which allocates on every render or update, including
+        // the ones that do nothing.
+        "member: Microsoft.UI.Reactor.Core.ReactorBinding::WriteSuppressed",
+        "member: Microsoft.UI.Reactor.Core.RenderContext::UseEffectWith",
+        "member: Microsoft.UI.Reactor.Core.RenderContext::UseMemoWithDeps",
 
         // ── Known gaps (see the GetAttached/SetAttached note above) ───────────
         "member: Microsoft.UI.Reactor.Core.Element::GetAttached",

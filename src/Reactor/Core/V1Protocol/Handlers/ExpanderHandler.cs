@@ -58,17 +58,16 @@ internal sealed class ExpanderHandler : IDecoratorElementHandler<ExpanderElement
         var requestRerender = ctx.RequestRerender;
         var exp = (WinUI.Expander)control;
         if (newEl.IsExpanded.HasValue && exp.IsExpanded != newEl.IsExpanded.Value)
-            ReactorBinding.WriteSuppressed(exp, () => exp.IsExpanded = newEl.IsExpanded.Value);
+            ReactorBinding.WriteSuppressed(exp, static (e, value) => e.IsExpanded = value, newEl.IsExpanded.Value);
         exp.ExpandDirection = newEl.ExpandDirection;
 
         // Element header wins over the string slot. Reconcile via ReconcileChild
         // when both old and new use HeaderContent; otherwise swap modes.
         if (newEl.HeaderContent is not null)
         {
-            reconciler.ReconcileChild(oldEl.HeaderContent, newEl.HeaderContent,
-                () => exp.Header as UIElement,
-                c => exp.Header = c,
-                () => exp.Header = newEl.Header,
+            reconciler.ReconcileChild(oldEl.HeaderContent, newEl.HeaderContent, exp,
+                static e => e.Header as UIElement,
+                static (e, header) => e.Header = header,
                 requestRerender);
         }
         else

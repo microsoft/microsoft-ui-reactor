@@ -48,6 +48,21 @@ public static class ReactorBinding
     }
 
     /// <summary>
+    /// Same suppressed write as the public overloads, with the value passed next to the
+    /// setter. A caller that already holds both (a descriptor entry's <c>_set</c> and the new
+    /// value) then needs no closure to join them.
+    /// </summary>
+    internal static void WriteSuppressed<TControl, TValue>(
+        TControl target, Action<TControl, TValue> mutate, TValue value)
+        where TControl : UIElement
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(mutate);
+        ChangeEchoSuppressor.BeginSuppress(target);
+        mutate(target, value);
+    }
+
+    /// <summary>
     /// Read-side counterpart of <see cref="WriteSuppressed(UIElement, Action)"/>.
     /// Call as the first line of a change-event handler: returns <c>true</c> when
     /// the current fire is the engine-synthesized echo of a prior

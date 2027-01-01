@@ -54,14 +54,14 @@ internal static class ItemsViewDescriptor
         .HandCodedEvent<ItemsViewEventPayload,
             TypedEventHandler<WinUI.ItemsView, WinUI.ItemsViewItemInvokedEventArgs>>(
             subscribe:        static (c, h) => c.ItemInvoked += h,
-            callbackPresent:  static e => e.HasCallbacks ? (global::System.Action<int>)e.InvokeItemInvoked : null,
+            callbackPresent:  static e => e.HasCallbacks ? ItemInvokedTrampoline : null,
             trampoline:       ItemInvokedTrampoline,
             slotIsNull:       static p => p.ItemInvokedTrampoline is null,
             setSlot:          static (p, h) => p.ItemInvokedTrampoline = h)
         .HandCodedEvent<ItemsViewEventPayload,
             TypedEventHandler<WinUI.ItemsView, WinUI.ItemsViewSelectionChangedEventArgs>>(
             subscribe:        static (c, h) => c.SelectionChanged += h,
-            callbackPresent:  static e => e.HasCallbacks ? (global::System.Action<global::System.Collections.Generic.IReadOnlyList<int>>)e.InvokeSelectionChanged : null,
+            callbackPresent:  static e => e.HasCallbacks ? SelectionChangedTrampoline : null,
             trampoline:       SelectionChangedTrampoline,
             slotIsNull:       static p => p.SelectionChangedTrampoline is null,
             setSlot:          static (p, h) => p.SelectionChangedTrampoline = h);

@@ -197,11 +197,7 @@ private static void EnsureSizeChangedSubscribed(FrameworkElement fe, ModifierEve
     state.CurrentSizeChanged = handler;
     if (state.SizeChangedTrampoline is null && handler is not null)
     {
-        state.SizeChangedTrampoline = (s, e) =>
-        {
-            Diagnostics.ReactorEventSource.Log.EventTrampolineDispatch("SizeChanged");
-            state.CurrentSizeChanged?.Invoke(s!, e);
-        };
+        state.SizeChangedTrampoline = state.DispatchSizeChanged;
         fe.SizeChanged += state.SizeChangedTrampoline;
         TraceTrampolineAttached("SizeChanged", fe);
     }

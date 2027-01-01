@@ -749,10 +749,13 @@ public static partial class ElementExtensions
         // lifetime. Falls back to the per-call delegate, whose lifetime the
         // caller's element tree controls.
         if (styleName.Length > MaxKeyChars || _styleApplierCache.Count >= StyleApplierCacheCap)
-            return fe => ApplyNamedStyle(fe, styleName);
-        return _styleApplierCache.GetOrAdd(styleName,
-            static name => fe => ApplyNamedStyle(fe, name));
+            return CreateStyleApplier(styleName);
+        return _styleApplierCache.GetOrAdd(styleName, CreateStyleApplier);
     }
+
+    // Separate, so that a cache hit doesn't allocate the closure.
+    private static Action<FrameworkElement> CreateStyleApplier(string styleName) =>
+        fe => ApplyNamedStyle(fe, styleName);
 
     // Resolve a named Style out of the application resources and assign it.
     //

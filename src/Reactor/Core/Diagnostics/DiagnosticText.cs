@@ -120,23 +120,24 @@ internal static class DiagnosticText
             // (keeps DateTime.Kind, the offset and fractional seconds).
             case DateTime dt: text = dt.ToString("O", CultureInfo.InvariantCulture); break;
             case DateTimeOffset dto: text = dto.ToString("O", CultureInfo.InvariantCulture); break;
-            case IFormattable f:
-                text = OwnText(f, () => f.ToString(null, CultureInfo.InvariantCulture));
-                break;
-            default:
-                text = OwnText(value, value.ToString);
-                break;
+            default: text = OwnText(value); break;
         }
         return Truncate(text);
     }
 
     /// <summary>
-    /// An app value's own text. App code can throw from <c>ToString()</c>; one bad value must
-    /// not fail a whole description, so it is shown as its type instead.
+    /// An app value's own text, culture-invariant when it supports that. App code can throw from
+    /// <c>ToString()</c>; one bad value must not fail a whole description, so it is shown as its
+    /// type instead.
     /// </summary>
-    private static string OwnText(object value, Func<string?> toString)
+    private static string OwnText(object value)
     {
-        try { return toString() ?? ""; }
+        try
+        {
+            return (value is IFormattable formattable
+                ? formattable.ToString(null, CultureInfo.InvariantCulture)
+                : value.ToString()) ?? "";
+        }
         catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
         {
             return $"{FriendlyTypeName(value.GetType())} (ToString() threw {ex.GetType().Name})";

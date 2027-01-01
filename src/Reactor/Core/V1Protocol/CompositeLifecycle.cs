@@ -752,6 +752,11 @@ internal static class CompositeLifecycle
         var binding = new TouchBinding { Context = valCtx, FieldName = fieldName };
         Reconciler.GetOrCreateReactorState(fe).ValidationTouchBinding = binding;
         ReplaceRootBinding(formFieldRoot, binding);
+        MarkTouchedOnBlur(fe, binding);
+    }
+
+    private static void MarkTouchedOnBlur(FrameworkElement fe, TouchBinding binding)
+    {
         fe.LosingFocus += (_, args) =>
         {
             // LosingFocus rather than LostFocus, and filtered by where focus is going.

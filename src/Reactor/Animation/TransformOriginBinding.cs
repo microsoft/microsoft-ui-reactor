@@ -160,6 +160,7 @@ internal static class TransformOriginBinding
         properties.InsertVector3(OffsetProperty, Vector3.Zero);
         // StopAnimation leaves the expression's last value. An .Animate(CenterPoint) key must not
         // animate this back to the static pivot.
-        Reconciler.WithoutImplicitAnimations(visual, () => visual.CenterPoint = center);
+        using (Reconciler.SuspendImplicitAnimations(visual))
+            visual.CenterPoint = center;
     }
 }

@@ -91,11 +91,11 @@ public static class ValidationContextHookExtensions
         var (revision, setRevision) = ctx.UseState(0);
         _ = revision;
 
-        ctx.UseRenderEffect(() =>
+        ctx.UseRenderEffectWith((context, ticket, setRevision), static s =>
         {
-            void OnChanged() => setRevision(global::System.Threading.Interlocked.Increment(ref ticket.Value));
-            context.Changed += OnChanged;
-            return () => context.Changed -= OnChanged;
+            void OnChanged() => s.setRevision(global::System.Threading.Interlocked.Increment(ref s.ticket.Value));
+            s.context.Changed += OnChanged;
+            return () => s.context.Changed -= OnChanged;
         }, context);
     }
 }

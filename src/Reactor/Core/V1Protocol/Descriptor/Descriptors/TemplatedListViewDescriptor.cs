@@ -35,7 +35,7 @@ internal static class TemplatedListViewDescriptor
             Children = new TemplatedItemsErased<TemplatedListViewElementBase, WinUI.ListView>(
                 GetSource: static el => (IKeyedItemSource)el),
             GetSetters = static el => el.HasSetters
-                ? new global::System.Action<WinUI.ListView>[] { ctrl => el.ApplyControlSetters(ctrl) }
+                ? new global::System.Action<WinUI.ListView>[] { el.ApplyControlSetters }
                 : global::System.Array.Empty<global::System.Action<WinUI.ListView>>(),
         }
         .OneWayConditional(
@@ -90,7 +90,7 @@ internal static class TemplatedGridViewDescriptor
             Children = new TemplatedItemsErased<TemplatedGridViewElementBase, WinUI.GridView>(
                 GetSource: static el => (IKeyedItemSource)el),
             GetSetters = static el => el.HasSetters
-                ? new global::System.Action<WinUI.GridView>[] { ctrl => el.ApplyControlSetters(ctrl) }
+                ? new global::System.Action<WinUI.GridView>[] { el.ApplyControlSetters }
                 : global::System.Array.Empty<global::System.Action<WinUI.GridView>>(),
         }
         .OneWayConditional(

@@ -60,13 +60,14 @@ public sealed class EnvironmentHookSeedingTests
 
     /// <summary>
     /// True when <paramref name="node"/> sits inside a lambda that is an argument to a
-    /// <c>UseEffect(...)</c> call, i.e. it runs after the render rather than during it.
+    /// <c>UseEffect(...)</c> or <c>UseEffectWith(...)</c> call, i.e. it runs after the render
+    /// rather than during it.
     /// </summary>
     static bool InsideUseEffect(SyntaxNode node, MethodDeclarationSyntax scope) =>
         node.Ancestors()
             .TakeWhile(a => a != scope)
             .OfType<InvocationExpressionSyntax>()
-            .Any(i => GallerySources.InvokedName(i) == "UseEffect");
+            .Any(i => GallerySources.InvokedName(i) is "UseEffect" or "UseEffectWith");
 
     /// <summary>
     /// True when <paramref name="assignment"/> writes to <c>state.&lt;field&gt;</c> — receiver
