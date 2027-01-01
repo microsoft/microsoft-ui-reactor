@@ -5,7 +5,7 @@ namespace Microsoft.UI.Reactor.Hosting.Persistence;
 /// <summary>
 /// Enumerates the active display layout for the persistence fingerprint
 /// (spec 036 §8). Wraps <c>EnumDisplayMonitors</c> + <c>GetMonitorInfo</c>;
-/// returns a stable order so the fingerprint round-trips deterministically.
+/// the callback order can vary even when the monitor bounds are unchanged.
 /// </summary>
 internal static class MonitorEnumeration
 {

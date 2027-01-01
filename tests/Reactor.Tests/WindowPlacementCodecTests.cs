@@ -34,6 +34,33 @@ public class WindowPlacementCodecTests
         return ms.ToArray();
     }
 
+    private static bool MatchesLayout(MonitorRect[] saved, MonitorRect[] current)
+    {
+        using var stream = new global::System.IO.MemoryStream(BuildPayload(saved));
+        using var reader = new global::System.IO.BinaryReader(stream);
+        return WindowPlacementCodec.MatchesMonitorLayout(reader, current);
+    }
+
+    [Fact]
+    public void MonitorLayout_Matches_After_Reordering_And_Renaming()
+    {
+        var primary = new MonitorRect("DISPLAY1", 0, 0, 1920, 1080);
+        var above = new MonitorRect("DISPLAY2", 0, -1080, 1920, 0);
+
+        Assert.True(MatchesLayout([primary, above],
+            [above with { DeviceName = "DISPLAY3" }, primary with { DeviceName = "DISPLAY4" }]));
+    }
+
+    [Fact]
+    public void MonitorLayout_Requires_One_Match_Per_Saved_Rectangle()
+    {
+        var a = new MonitorRect("DISPLAY1", 0, 0, 1920, 1080);
+        var b = new MonitorRect("DISPLAY2", 1920, 0, 3840, 1080);
+
+        Assert.True(MatchesLayout([a, a, b], [b, a, a]));
+        Assert.False(MatchesLayout([a, a, b], [a, b, b]));
+    }
+
     [Fact]
     public void Restore_Fingerprint_Mismatch_Returns_False_Without_SetWindowPlacement()
     {
@@ -50,6 +77,7 @@ public class WindowPlacementCodecTests
         };
         // hwnd == 0 means SetWindowPlacement WOULD fail if called; the
         // mismatch must short-circuit before that.
+        Assert.False(MatchesLayout(saved, current));
         Assert.False(WindowPlacementCodec.Restore(0, payload, current));
     }
 
@@ -61,6 +89,7 @@ public class WindowPlacementCodecTests
 
         // Same monitor count, different bounds — reject.
         var current = new[] { new MonitorRect("DISPLAY1", 0, 0, 2560, 1440) };
+        Assert.False(MatchesLayout(saved, current));
         Assert.False(WindowPlacementCodec.Restore(0, payload, current));
     }
 
