@@ -46,6 +46,25 @@ public class EditorsBehaviorTests
         return (nb, () => o => { /* unused */ });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Text_OnChanged_Can_Be_Combined_With_Another_Callback(bool fromRegistry)
+    {
+        // Storing the Action<object> itself in OnChanged compiles through variance,
+        // but Delegate.Combine then throws because the runtime types differ.
+        var editor = fromRegistry
+            ? new TypeRegistry().ResolveEditor(typeof(string), EditorTier.Standard)!
+            : Editors.Text();
+        var calls = new List<string>();
+        var box = (TextBoxElement)editor("a", o => calls.Add($"editor:{o}"));
+
+        var combined = box.OnChanged + new Action<string>(s => calls.Add($"validate:{s}"));
+        combined("b");
+
+        Assert.Equal(new[] { "editor:b", "validate:b" }, calls);
+    }
+
     [Fact]
     public void Number_Int_Reads_Initial_Value_Through_ToDouble()
     {
