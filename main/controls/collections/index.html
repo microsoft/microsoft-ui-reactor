@@ -231,6 +231,10 @@ ergonomic peer of <code>.WithKey(item.Key)</code>:</p>
 <p>Both shapes route through the same incremental diff, so a hand-built
 <code>FlexColumn</code> of people animates inserts and reorders just like the
 templated <code>ListView&lt;Person&gt;</code>.</p>
+<p>A reordered child is moved inside its panel, not removed and added back. It
+keeps keyboard focus, and its native <code>Loaded</code> and <code>Unloaded</code> events don’t
+fire. Those events mean the child entered or left the window, so don’t use
+them to detect a reorder.</p>
 <h2 id="lazyvstack-virtualized"><a class="blume-heading-anchor" href="#lazyvstack-virtualized">LazyVStack (Virtualized)</a></h2>
 <p><code>LazyVStack&lt;T&gt;</code> looks like <code>ListView&lt;T&gt;</code> but only creates elements for items
 currently visible on screen. Use it for large datasets:</p>

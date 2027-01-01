@@ -28430,6 +28430,11 @@ Both shapes route through the same incremental diff, so a hand-built
 `FlexColumn` of people animates inserts and reorders just like the
 templated `ListView<Person>`.
 
+A reordered child is moved inside its panel, not removed and added back. It
+keeps keyboard focus, and its native `Loaded` and `Unloaded` events don't
+fire. Those events mean the child entered or left the window, so don't use
+them to detect a reorder.
+
 ## LazyVStack (Virtualized) [#lazyvstack-virtualized]
 
 `LazyVStack<T>` looks like `ListView<T>` but only creates elements for items
