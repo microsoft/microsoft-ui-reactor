@@ -153,6 +153,62 @@ internal static class ConnectedNavigationCompletionFixtures
         }
     }
 
+    internal sealed class HandleReplacedMidTransition(Harness h) : SelfTestFixtureBase(h)
+    {
+        public override async Task RunAsync()
+        {
+            using var motion = TransitionEngine.OverrideAnimationsEnabled(true);
+            var events = new List<string>();
+            var first = new NavigationHandle<string>(new NavigationStack<string>("a"));
+            var second = new NavigationHandle<string>(new NavigationStack<string>("x"));
+            var active = first;
+            var renders = 0;
+            var host = H.CreateHost();
+            host.Mount(_ =>
+            {
+                renders++;
+                var nav = active;
+                return (NavigationHost(nav, route =>
+                    Component<GuardedNestedPage, GuardedNestedProps>(new(route, nav, events)).WithKey(route)) with
+                {
+                    Transition = NavigationTransition.None,
+                }).AutomationId("replaced-handle-host");
+            });
+            await Harness.Render();
+            var pages = H.FindControl<Grid>(g => Id(g) == "replaced-handle-host")!;
+
+            var baseline = host.Reconciler.ConnectedAnimationStartCount;
+            first.Navigate("b", new() { Transition = NavigationTransition.Fade(TimeSpan.FromSeconds(4)), ConnectedAnimationKey = "hero" });
+            H.Check("ConnectedNav_ReplacedHandleInterruptsRealMotion", await Harness.WaitFor(() =>
+                host.Reconciler.ConnectedAnimationStartCount == baseline + 1) && pages.Children.Count == 2);
+
+            active = second;
+            host.RequestRender();
+            H.Check("ConnectedNav_ReplacedHandleShowsItsRoute", await Harness.WaitFor(() =>
+                H.FindText("Nested x") is not null && pages.Children.Count == 1, 100));
+            H.Check("ConnectedNav_ReplacedHandleFinishesInterruptedPage",
+                events.Count(e => e == "left:a") == 1 && !events.Contains("to:b"));
+
+            // Nothing but the host's own subscription and guard can drive this.
+            events.Clear();
+            H.Check("ConnectedNav_NewHandleNavigates", second.Navigate("y"));
+            H.Check("ConnectedNav_NewHandleDrivesHost", await Harness.WaitFor(() =>
+                H.FindText("Nested y") is not null && events.Contains("left:x"), 100));
+            H.Check("ConnectedNav_NewHandleRunsLifecycle", events.SequenceEqual(new[]
+                { "from:x", "enter:y", "to:y", "left:x" }));
+
+            await Harness.Render();
+            events.Clear();
+            var rendersBefore = renders;
+            H.Check("ConnectedNav_OldHandleStillNavigates", first.Navigate("z"));
+            await Harness.Render(150);
+            H.Check("ConnectedNav_OldHandleNoLongerRendersHost", renders == rendersBefore);
+            H.Check("ConnectedNav_OldHandleNoLongerRunsGuard", events.Count == 0);
+            H.Check("ConnectedNav_OldHandleLeavesPageAlone",
+                H.FindText("Nested y") is not null && pages.Children.Count == 1);
+        }
+    }
+
     internal sealed record LifecycleProps(string Route, List<string> Events);
 
     internal sealed class NestedLifecycleIsolation(Harness h) : SelfTestFixtureBase(h)

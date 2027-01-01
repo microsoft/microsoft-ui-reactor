@@ -759,6 +759,7 @@ internal static class SelfTestFixtureRegistry
         ("ConnectedNav_ReducedNativeDurationCompletion", static harness => new ConnectedNavigationCompletionFixtures.CompletionOrder(harness, false, shortNative: true)),
         ("ConnectedNav_CancelPreparedSnapshot", static harness => new ConnectedNavigationCompletionFixtures.CancelPreparedSnapshot(harness)),
         ("ConnectedNav_InterruptedLifecycle", static harness => new ConnectedNavigationCompletionFixtures.InterruptedLifecycle(harness)),
+        ("ConnectedNav_HandleReplacedMidTransition", static harness => new ConnectedNavigationCompletionFixtures.HandleReplacedMidTransition(harness)),
         ("ConnectedNav_CachedLifecycleState", static harness => new ConnectedNavigationCompletionFixtures.CachedLifecycleState(harness)),
         ("ConnectedNav_NestedLifecycleIsolation", static harness => new ConnectedNavigationCompletionFixtures.NestedLifecycleIsolation(harness)),
         ("Navigation_NavHostContentSwap", static harness => new NavigationFixtures.NavHostContentSwap(harness)),
