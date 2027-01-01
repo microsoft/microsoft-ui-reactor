@@ -603,7 +603,7 @@ function Get-RustSetupVersions {
        constant is missing. #>
     param([string]$RepoRoot)
     # Literal pin shape read by WinAppSDKReferenceGuardTests (never below the central floor).
-    $pkg = 'Microsoft.WindowsAppSDK.Runtime'; $ver = '2.2.0'
+    $pkg = 'Microsoft.WindowsAppSDK.Runtime'; $ver = '2.6.6-experimental'
     $versions = @{ Runtime = $ver; WebView2 = '1.0.4022.49' }
     $lib = if ($RepoRoot) { [IO.Path]::Combine($RepoRoot, 'crates', 'libs', 'reactor-setup', 'src', 'lib.rs') } else { $null }
     if ($lib -and (Test-Path -LiteralPath $lib)) {

@@ -425,7 +425,9 @@ $sv = Get-RustSetupVersions -RepoRoot $setupRepo
 Assert-True ($sv.Runtime -eq '2.6.4' -and $sv.WebView2 -eq '1.0.4078.44') '[setup] versions read from reactor-setup lib.rs'
 Remove-Item $setupRepo -Recurse -Force
 $sv = Get-RustSetupVersions -RepoRoot $setupRepo
-Assert-True ($sv.Runtime -eq '2.2.0' -and $sv.WebView2 -eq '1.0.4022.49') '[setup] missing lib.rs -> older-pin fallback versions'
+# The fallback runtime is the script's literal pin, which tracks the central WindowsAppSDK floor.
+$fallbackRuntime = [regex]::Match($src, "function Get-RustSetupVersions[\s\S]*?\`$ver = '([^']+)'").Groups[1].Value
+Assert-True ($fallbackRuntime -and $sv.Runtime -eq $fallbackRuntime -and $sv.WebView2 -eq '1.0.4022.49') '[setup] missing lib.rs -> older-pin fallback versions'
 Assert-True ($src -match 'Install-RustHarnessRuntime -RepoRoot \$RustRepo -Exe \$rustExe') `
     '[setup] Invoke-RustLeg stages the pinned checkout''s versions (via Install-RustHarnessRuntime)'
 
