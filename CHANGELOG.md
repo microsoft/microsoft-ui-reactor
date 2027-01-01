@@ -35,6 +35,14 @@ Conventions for contributors:
 
 ### Changed
 
+- **Reordering keyed children no longer raises `Unloaded` and `Loaded` on them (spec 042).** `VStack`,
+  `FlexColumn`, `Grid` and the other panels now move a child in place instead of removing it and adding
+  it back, so it also keeps keyboard focus. The same goes for a replaced child with an exit
+  `.Transition(...)`, which now stays loaded until its exit ends. If that child also has
+  `.LayoutAnimation()` or `.Animate()`, it glides to its place behind the replacement while it exits,
+  where it used to jump there. If native code counted on those events to notice a reorder, it needs
+  another signal.
+
 ### Deprecated
 
 ### Removed

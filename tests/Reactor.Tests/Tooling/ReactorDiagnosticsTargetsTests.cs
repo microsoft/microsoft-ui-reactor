@@ -47,9 +47,9 @@ public sealed class ReactorDiagnosticsTargetsTests : IDisposable
     private sealed record Result(string? Diagnostics, string? SourceMap, IReadOnlyList<(string Value, string Trim)> Switch);
 
     private Result Evaluate(string configuration, string? projectSwitch = null, bool switchAfterImport = false, params string[] properties)
-        => EvaluateWithBody(configuration, projectSwitch, switchAfterImport, bodyAfterImport: null, properties);
+        => EvaluateWithBody(configuration, projectSwitch, switchAfterImport, bodyAfterImport: null, bodyBeforeImport: null, properties);
 
-    private Result EvaluateWithBody(string configuration, string? projectSwitch, bool switchAfterImport, string? bodyAfterImport, params string[] properties)
+    private Result EvaluateWithBody(string configuration, string? projectSwitch, bool switchAfterImport, string? bodyAfterImport, string? bodyBeforeImport = null, params string[] properties)
     {
         var item = projectSwitch is null
             ? string.Empty
@@ -57,6 +57,7 @@ public sealed class ReactorDiagnosticsTargetsTests : IDisposable
         var import = $"""<Import Project="{TargetsPath()}" />""";
         var project = $"""
             <Project>
+              {bodyBeforeImport ?? string.Empty}
               {(switchAfterImport ? string.Empty : item)}
               {import}
               {(switchAfterImport ? item : string.Empty)}
@@ -142,6 +143,12 @@ public sealed class ReactorDiagnosticsTargetsTests : IDisposable
     [Fact]
     public void Debug_ExplicitSourceMapOff_Wins()
         => Assert.Equal("false", Evaluate("Debug", properties: ["ReactorSourceMap=false"]).SourceMap);
+
+    [Fact]
+    public void Debug_ProjectFileSourceMapOff_Wins()
+        // Unlike -p:, a value from the project file can be overwritten by the targets' Debug default.
+        => Assert.Equal("false", EvaluateWithBody("Debug", projectSwitch: null, switchAfterImport: false, bodyAfterImport: null,
+            bodyBeforeImport: "<PropertyGroup><ReactorSourceMap>false</ReactorSourceMap></PropertyGroup>").SourceMap);
 
     [Theory]
     [InlineData(false)] // PackageReference order: project body, then the package's targets

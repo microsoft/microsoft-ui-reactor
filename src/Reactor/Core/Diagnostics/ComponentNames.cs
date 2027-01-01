@@ -42,6 +42,13 @@ internal static class ComponentNames
         return element is null ? "unknown" : For(element.GetType());
     }
 
+    /// <summary>
+    /// Name of a host's root: the class root's type, or <c>FuncElement</c> when
+    /// <paramref name="root"/> is null because the root is a render function.
+    /// </summary>
+    internal static string ForRoot(Component? root)
+        => root is null ? nameof(FuncElement) : For(root.GetType());
+
     /// <summary>Name prefix of a <see cref="FuncElement"/> lambda (its factory, <c>RenderEachTime</c>).</summary>
     internal const string FuncFallback = "RenderEachTime";
 
@@ -90,7 +97,8 @@ internal static class ComponentNames
         });
     }
 
-    private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<Type, string> s_genericNames = new();
+    // Internal so a test can tell whether a name was built.
+    internal static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<Type, string> s_genericNames = new();
 
     private static void Append(global::System.Text.StringBuilder sb, Type type)
     {

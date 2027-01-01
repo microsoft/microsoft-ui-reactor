@@ -203,7 +203,7 @@ public sealed partial class Reconciler
     /// Replaces a child at an index with exit transition support on the old child.
     /// If the old child has an exit transition, the new child is inserted immediately
     /// and the old child animates out then gets removed. Otherwise, immediate replace.
-    /// Returns true when the old child was re-inserted after the new one to play its exit.
+    /// Returns true when the old child stays in the collection, right after the new one, to play its exit.
     /// </summary>
     internal bool ReplaceChildWithExitTransition(IChildCollection children, int index, UIElement newControl)
     {
@@ -225,12 +225,10 @@ public sealed partial class Reconciler
             // against a control the exit transition still owns. Until then, put the
             // connected-animation key and the exit transition on different elements.
             //
-            // Replace immediately with the new control so the UI updates.
-            children.Replace(index, newControl);
-            // Re-insert the old control after the new one for exit animation.
-            // It will be positioned by layout but the animation (fade/slide) makes
-            // it visually leave. We insert it right after the replacement.
-            children.Insert(index + 1, oldControl);
+            // Insert the new control in front so the UI updates. That shifts the old one to
+            // index + 1 without detaching it: it is positioned by layout there while the
+            // animation (fade/slide) makes it visually leave.
+            children.Insert(index, newControl);
             var exit = new object();
             BeginExit(oldControl, exit);
             ApplyExitTransition(oldControl, transition, OnExitCompleted(children, oldControl), exit);

@@ -102,12 +102,10 @@ internal sealed class PanelChildCollection : IChildCollection
         if (oldIndex == newIndex) return;
         Debug.Assert(oldIndex >= 0 && oldIndex < _children.Count, $"oldIndex {oldIndex} out of range [0, {_children.Count})");
         Debug.Assert(newIndex >= 0 && newIndex < _children.Count, $"newIndex {newIndex} out of range [0, {_children.Count})");
-        var item = _children[oldIndex];
-        _children.RemoveAt(oldIndex);
-        // newIndex is the final desired position — no adjustment needed.
-        // After RemoveAt, inserting at newIndex places the item at that index
-        // in the resulting collection.
-        _children.Insert(newIndex, item);
+        // newIndex is the final position, which is what the WinUI Move takes too. Unlike
+        // RemoveAt + Insert it never detaches the child, so the child keeps its focus and
+        // raises no Unloaded/Loaded.
+        _children.Move(checked((uint)oldIndex), checked((uint)newIndex));
         MoveCount++;
     }
 

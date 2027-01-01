@@ -486,8 +486,8 @@ Two clearing responsibilities, both engine-owned:
 `ElementRef.RaiseCurrentChanged` runs under a per-cell `_dispatching` flag and a
 global small depth counter. If an edge write re-enters cell dispatch (violating
 the §3.3 no-echo rule), the guard breaks the recursion and `Debug.Fail`s with the
-offending control/property in DEBUG; in RELEASE it drops the re-entrant dispatch
-and logs once. Legitimate cycles (§3.3) never trip this because reference writes
+offending control/property in DEBUG; in RELEASE it silently drops the re-entrant
+dispatch. Legitimate cycles (§3.3) never trip this because reference writes
 don't mutate cells — only the dirty-set flush walks cells, and it is not
 re-entrant.
 
